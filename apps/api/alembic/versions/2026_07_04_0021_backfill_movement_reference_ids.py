@@ -17,16 +17,25 @@ depends_on = None
 
 
 def upgrade() -> None:
+    # Usa DISTINCT ON para evitar duplicados si un producto aparece en múltiples ordenes cercanas.
+    # Ventana de ±5 segundos en vez de igualdad exacta (previene problemas de precisión).
     op.execute("""
         UPDATE inventory.stock_movements sm
-        SET reference_id = o.id
-        FROM sales.orders o
-        JOIN sales.order_items oi ON oi.order_id = o.id
-        WHERE sm.reference_type = 'ORDER'
-          AND sm.reference_id IS NULL
-          AND sm.movement_type = 'SALE'
-          AND sm.product_id = oi.product_id
-          AND sm.occurred_at = o.occurred_at
+        SET reference_id = subq.order_id
+        FROM (
+            SELECT DISTINCT ON (sm2.id)
+                sm2.id   AS movement_id,
+                o.id     AS order_id
+            FROM inventory.stock_movements sm2
+            JOIN sales.order_items oi ON oi.product_id = sm2.product_id
+            JOIN sales.orders o       ON o.id = oi.order_id
+            WHERE sm2.reference_type = 'ORDER'
+              AND sm2.reference_id IS NULL
+              AND sm2.movement_type = 'SALE'
+              AND ABS(EXTRACT(EPOCH FROM (sm2.occurred_at - o.occurred_at))) < 5
+            ORDER BY sm2.id, ABS(EXTRACT(EPOCH FROM (sm2.occurred_at - o.occurred_at)))
+        ) subq
+        WHERE sm.id = subq.movement_id
     """)
 
 
