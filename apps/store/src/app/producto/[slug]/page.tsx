@@ -295,6 +295,26 @@ export default async function ProductPage({ params }: Props) {
                   <MessageCircle className="h-4 w-4" />
                   Solicitarlo por WhatsApp
                 </a>
+                {/* Quien llega desde Google a un agotado necesita el reemplazo que SÍ
+                    puede comprar hoy (la API ya los ordena: misma especie, en stock primero). */}
+                {related.some((r) => r.in_stock) && (
+                  <div className="pt-1">
+                    <p className="text-xs font-semibold text-amber-900 mb-2">Disponible hoy en lugar de este:</p>
+                    <ul className="space-y-1.5">
+                      {related.filter((r) => r.in_stock).slice(0, 2).map((r) => (
+                        <li key={r.id}>
+                          <Link
+                            href={`/producto/${r.slug}`}
+                            className="flex items-center justify-between gap-3 rounded-xl bg-white border border-amber-200 px-3 py-2 text-sm hover:border-amber-400 transition-colors"
+                          >
+                            <span className="font-medium text-foreground line-clamp-1">{r.name}</span>
+                            <span className="font-bold text-brand-700 shrink-0">{formatCurrency(Number(r.price))}</span>
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
             )}
 
@@ -390,7 +410,9 @@ export default async function ProductPage({ params }: Props) {
           <div className="mt-16">
             <div className="mb-8">
               <p className="text-brand-600 font-semibold text-sm mb-1">Puede que también te guste</p>
-              <h2 className="text-2xl md:text-3xl font-display font-extrabold">Productos relacionados</h2>
+              <h2 className="text-2xl md:text-3xl font-display font-extrabold">
+                {product.in_stock ? 'Productos relacionados' : 'Alternativas disponibles'}
+              </h2>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-5">
               {related.map((p) => {

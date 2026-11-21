@@ -146,13 +146,12 @@ export function Footer() {
               decidir qué página mostrar. */}
           <h4 className="font-display font-semibold text-sm mb-4 uppercase tracking-wider">Dónde llegamos</h4>
           <ul className="space-y-2 text-sm">
-            <li><Link href="/pereira-dosquebradas-mascotas" className="text-muted-foreground hover:text-brand">Tienda de mascotas en Pereira y Dosquebradas</Link></li>
+            <li><Link href="/pereira-dosquebradas-mascotas" className="text-muted-foreground hover:text-brand">Tienda de mascotas en Pereira</Link></li>
             <li><Link href="/landing/comida-perros-pereira" className="text-muted-foreground hover:text-brand">Comida para perros en Pereira</Link></li>
             <li><Link href="/landing/concentrado-perro-dosquebradas" className="text-muted-foreground hover:text-brand">Concentrado para perro en Dosquebradas</Link></li>
-            <li><Link href="/landing/domicilio-mascotas-pereira" className="text-muted-foreground hover:text-brand">Domicilio de mascotas en Pereira</Link></li>
+            <li><Link href="/domicilio-mascotas" className="text-muted-foreground hover:text-brand">Domicilio por barrios</Link></li>
             <li><Link href="/landing/domicilio-mascotas-dosquebradas" className="text-muted-foreground hover:text-brand">Domicilio de mascotas en Dosquebradas</Link></li>
             <li><Link href="/landing/mascotas-cuba-pereira" className="text-muted-foreground hover:text-brand">Pet shop en Cuba, Pereira</Link></li>
-            <li><Link href="/landing/tienda-mascotas-risaralda" className="text-muted-foreground hover:text-brand">Pet shop en Risaralda</Link></li>
           </ul>
         </div>
 

@@ -109,6 +109,8 @@ class ProductOut(ProductBase):
     supplier_name: str | None = None
     stock_qty: int = 0
     in_stock: bool = True
+    # Código de barras GS1 (8/12/13/14 dígitos) para el schema Product y Google; solo en by-slug.
+    gtin: str | None = None
     image_url: str | None = None  # alias de primary_image_url para portal/store
     enriched_content: dict | None = None
     enriched_at: datetime | None = None

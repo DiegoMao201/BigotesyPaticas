@@ -1,5 +1,5 @@
 import type { MetadataRoute } from 'next';
-import { ZONAS } from '@/data/zonas';
+import { ZONAS, ZONAS_INDEXADAS } from '@/data/zonas';
 
 export const revalidate = 3600; // regenerar cada hora
 
@@ -60,7 +60,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   // Una entrada por zona de Pereira y Dosquebradas. Sin esto Google tardaría
   // semanas en descubrirlas, porque solo se enlazan entre ellas y desde su índice.
-  const zonaPages: MetadataRoute.Sitemap = ZONAS.map((z) => ({
+  // Solo las zonas que se indexan (ver ZONAS_INDEXADAS en data/zonas.ts).
+  const zonaPages: MetadataRoute.Sitemap = ZONAS.filter((z) => ZONAS_INDEXADAS.has(z.slug)).map((z) => ({
     url: `${BASE}/domicilio-mascotas/${z.slug}`,
     changeFrequency: 'monthly' as const,
     priority: 0.8,
@@ -135,7 +136,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       ...landingsData
         // 7-nov-2026: las dos landings que ceden su canonical a /pereira-dosquebradas-mascotas
         // no se anuncian en el sitemap (ver CANONICAL_A en landing/[slug]/page.tsx).
-        .filter((l) => !l.slug.startsWith('test') && !['tienda-mascotas-risaralda', 'mejor-tienda-mascotas-pereira'].includes(l.slug))
+        .filter((l) => !l.slug.startsWith('test') && !['tienda-mascotas-risaralda', 'mejor-tienda-mascotas-pereira', 'domicilio-mascotas-pereira'].includes(l.slug))
         .map((l) => ({
           url: `${BASE}/landing/${l.slug}`,
           lastModified: l.updated_at ? new Date(l.updated_at) : now,

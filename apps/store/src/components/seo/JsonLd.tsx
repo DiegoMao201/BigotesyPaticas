@@ -16,6 +16,7 @@ interface ProductData {
   name: string;
   slug: string;
   sku?: string | null;
+  gtin?: string | null;
   brand?: { name: string } | null;
   category?: { name: string; slug: string } | null;
   price: string | number;
@@ -242,7 +243,9 @@ export function ProductSchema({ product }: { product: ProductData }) {
     ...(imageUrls.length > 0 && { image: imageUrls }),
     description,
     sku: product.sku ?? undefined,
-    mpn: product.sku ?? undefined,
+    // El sku es un id interno: declararlo como mpn (referencia del fabricante) era falso.
+    // El GTIN es el código de barras real leído con la pistola (product_barcodes).
+    ...(product.gtin && { gtin: product.gtin }),
     brand: {
       '@type': 'Brand',
       name: product.brand?.name || 'Bigotes y Paticas',

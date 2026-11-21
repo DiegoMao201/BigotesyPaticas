@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { BreadcrumbSchema, FAQPageSchema } from '@/components/seo/JsonLd';
-import { ZONAS, zonaPorSlug } from '@/data/zonas';
+import { ZONAS, ZONAS_INDEXADAS, CANONICA_ZONA, zonaPorSlug } from '@/data/zonas';
 
 /**
  * Una página por zona de Pereira y Dosquebradas.
@@ -49,7 +49,8 @@ export function generateMetadata({ params }: { params: { zona: string } }): Meta
       `veterinaria ${z.nombre} ${z.ciudad}`,
       `tienda animales ${z.ciudad}`,
     ],
-    alternates: { canonical: url },
+    alternates: { canonical: CANONICA_ZONA[z.slug] ?? url },
+    ...(!ZONAS_INDEXADAS.has(z.slug) && !CANONICA_ZONA[z.slug] && { robots: { index: false, follow: true } }),
     openGraph: { title: titulo, url, description: `Domicilio en ${z.nombre}, ${z.ciudad}. Más de 500 productos para perros y gatos.` },
   };
 }
@@ -117,8 +118,15 @@ export default function ZonaPage({ params }: { params: { zona: string } }) {
           <p className="text-lg text-muted-foreground leading-relaxed mb-4">
             <strong>Bigotes y Paticas</strong> lleva a domicilio hasta {z.nombre} todo lo que tu perro o tu
             gato necesita: concentrado premium, snacks, arena, accesorios, juguetes y medicamentos
-            veterinarios. Somos una tienda física, no un catálogo: el local está en Samara Plaza Mall,
-            sobre la calle 15 de Dosquebradas, y puedes venir a ver el producto antes de llevarlo.
+            veterinarios. Somos una{' '}
+            <Link
+              href={z.ciudad === 'Pereira' ? '/pereira-dosquebradas-mascotas' : '/'}
+              className="text-brand-600 font-semibold hover:underline"
+            >
+              tienda de mascotas en {z.ciudad}
+            </Link>{' '}
+            física, no un catálogo: el local está en Samara Plaza Mall, sobre la calle 15 de Dosquebradas,
+            y puedes venir a ver el producto antes de llevarlo.
           </p>
           <p className="text-lg text-muted-foreground leading-relaxed mb-8">
             Cubrimos los <strong>{z.barrios.length} barrios</strong> de {z.comuna} y entregamos{' '}

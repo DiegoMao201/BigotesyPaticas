@@ -52,6 +52,13 @@ const nextConfig = {
       // (mismas marcas, mismo FAQ, sin enlaces internos) — Google lo marcaba como
       // canónica distinta / rastreada sin indexar. Se consolida en una sola página.
       { source: '/pet-shop-pereira', destination: '/pereira-dosquebradas-mascotas', permanent: true },
+      // 21-nov-2026 (core update): tres landings peleaban «tienda de mascotas pereira» con
+      // /pereira-dosquebradas-mascotas. La canónica del 7-nov no bastó (Google rotó 7 URL);
+      // la redirección permanente le pasa toda la señal a una sola página.
+      // domicilio-mascotas-pereira: 405 impresiones y 0 clics en 90 días, puesto 11.
+      { source: '/landing/tienda-mascotas-risaralda', destination: '/pereira-dosquebradas-mascotas', permanent: true },
+      { source: '/landing/mejor-tienda-mascotas-pereira', destination: '/pereira-dosquebradas-mascotas', permanent: true },
+      { source: '/landing/domicilio-mascotas-pereira', destination: '/pereira-dosquebradas-mascotas', permanent: true },
       // Post Jul 2 publicado con producto inexistente en catálogo
       { source: '/producto/royal-canin-maxi-adult-15kg', destination: '/categorias/perros', permanent: false },
     ];

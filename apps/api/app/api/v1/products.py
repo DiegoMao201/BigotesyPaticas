@@ -539,6 +539,10 @@ async def get_product_by_slug(slug: str, db: DBSession):
     ).scalar_one()
     p_out.stock_qty = int(stock_total or 0)
     p_out.in_stock = p_out.stock_qty > 0
+    codigos = (
+        await db.execute(select(ProductBarcode.code).where(ProductBarcode.product_id == p.id))
+    ).scalars().all()
+    p_out.gtin = next((c for c in codigos if c and c.isdigit() and len(c) in (8, 12, 13, 14)), None)
 
     # Reseñas recientes aprobadas para JSON-LD (max 5)
     review_rows = (
@@ -573,7 +577,12 @@ async def related_products(
     db: DBSession,
     limit: int = Query(4, ge=1, le=12),
 ):
-    """Productos relacionados (misma categoría, sin el propio producto)."""
+    """Productos relacionados: misma categoría y misma especie, primero los que hay en stock.
+
+    21-nov-2026: 277 de 678 publicados están agotados y la ficha agotada de un
+    concentrado urinario para gato sugería comida de Yorkshire. Quien llega desde
+    Google a un agotado tiene que ver acá el reemplazo que sí puede comprar hoy.
+    """
     product = (
         await db.execute(
             select(Product).where(Product.id == product_id).where(Product.deleted_at.is_(None))
@@ -582,15 +591,30 @@ async def related_products(
     if not product:
         raise HTTPException(status_code=404, detail="Producto no encontrado")
 
+    existencias = (
+        select(Stock.product_id, func.sum(Stock.quantity).label("qty"))
+        .group_by(Stock.product_id)
+        .subquery()
+    )
+    hay = func.coalesce(existencias.c.qty, 0) > 0
     stmt = (
         select(Product)
+        .outerjoin(existencias, existencias.c.product_id == Product.id)
         .where(Product.deleted_at.is_(None))
         .where(Product.is_published == True)  # noqa: E712
         .where(Product.id != product_id)
     )
     if product.category_id:
         stmt = stmt.where(Product.category_id == product.category_id)
-    stmt = stmt.order_by(Product.is_featured.desc(), Product.created_at.desc()).limit(limit)
+    if product.pet_type in ("cat", "dog"):
+        stmt = stmt.where(or_(Product.pet_type.in_([product.pet_type, "both"]), Product.pet_type.is_(None)))
+    # coalesce: en Postgres un NULL va PRIMERO con DESC; sin marca no debe ganar.
+    misma_marca = func.coalesce(
+        Product.brand_id == product.brand_id if product.brand_id else Product.is_featured, False
+    )
+    stmt = stmt.order_by(
+        hay.desc(), misma_marca.desc(), Product.is_featured.desc(), Product.created_at.desc()
+    ).limit(limit)
     rows = (await db.execute(stmt)).scalars().all()
 
     product_ids = [r.id for r in rows]

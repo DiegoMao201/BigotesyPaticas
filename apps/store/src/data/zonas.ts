@@ -999,6 +999,22 @@ export const ZONAS: Zona[] = [
   }
 ];
 
+/**
+ * 21-nov-2026, core update de noviembre: las 31 zonas comparten ~78 % del texto
+ * principal (medido) y Google rotaba 7 URL nuestras para «tienda de mascotas pereira».
+ * Se quedan en el índice solo las que Google ya premiaba (90 días de Search Console:
+ * ≥30 impresiones o ≥2 clics). Las demás siguen vivas para quien llega navegando,
+ * pero con noindex y fuera del sitemap. Cuba cede su canónica a la landing de Cuba,
+ * que es la que gana (30 clics, puesto 6).
+ */
+export const ZONAS_INDEXADAS = new Set([
+  'centro', 'guadalupe', 'el-poblado', 'el-refugio', 'san-joaquin',
+  'playa-rica', 'santa-isabel', 'villa-santana', 'santa-monica',
+]);
+export const CANONICA_ZONA: Record<string, string> = {
+  cuba: 'https://bigotesypaticas.com/landing/mascotas-cuba-pereira',
+};
+
 export function zonaPorSlug(slug: string): Zona | undefined {
   return ZONAS.find((z) => z.slug === slug);
 }

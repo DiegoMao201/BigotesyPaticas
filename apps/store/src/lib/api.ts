@@ -26,6 +26,7 @@ export interface Brand {
 export interface Product {
   id: string;
   sku: string;
+  gtin?: string | null;
   slug: string;
   name: string;
   is_published: boolean;
