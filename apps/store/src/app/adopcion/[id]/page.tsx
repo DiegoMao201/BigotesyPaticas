@@ -22,16 +22,20 @@ function waLink(phone: string, title: string) {
 
 export async function generateMetadata({ params }: { params: { id: string } }): Promise<Metadata> {
   const listing = await storeApi.adoptionListingById(params.id);
-  if (!listing) return { title: 'Publicación no encontrada — Bigotes y Paticas' };
+  if (!listing) return { title: 'Publicación no encontrada' };
   const url = `https://bigotesypaticas.com/adopcion/${listing.id}`;
   if (listing.resolved) {
     const title = `${listing.success_headline ?? (listing.post_type === 'want' ? '¡Ya adoptó!' : '¡Encontró un hogar!')} ${listing.title} — Adopción en Pereira/Dosquebradas`;
     const description = listing.resolution_note ?? listing.outcome_note ?? `${listing.title}: historia de éxito del foro de adopción de Bigotes y Paticas.`;
     return { title, description, alternates: { canonical: url }, openGraph: { title, description, url, images: listing.photos[0] ? [listing.photos[0]] : undefined } };
   }
-  const title = `${listing.title} — ${listing.post_type === 'offer' ? 'En adopción' : 'Busca adoptar'} — Bigotes y Paticas`;
+  // La plantilla del layout ya agrega «| Bigotes y Paticas»: no repetir la marca.
+  const title = `${listing.title} — ${listing.post_type === 'offer' ? 'En adopción en Pereira y Dosquebradas' : 'Busca adoptar'}`;
   const description = listing.description ?? title;
-  return { title, description, alternates: { canonical: url }, openGraph: { title, description, url, images: listing.photos[0] ? [listing.photos[0]] : undefined } };
+  // «Busco adoptar» es una línea suelta («busco gatito»): sirve en el foro, pero indexada
+  // es contenido delgado que no responde a quien busca animales en adopción.
+  const robots = listing.post_type === 'want' ? { index: false, follow: true } : undefined;
+  return { title, description, robots, alternates: { canonical: url }, openGraph: { title, description, url, images: listing.photos[0] ? [listing.photos[0]] : undefined } };
 }
 
 export default async function AdoptionListingDetailPage({ params }: { params: { id: string } }) {

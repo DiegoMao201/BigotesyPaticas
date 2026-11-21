@@ -12,7 +12,7 @@ export const revalidate = 300;
 export const metadata: Metadata = {
   title: 'Adopción de Perros y Gatos en Pereira y Dosquebradas',
   description:
-    'Perros y gatos en adopción en Pereira y Dosquebradas. También puedes dar en adopción, reportar una mascota perdida o publicar un animal encontrado.',
+    'Perros y gatos en adopción en Pereira y Dosquebradas publicados por familias de la comunidad, con fotos y WhatsApp directo. Adoptar y dar en adopción es gratis.',
   keywords: [
     'adoptar perro Pereira',
     'adoptar perro Dosquebradas',
@@ -98,19 +98,74 @@ export default async function AdopcionPage() {
             </div>
           </div>
           <h1 className="text-3xl md:text-5xl font-display font-extrabold mb-4 leading-tight">
-            Cada perro callejero en Pereira<br />tiene una historia que merece contarse.
+            Perros y gatos en adopción<br />en Pereira y Dosquebradas
           </h1>
           <p className="text-lg text-white/80 max-w-2xl mx-auto">
-            El centro de la comunidad de Bigotes y Paticas: aquí se publica quién da un animal en adopción, quién
-            busca adoptar, quién perdió a su mascota y quién encontró una. Directo, real, sin intermediarios.
+            {offers.length > 0
+              ? `${offers.length} ${offers.length === 1 ? 'animal busca' : 'animales buscan'} hogar ahora mismo y ${wants.length} ${wants.length === 1 ? 'familia quiere' : 'familias quieren'} adoptar. `
+              : ''}
+            Adopta, da en adopción o reporta una mascota perdida: publicaciones reales de la comunidad, con contacto
+            directo y gratis.
           </p>
           <a
-            href="#foro"
-            className="inline-flex items-center gap-2 mt-6 px-7 py-3.5 bg-white text-[#0d4a45] rounded-xl font-bold text-sm hover:bg-white/90 transition-colors shadow-lg"
+            href="#en-adopcion"
+            className="inline-flex items-center gap-2 mt-6 mr-3 px-7 py-3.5 bg-white text-[#0d4a45] rounded-xl font-bold text-sm hover:bg-white/90 transition-colors shadow-lg"
           >
-            💬 Publicar en el foro ahora
+            🐾 Ver animales en adopción
+          </a>
+          <a
+            href="#foro"
+            className="inline-flex items-center gap-2 mt-6 px-7 py-3.5 bg-white/10 border border-white/40 text-white rounded-xl font-bold text-sm hover:bg-white/20 transition-colors"
+          >
+            💬 Dar en adopción gratis
           </a>
         </div>
+      </div>
+
+      {/* En adopción */}
+      <div id="en-adopcion" className="container-wide py-12 scroll-mt-6">
+        <h2 className="text-2xl font-display font-bold text-[#0d4a45] mb-2">🏠 Perros y gatos en adopción hoy</h2>
+        <p className="text-sm text-muted-foreground mb-6">Publicaciones reales de familias de Pereira y Dosquebradas. Toca una para ver fotos y escribirle por WhatsApp a quien la publicó.</p>
+        {offers.length === 0 ? (
+          <p className="text-muted-foreground">Todavía no hay publicaciones abiertas. ¡Sé el primero!</p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {offers.map((l) => (
+              <Link
+                key={l.id}
+                href={`/adopcion/${l.id}`}
+                className="group block rounded-3xl border border-border bg-card overflow-hidden hover:shadow-lg hover:-translate-y-1 transition-all duration-300"
+              >
+                {l.photos[0] ? (
+                  <div className="relative w-full h-48 overflow-hidden bg-[#F8F9FA]">
+                    <PetPhoto
+                      src={l.photos[0]}
+                      alt={l.title}
+                      sizes="(max-width: 768px) 50vw, 33vw"
+                      className="group-hover:scale-105 transition-transform duration-300"
+                    />
+                  </div>
+                ) : (
+                  <div className="w-full h-48 bg-gradient-to-br from-[#187f77] to-[#085041] flex items-center justify-center text-6xl">
+                    <PawPrint className="h-12 w-12 text-white/70" />
+                  </div>
+                )}
+                <div className="p-5">
+                  <h3 className="font-display font-bold text-lg line-clamp-1 mb-1">{l.title}</h3>
+                  {(l.species || l.breed) && (
+                    <p className="text-sm text-muted-foreground capitalize mb-2 line-clamp-1">
+                      {l.species}{l.breed ? ` · ${l.breed}` : ''}
+                    </p>
+                  )}
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground flex-wrap">
+                    <span>{timeAgo(l.created_at)}</span>
+                    {l.reporter_name && <span>· Publicó {l.reporter_name}</span>}
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Aviso: somos un puente, no gestionamos la adopción */}
@@ -249,51 +304,6 @@ export default async function AdopcionPage() {
             .
           </p>
         </div>
-      </div>
-
-      {/* En adopción */}
-      <div className="container-wide py-14">
-        <h2 className="text-2xl font-display font-bold text-[#0d4a45] mb-6">🏠 Animales en adopción</h2>
-        {offers.length === 0 ? (
-          <p className="text-muted-foreground">Todavía no hay publicaciones abiertas. ¡Sé el primero!</p>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {offers.map((l) => (
-              <Link
-                key={l.id}
-                href={`/adopcion/${l.id}`}
-                className="group block rounded-3xl border border-border bg-card overflow-hidden hover:shadow-lg hover:-translate-y-1 transition-all duration-300"
-              >
-                {l.photos[0] ? (
-                  <div className="relative w-full h-48 overflow-hidden bg-[#F8F9FA]">
-                    <PetPhoto
-                      src={l.photos[0]}
-                      alt={l.title}
-                      sizes="(max-width: 768px) 50vw, 33vw"
-                      className="group-hover:scale-105 transition-transform duration-300"
-                    />
-                  </div>
-                ) : (
-                  <div className="w-full h-48 bg-gradient-to-br from-[#187f77] to-[#085041] flex items-center justify-center text-6xl">
-                    <PawPrint className="h-12 w-12 text-white/70" />
-                  </div>
-                )}
-                <div className="p-5">
-                  <h3 className="font-display font-bold text-lg line-clamp-1 mb-1">{l.title}</h3>
-                  {(l.species || l.breed) && (
-                    <p className="text-sm text-muted-foreground capitalize mb-2 line-clamp-1">
-                      {l.species}{l.breed ? ` · ${l.breed}` : ''}
-                    </p>
-                  )}
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground flex-wrap">
-                    <span>{timeAgo(l.created_at)}</span>
-                    {l.reporter_name && <span>· Publicó {l.reporter_name}</span>}
-                  </div>
-                </div>
-              </Link>
-            ))}
-          </div>
-        )}
       </div>
 
       {/* Buscan adoptar */}

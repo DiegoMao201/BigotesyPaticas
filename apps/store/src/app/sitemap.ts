@@ -173,10 +173,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }
 
   const adoptionPages: MetadataRoute.Sitemap = [];
-  const adoptionData = await fetchJson<{ id: string; created_at?: string }[]>('/v1/public/community/adoption');
+  const adoptionData = await fetchJson<{ id: string; created_at?: string; post_type?: string }[]>('/v1/public/community/adoption');
   if (adoptionData) {
+    // Solo los animales EN adopción: los «busco adoptar» van con noindex en su ficha.
     adoptionPages.push(
-      ...adoptionData.map((p) => ({
+      ...adoptionData.filter((p) => p.post_type !== 'want').map((p) => ({
         url: `${BASE}/adopcion/${p.id}`,
         lastModified: p.created_at ? new Date(p.created_at) : now,
         changeFrequency: 'weekly' as const,
