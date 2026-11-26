@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 from slugify import slugify
 from sqlalchemy import func, or_, select, update
 
@@ -27,6 +28,8 @@ from app.schemas.catalog import (
     ProductUpdate,
     RecentReviewOut,
 )
+from app.services.claude import a_json, completar_async, hay_claude
+from app.services.codigos_barras import es_gtin_unidad
 from app.services.seo_notifications import notify_indexnow
 
 router = APIRouter(prefix="/products", tags=["catalog"])
@@ -437,6 +440,95 @@ async def get_product(product_id: uuid.UUID, db: DBSession):
     return p_out
 
 
+class SugerenciaIn(BaseModel):
+    descripcion: str = Field("", max_length=500)
+    sku_proveedor: str | None = None
+
+
+@router.post(
+    "/sugerencia-desde-factura",
+    dependencies=[Depends(require_permission("catalog:write"))],
+)
+async def sugerencia_desde_factura(payload: SugerenciaIn, db: DBSession):
+    """Lo que se propone al crear un producto desde la línea de una factura (26-nov-2026).
+
+    Diego: "no quiero salirme de la entrada a crear los productos por aparte". Se le
+    propone todo y él solo corrige: el siguiente SKU de la serie numérica, el código de
+    barras si el proveedor mandó el GTIN de la unidad, el margen típico de sus últimos
+    productos, y un nombre de catálogo con marca, categoría y especie (Claude; si no
+    responde, la misma descripción de la factura).
+    """
+    nums = (
+        await db.execute(select(Product.sku).where(Product.sku.op("~")(r"^\d+$")))
+    ).scalars().all()
+    ultimo = max((int(x) for x in nums), default=0)
+    sku = str(ultimo + 1).zfill(7)
+    while (await db.execute(select(Product.id).where(Product.sku == sku))).first():
+        ultimo += 1
+        sku = str(ultimo + 1).zfill(7)
+
+    codigo = (payload.sku_proveedor or "").strip()
+    barcode = None
+    if es_gtin_unidad(codigo):
+        ya = (
+            await db.execute(select(ProductBarcode.product_id).where(ProductBarcode.code == codigo))
+        ).scalar_one_or_none()
+        if ya is None:
+            barcode = codigo
+
+    # margen real: mediana precio/costo de los últimos 60 productos con ambos datos
+    filas = (
+        await db.execute(
+            select(Product.price, Product.cost)
+            .where(Product.cost > 0, Product.price > 0, Product.deleted_at.is_(None))
+            .order_by(Product.created_at.desc())
+            .limit(60)
+        )
+    ).all()
+    ratios = sorted(float(p) / float(c) for p, c in filas)
+    factor = ratios[len(ratios) // 2] if ratios else 1.25
+
+    marcas = (await db.execute(select(Brand.id, Brand.name).order_by(Brand.name))).all()
+    cats = (
+        await db.execute(select(Category.id, Category.name).where(Category.is_active.is_(True)))
+    ).all()
+    desc = " ".join(payload.descripcion.split())
+    out = {
+        "sku": sku, "barcode": barcode, "name": desc[:255], "brand_id": None,
+        "category_id": None, "pet_type": None, "factor_precio": round(factor, 4), "ia": False,
+    }
+    if hay_claude() and desc:
+        prompt = (
+            "Eres el catalogador de una tienda de mascotas en Colombia. Convierte la "
+            "descripción de una línea de factura de proveedor en el nombre del producto "
+            "para el catálogo: marca primero, línea/variedad, especie si aplica y "
+            "presentación (ej. 'Royal Canin Mini Puppy 4 kg', 'Pro Plan Gato Adulto 3 kg', "
+            "'Wow Can Lata Carne 600 g'). Sin códigos internos, sin MAYÚSCULAS sostenidas, "
+            "unidades en minúscula (kg, g, ml, und). No inventes nada que no esté en la "
+            "descripción.\n\n"
+            f"Descripción: {desc}\n\n"
+            f"Marcas existentes: {', '.join(n for _, n in marcas)}\n"
+            f"Categorías existentes: {', '.join(n for _, n in cats)}\n\n"
+            'Responde SOLO JSON: {"name": "...", "brand": "<marca existente exacta o null>", '
+            '"category": "<categoría existente exacta o null>", '
+            '"pet_type": "dog|cat|both|small_pet|null"}'
+        )
+        try:
+            r = a_json(await completar_async(prompt, max_tokens=300, timeout=25))
+            if (n := str(r.get("name") or "").strip()):
+                out["name"] = n[:255]
+                out["ia"] = True
+            bm = {n.lower(): i for i, n in marcas}
+            cm = {n.lower(): i for i, n in cats}
+            out["brand_id"] = bm.get(str(r.get("brand") or "").lower())
+            out["category_id"] = cm.get(str(r.get("category") or "").lower())
+            if r.get("pet_type") in ("dog", "cat", "both", "small_pet"):
+                out["pet_type"] = r["pet_type"]
+        except Exception:  # noqa: BLE001 — sin IA se propone la descripción tal cual
+            pass
+    return out
+
+
 @router.get("/by-barcode/{code}", response_model=ProductOut)
 async def get_product_by_barcode(code: str, db: DBSession):
     """El producto de un código de barras (la pistola del POS)."""
@@ -647,7 +739,14 @@ async def related_products(
 async def create_product(payload: ProductCreate, db: DBSession):
     data = payload.model_dump()
     supplier_id = data.pop("supplier_id", None)
+    data["sku"] = data["sku"].strip()
+    # SKU o slug repetidos rompían con un 500 sin CORS ("no se pudo conectar"): ahora se
+    # avisa el SKU y el slug se desambigua con el SKU (dos productos con el mismo nombre).
+    if (await db.execute(select(Product.id).where(Product.sku == data["sku"]))).first():
+        raise HTTPException(status_code=409, detail=f"El SKU {data['sku']} ya existe: usa otro")
     slug = slugify(payload.name)
+    if (await db.execute(select(Product.id).where(Product.slug == slug))).first():
+        slug = slugify(f"{payload.name} {data['sku']}")
     p = Product(slug=slug, **data)
     _check_publicable(p)
     db.add(p)

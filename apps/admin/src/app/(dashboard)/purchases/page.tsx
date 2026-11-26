@@ -14,7 +14,7 @@ import {
   purchases, suppliers as suppliersApi, products as productsApi, adminEtl,
   type ParsedInvoice, type ParsedItem, type Supplier, type SupplierIn,
   type PurchaseSummary, type PurchasePaymentMethod, PURCHASE_PAYMENT_METHOD_LABELS,
-  type InboxInvoice,
+  type InboxInvoice, type Product,
 } from '@/lib/api';
 import { formatCurrency } from '@/lib/utils';
 import { Card } from '@/components/ui/card';
@@ -1165,6 +1165,11 @@ function NuevaXmlTab({ onDone, inicial }: { onDone: () => void; inicial?: DesdeC
                     <ItemRow
                       key={it._id}
                       item={it}
+                      costoUnidad={
+                        costoUnitarioFinal(it, items, descGlobal, cargosGlobal, transportCost)
+                        * (1 + (it.iva_pct || 0) / 100) / Math.max(1, it.factor_pack)
+                      }
+                      supplierId={supplierId || undefined}
                       onChange={(updated) => setItems(items.map(x => x._id === it._id ? updated : x))}
                       onRemove={() => setItems(items.filter(x => x._id !== it._id))}
                     />
@@ -1220,8 +1225,20 @@ function NuevaXmlTab({ onDone, inicial }: { onDone: () => void; inicial?: DesdeC
   );
 }
 
-function ItemRow({ item, onChange, onRemove }: { item: EditableItem; onChange: (i: EditableItem) => void; onRemove: () => void }) {
+function ItemRow({ item, onChange, onRemove, costoUnidad, supplierId }: {
+  item: EditableItem; onChange: (i: EditableItem) => void; onRemove: () => void;
+  costoUnidad: number; supplierId?: string;
+}) {
   const [picking, setPicking] = useState(false);
+  const [creando, setCreando] = useState(false);
+  const asociar = (p: { id: string; sku: string; name: string }, reason = 'manual') => onChange({
+    ...item,
+    suggested_product_id: p.id,
+    suggested_product_sku: p.sku,
+    suggested_product_name: p.name,
+    match_reason: reason,
+    match_score: 1,
+  });
 
   const matchBadge = () => {
     if (!item.match_reason) return <Badge className="bg-red-100 text-red-700">Sin asociar</Badge>;
@@ -1230,11 +1247,13 @@ function ItemRow({ item, onChange, onRemove }: { item: EditableItem; onChange: (
       sku_exacto: 'bg-blue-100 text-blue-700',
       nombre_exacto: 'bg-blue-100 text-blue-700',
       fuzzy: 'bg-yellow-100 text-yellow-700',
+      creado: 'bg-green-100 text-green-700',
     };
     const cls = colorMap[item.match_reason] || 'bg-gray-100 text-gray-700';
     const label = item.match_reason === 'memoria' ? '🧠 Memoria'
       : item.match_reason === 'sku_exacto' ? '🎯 SKU exacto'
       : item.match_reason === 'nombre_exacto' ? '🎯 Nombre exacto'
+      : item.match_reason === 'creado' ? '✨ Creado aquí'
       : item.match_reason === 'fuzzy' ? `🔍 ${Math.round((item.match_score || 0) * 100)}%`
       : item.match_reason;
     return <Badge className={cls}>{label}</Badge>;
@@ -1326,11 +1345,16 @@ function ItemRow({ item, onChange, onRemove }: { item: EditableItem; onChange: (
               </div>
             </div>
           ) : (
-            matchBadge()
+            <div className="flex flex-col items-start gap-1">
+              {matchBadge()}
+              <Button size="sm" onClick={() => setCreando(true)} className="h-7 px-2 text-xs bg-green-600 hover:bg-green-700">
+                <Plus className="h-3 w-3 mr-1" />Crear producto
+              </Button>
+            </div>
           )}
         </td>
-        <td className="p-2 text-center">
-          <Button size="sm" variant="outline" onClick={() => setPicking(true)}>
+        <td className="p-2 text-center whitespace-nowrap">
+          <Button size="sm" variant="outline" onClick={() => setPicking(true)} title="Buscar producto existente">
             <Search className="h-3 w-3" />
           </Button>
           <Button size="sm" variant="outline" onClick={onRemove} className="ml-1 text-red-600">
@@ -1341,25 +1365,32 @@ function ItemRow({ item, onChange, onRemove }: { item: EditableItem; onChange: (
       {picking && (
         <ProductPickerDialog
           query={item.descripcion}
-          onPick={(p) => {
-            onChange({
-              ...item,
-              suggested_product_id: p.id,
-              suggested_product_sku: p.sku,
-              suggested_product_name: p.name,
-              match_reason: 'manual',
-              match_score: 1,
-            });
-            setPicking(false);
-          }}
+          onPick={(p) => { asociar(p); setPicking(false); }}
+          onCrear={() => { setPicking(false); setCreando(true); }}
           onClose={() => setPicking(false)}
+        />
+      )}
+      {creando && (
+        <CrearProductoDialog
+          descripcion={item.descripcion}
+          skuProveedor={item.sku_proveedor}
+          barrasSiUnidad={item.factor_pack === 1}
+          costo={costoUnidad}
+          ivaPct={item.iva_pct}
+          supplierId={supplierId}
+          onCreated={(p) => { asociar(p, 'creado'); setCreando(false); }}
+          onClose={() => setCreando(false)}
         />
       )}
     </>
   );
 }
 
-function ProductPickerDialog({ query, onPick, onClose }: { query: string; onPick: (p: { id: string; sku: string; name: string }) => void; onClose: () => void }) {
+function ProductPickerDialog({ query, onPick, onClose, onCrear }: {
+  query: string; onPick: (p: { id: string; sku: string; name: string }) => void; onClose: () => void;
+  /** si llega, el diálogo ofrece crear el producto sin salir de la compra */
+  onCrear?: (texto: string) => void;
+}) {
   const [search, setSearch] = useState(query);
   const { data, isLoading } = useQuery({
     queryKey: ['products-picker', search],
@@ -1386,7 +1417,192 @@ function ProductPickerDialog({ query, onPick, onClose }: { query: string; onPick
         )}
       </DialogBody>
       <DialogFooter>
+        {onCrear && (
+          <Button onClick={() => onCrear(search)} className="bg-green-600 hover:bg-green-700 mr-auto">
+            <Plus className="h-4 w-4 mr-1" />No está: crear producto nuevo
+          </Button>
+        )}
         <Button variant="outline" onClick={onClose}>Cancelar</Button>
+      </DialogFooter>
+    </Dialog>
+  );
+}
+
+// ─── CREAR PRODUCTO DESDE LA FACTURA (26-nov-2026) ─────────────────
+// Diego, guardando la factura de un proveedor nuevo: "no quiero salirme y crear por
+// aparte los productos". El sistema propone nombre, SKU, código de barras, costo y
+// precio; él corrige lo que quiera y el producto queda creado y asociado a la línea.
+// Nace sin publicar (sin foto no se publica: trigger 0053). El costo definitivo lo
+// vuelve a poner la compra al guardarse.
+const cien = (n: number) => Math.ceil(n / 100) * 100;
+
+function CrearProductoDialog({
+  descripcion, skuProveedor, barrasSiUnidad, costo, ivaPct, supplierId, onCreated, onClose,
+}: {
+  descripcion: string; skuProveedor: string | null; barrasSiUnidad: boolean; costo: number;
+  ivaPct: number; supplierId?: string;
+  onCreated: (p: { id: string; sku: string; name: string }) => void; onClose: () => void;
+}) {
+  const qc = useQueryClient();
+  const sug = useQuery({
+    queryKey: ['sugerencia-producto', descripcion, skuProveedor],
+    queryFn: () => productsApi.sugerenciaDesdeFactura(descripcion, skuProveedor),
+    staleTime: Infinity,
+    retry: false,
+  });
+  const brands = useQuery({ queryKey: ['brands'], queryFn: () => productsApi.brands() });
+  const categories = useQuery({ queryKey: ['categories'], queryFn: () => productsApi.categories() });
+  const [form, setForm] = useState({
+    name: descripcion, sku: '', barcode: '', cost: String(r2(costo)), price: '',
+    brand_id: '', category_id: '', pet_type: '',
+  });
+  const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
+
+  useEffect(() => {
+    const d = sug.data;
+    if (!d) return;
+    setForm((f) => ({
+      ...f,
+      name: d.name || f.name,
+      sku: d.sku,
+      barcode: barrasSiUnidad && d.barcode ? d.barcode : f.barcode,
+      price: costo > 0 ? String(cien(costo * d.factor_precio)) : f.price,
+      brand_id: d.brand_id || '',
+      category_id: d.category_id || '',
+      pet_type: d.pet_type || '',
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sug.data]);
+
+  const costoN = Number(form.cost) || 0;
+  const precioN = Number(form.price) || 0;
+  const margen = precioN > 0 && costoN > 0 ? ((precioN - costoN) / precioN) * 100 : null;
+
+  const crear = useMutation({
+    mutationFn: async () => {
+      if (!form.name.trim()) throw new Error('Escribe el nombre del producto');
+      if (!form.sku.trim()) throw new Error('Escribe el SKU');
+      const p = await productsApi.create({
+        sku: form.sku.trim(),
+        name: form.name.trim(),
+        cost: String(costoN),
+        price: String(precioN),
+        brand_id: form.brand_id || null,
+        category_id: form.category_id || null,
+        pet_type: (form.pet_type || null) as Product['pet_type'],
+        is_published: false,
+        attributes: { tax_pct: ivaPct || 0 },
+        ...(supplierId ? { supplier_id: supplierId } : {}),
+      } as Parameters<typeof productsApi.create>[0]);
+      const code = form.barcode.trim();
+      if (code) {
+        try {
+          await productsApi.addBarcode(p.id, code);
+        } catch (e) {
+          toast.warning(`Producto creado, pero el código de barras no se guardó: ${(e as Error).message}`);
+        }
+      }
+      return p;
+    },
+    onSuccess: (p) => {
+      toast.success(`Producto creado y asociado: ${p.name} (${p.sku})`);
+      qc.invalidateQueries({ queryKey: ['products'] });
+      qc.invalidateQueries({ queryKey: ['products-picker'] });
+      onCreated(p);
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  return (
+    <Dialog open onClose={onClose} title="Crear producto desde la factura" size="lg">
+      <DialogBody>
+        <p className="text-xs text-gray-500 mb-3">
+          Línea de la factura: <b>{descripcion}</b>{skuProveedor ? ` · código ${skuProveedor}` : ''}
+        </p>
+        {sug.isLoading && (
+          <p className="text-sm text-orange-700 mb-3 flex items-center gap-2">
+            <Sparkles className="h-4 w-4 animate-pulse" />Preparando la sugerencia…
+          </p>
+        )}
+        {sug.isError && (
+          <p className="text-sm text-amber-700 mb-3">No se pudo traer la sugerencia: escribe el SKU a mano.</p>
+        )}
+        <div className="space-y-3">
+          <div>
+            <label className="text-xs font-medium mb-1 block">
+              Nombre {sug.data?.ia && <span className="text-orange-600">· sugerido, cámbialo si quieres</span>}
+            </label>
+            <Input value={form.name} onChange={(e) => set('name', e.target.value)} autoFocus />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-medium mb-1 block">SKU</label>
+              <Input value={form.sku} onChange={(e) => set('sku', e.target.value)} className="font-mono" />
+            </div>
+            <div>
+              <label className="text-xs font-medium mb-1 block">Código de barras</label>
+              <Input
+                value={form.barcode} onChange={(e) => set('barcode', e.target.value)}
+                placeholder="Escanéalo con la pistola" className="font-mono"
+                onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="text-xs font-medium mb-1 block">Costo por unidad (con IVA)</label>
+              <Input type="number" value={form.cost} onChange={(e) => set('cost', e.target.value)} />
+            </div>
+            <div>
+              <label className="text-xs font-medium mb-1 block">Precio de venta</label>
+              <Input type="number" value={form.price} onChange={(e) => set('price', e.target.value)} />
+            </div>
+            <div className="text-sm pt-6">
+              {margen !== null
+                ? <span className={margen < 15 ? 'text-red-600 font-semibold' : 'text-green-700 font-semibold'}>Margen {margen.toFixed(1)} %</span>
+                : <span className="text-gray-400">Margen —</span>}
+              {sug.data && (
+                <p className="text-[10px] text-gray-500">Sugerido con tu margen habitual (×{sug.data.factor_precio.toFixed(2)})</p>
+              )}
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="text-xs font-medium mb-1 block">Marca</label>
+              <select className="w-full border rounded px-2 py-2 text-sm" value={form.brand_id} onChange={(e) => set('brand_id', e.target.value)}>
+                <option value="">Sin marca</option>
+                {brands.data?.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-medium mb-1 block">Categoría</label>
+              <select className="w-full border rounded px-2 py-2 text-sm" value={form.category_id} onChange={(e) => set('category_id', e.target.value)}>
+                <option value="">Sin categoría</option>
+                {categories.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-medium mb-1 block">Mascota</label>
+              <select className="w-full border rounded px-2 py-2 text-sm" value={form.pet_type} onChange={(e) => set('pet_type', e.target.value)}>
+                <option value="">Sin especificar</option>
+                <option value="dog">Perro</option>
+                <option value="cat">Gato</option>
+                <option value="both">Perro y gato</option>
+                <option value="small_pet">Mascota pequeña</option>
+              </select>
+            </div>
+          </div>
+          <p className="text-[11px] text-gray-500">
+            Queda creado sin publicar en la web (le falta la foto). Al guardar la compra entra el inventario
+            y el costo final.
+          </p>
+        </div>
+      </DialogBody>
+      <DialogFooter>
+        <Button variant="outline" onClick={onClose}>Cancelar</Button>
+        <Button onClick={() => crear.mutate()} disabled={crear.isPending || sug.isLoading} className="bg-green-600 hover:bg-green-700">
+          <Save className="h-4 w-4 mr-1" />{crear.isPending ? 'Creando…' : 'Crear y asociar'}
+        </Button>
       </DialogFooter>
     </Dialog>
   );
@@ -1405,6 +1621,7 @@ function NuevaManualTab({ onDone }: { onDone: () => void }) {
   const [folio, setFolio] = useBorrador('compras:manual:folio', '');
   const [items, setItems] = useBorrador<EditableItem[]>('compras:manual:items', []);
   const [picking, setPicking] = useState(false);
+  const [creandoManual, setCreandoManual] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useBorrador<PurchasePaymentMethod>('compras:manual:pago', 'efectivo');
 
   const supList = useQuery({ queryKey: ['suppliers-all'], queryFn: () => suppliersApi.list({ is_active: true, page_size: 200 }) });
@@ -1564,6 +1781,7 @@ function NuevaManualTab({ onDone }: { onDone: () => void }) {
       {picking && (
         <ProductPickerDialog
           query=""
+          onCrear={(texto) => { setPicking(false); setCreandoManual(texto || ' '); }}
           onPick={(p) => {
             setItems([...items, {
               _id: `m-${Date.now()}`,
@@ -1587,6 +1805,39 @@ function NuevaManualTab({ onDone }: { onDone: () => void }) {
             setPicking(false);
           }}
           onClose={() => setPicking(false)}
+        />
+      )}
+      {creandoManual !== null && (
+        <CrearProductoDialog
+          descripcion={creandoManual.trim()}
+          skuProveedor={null}
+          barrasSiUnidad
+          costo={0}
+          ivaPct={19}
+          supplierId={!nuevoProv && supplierId ? supplierId : undefined}
+          onCreated={(p) => {
+            setItems([...items, {
+              _id: `m-${Date.now()}`,
+              sku_proveedor: null,
+              descripcion: p.name,
+              cantidad: 1,
+              costo_base_unitario: 0,
+              iva_pct: 19,
+              descuento: 0,
+              descuento_pct: 0,
+              cargos: 0,
+              total_linea: 0,
+              suggested_product_id: p.id,
+              suggested_product_sku: p.sku,
+              suggested_product_name: p.name,
+              match_reason: 'creado',
+              match_score: 1,
+              factor_pack: 1,
+              margen_pct: DEFAULT_MARGIN,
+            }]);
+            setCreandoManual(null);
+          }}
+          onClose={() => setCreandoManual(null)}
         />
       )}
     </div>

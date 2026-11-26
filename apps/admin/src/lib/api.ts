@@ -164,6 +164,19 @@ export const auth = {
   me: () => api<User>('/v1/auth/me'),
 };
 
+export interface SugerenciaProducto {
+  sku: string;
+  barcode: string | null;
+  name: string;
+  brand_id: string | null;
+  category_id: string | null;
+  pet_type: string | null;
+  /** mediana precio/costo de los últimos productos: el margen con que Diego suele vender */
+  factor_precio: number;
+  /** true si el nombre lo propuso la IA; false = es la descripción de la factura */
+  ia: boolean;
+}
+
 export interface Product {
   id: string;
   sku: string;
@@ -231,6 +244,11 @@ export const products = {
     api<Product>(`/v1/products/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   delete: (id: string) =>
     api<{ ok: boolean; id: string }>(`/v1/products/${id}`, { method: 'DELETE' }),
+  /** Lo que se propone al crear un producto desde una línea de factura: SKU, nombre, barras, marca… */
+  sugerenciaDesdeFactura: (descripcion: string, sku_proveedor?: string | null) =>
+    api<SugerenciaProducto>('/v1/products/sugerencia-desde-factura', {
+      method: 'POST', body: JSON.stringify({ descripcion, sku_proveedor: sku_proveedor || null }),
+    }),
   brands: () => api<{ id: string; name: string; slug: string }[]>('/v1/brands'),
   categories: () => api<{ id: string; name: string; slug: string }[]>('/v1/categories'),
   exportXlsx: async (): Promise<Blob> => {
