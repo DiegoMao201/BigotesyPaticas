@@ -459,9 +459,9 @@ async def sugerencia_desde_factura(payload: SugerenciaIn, db: DBSession):
     responde, la misma descripción de la factura).
     """
     nums = (
-        # la serie propia es 0000273, 0000272…; los numéricos largos (2027061, 2010102027382)
+        # la serie propia es 0000273, 0000272… (7 dígitos); los numéricos largos (2027061, 2010102027382)
         # son códigos de barras usados como SKU y no cuentan
-        await db.execute(select(Product.sku).where(Product.sku.op("~")(r"^0\d{4,7}$")))
+        await db.execute(select(Product.sku).where(Product.sku.op("~")(r"^0\d{6}$")))
     ).scalars().all()
     ultimo = max((int(x) for x in nums), default=0)
     sku = str(ultimo + 1).zfill(7)
