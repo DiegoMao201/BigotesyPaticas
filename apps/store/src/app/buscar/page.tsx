@@ -124,7 +124,11 @@ function SearchResults() {
     <>
       <MatchedPages q={q} />
       <p className="text-sm text-muted-foreground mb-6">
-        {data.total} resultado{data.total !== 1 ? 's' : ''} para <strong>&ldquo;{q}&rdquo;</strong>
+        {data.aproximado ? (
+          <>No encontramos exactamente <strong>&ldquo;{q}&rdquo;</strong>. Esto es lo más parecido que tenemos:</>
+        ) : (
+          <>{data.total} resultado{data.total !== 1 ? 's' : ''} para <strong>&ldquo;{q}&rdquo;</strong></>
+        )}
       </p>
       {/* Misma tarjeta que el catálogo: grande en celular y con botón Agregar */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">

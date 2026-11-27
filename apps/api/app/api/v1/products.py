@@ -28,6 +28,7 @@ from app.schemas.catalog import (
     ProductUpdate,
     RecentReviewOut,
 )
+from app.services.busqueda import filtro_busqueda
 from app.services.claude import a_json, completar_async, hay_claude
 from app.services.codigos_barras import es_gtin_unidad
 from app.services.seo_notifications import notify_indexnow
@@ -167,30 +168,11 @@ async def list_products(
     page: int = Query(1, ge=1),
     per_page: int = Query(24, ge=1, le=100),
 ):
-    stmt = select(Product).where(Product.deleted_at.is_(None))
-    count_stmt = select(func.count(Product.id)).where(Product.deleted_at.is_(None))
-
-    if q:
-        # Multi-token AND: each word must appear in name or sku (order-independent)
-        tokens = q.split()
-        for token in tokens:
-            like = f"%{token}%"
-            cond = or_(
-                Product.name.ilike(like),
-                Product.sku.ilike(like),
-                # lo que dispara la pistola lectora: el código de barras exacto
-                Product.id.in_(
-                    select(ProductBarcode.product_id).where(ProductBarcode.code == token)
-                ),
-            )
-            stmt = stmt.where(cond)
-            count_stmt = count_stmt.where(cond)
+    conds = [Product.deleted_at.is_(None)]
     if brand_id:
-        stmt = stmt.where(Product.brand_id == brand_id)
-        count_stmt = count_stmt.where(Product.brand_id == brand_id)
+        conds.append(Product.brand_id == brand_id)
     if category_id:
-        stmt = stmt.where(Product.category_id == category_id)
-        count_stmt = count_stmt.where(Product.category_id == category_id)
+        conds.append(Product.category_id == category_id)
     if category_slug:
         cat = (
             await db.execute(
@@ -200,38 +182,39 @@ async def list_products(
             )
         ).scalar_one_or_none()
         if cat:
-            stmt = stmt.where(Product.category_id == cat.id)
-            count_stmt = count_stmt.where(Product.category_id == cat.id)
+            conds.append(Product.category_id == cat.id)
     if species:
-        species_cond = or_(
+        conds.append(or_(
             Product.attributes["species"].astext == species,
             Product.attributes["species"].astext == "mixto",
-        )
-        stmt = stmt.where(species_cond)
-        count_stmt = count_stmt.where(species_cond)
+        ))
     if is_published is not None:
-        stmt = stmt.where(Product.is_published == is_published)
-        count_stmt = count_stmt.where(Product.is_published == is_published)
+        conds.append(Product.is_published == is_published)
     if is_featured is not None:
-        stmt = stmt.where(Product.is_featured == is_featured)
-        count_stmt = count_stmt.where(Product.is_featured == is_featured)
+        conds.append(Product.is_featured == is_featured)
 
     # Filtros por proveedor (vía supplier_sku_map)
     if supplier_id is not None:
-        sub = select(SupplierSkuMap.product_id).where(SupplierSkuMap.supplier_id == supplier_id)
-        stmt = stmt.where(Product.id.in_(sub))
-        count_stmt = count_stmt.where(Product.id.in_(sub))
+        conds.append(Product.id.in_(
+            select(SupplierSkuMap.product_id).where(SupplierSkuMap.supplier_id == supplier_id)))
     if without_supplier:
-        sub_all = select(SupplierSkuMap.product_id).distinct()
-        stmt = stmt.where(Product.id.notin_(sub_all))
-        count_stmt = count_stmt.where(Product.id.notin_(sub_all))
+        conds.append(Product.id.notin_(select(SupplierSkuMap.product_id).distinct()))
     if without_barcode:
-        con_codigo = select(ProductBarcode.product_id)
-        stmt = stmt.where(Product.id.notin_(con_codigo))
-        count_stmt = count_stmt.where(Product.id.notin_(con_codigo))
+        conds.append(Product.id.notin_(select(ProductBarcode.product_id)))
+
+    # Búsqueda tolerante (orden, espacios, tildes, errores de letras): app/services/busqueda.py
+    puntaje, aproximado = None, False
+    if q:
+        cond_q, puntaje, aproximado = await filtro_busqueda(db, q, conds)
+        if cond_q is not None:
+            conds.append(cond_q)
+
+    stmt = select(Product).where(*conds)
+    count_stmt = select(func.count(Product.id)).where(*conds)
 
     total = (await db.execute(count_stmt)).scalar_one()
-    stmt = stmt.order_by(Product.created_at.desc()).offset((page - 1) * per_page).limit(per_page)
+    orden = [Product.created_at.desc()] if puntaje is None else [puntaje.desc(), Product.created_at.desc()]
+    stmt = stmt.order_by(*orden).offset((page - 1) * per_page).limit(per_page)
     rows = (await db.execute(stmt)).scalars().all()
 
     # Fetch stock totals for all products in one query
@@ -266,6 +249,7 @@ async def list_products(
         page=page,
         per_page=per_page,
         pages=max(1, math.ceil(total / per_page)),
+        aproximado=aproximado,
     )
 
 

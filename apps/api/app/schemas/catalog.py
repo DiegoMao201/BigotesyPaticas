@@ -133,3 +133,5 @@ class ProductListResponse(BaseModel):
     page: int
     per_page: int
     pages: int
+    # True cuando la búsqueda no tuvo coincidencia exacta y se devuelve lo más parecido
+    aproximado: bool = False

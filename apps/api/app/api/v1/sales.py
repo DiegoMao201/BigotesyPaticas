@@ -272,19 +272,14 @@ def _product_match_condition(q: str):
 
 def _customer_match_condition(q: str):
     """Coincide por nombre, teléfono o documento del cliente asociado a la orden."""
-    from sqlalchemy import exists, or_
+    from sqlalchemy import exists, false
 
     from app.models.crm import Customer as CRMCustomer
+    from app.services.busqueda import coincide_palabras
 
-    pattern = f"%{q}%"
-    return exists().where(
-        CRMCustomer.id == Order.customer_id,
-        or_(
-            CRMCustomer.full_name.ilike(pattern),
-            CRMCustomer.phone.ilike(pattern),
-            CRMCustomer.document_id.ilike(pattern),
-        ),
-    )
+    cond = coincide_palabras(
+        [CRMCustomer.full_name, CRMCustomer.phone, CRMCustomer.document_id], q)
+    return exists().where(CRMCustomer.id == Order.customer_id, cond if cond is not None else false())
 
 
 def _orders_search_condition(q: str):

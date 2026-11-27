@@ -7,12 +7,13 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import and_, case, func, select
 
 from app.deps import CurrentUser, DBSession, require_permission
 from app.models.catalog import Product, ProductBarcode
 from app.models.inventory import Stock, StockLocation, StockMovement
 from app.models.sales import Order
+from app.services.busqueda import filtro_busqueda
 
 router = APIRouter(prefix="/inventory", tags=["inventory"])
 
@@ -291,18 +292,10 @@ async def list_stock(
         .where(Product.deleted_at.is_(None))
     )
     if q:
-        # Multi-token AND: each word must appear in name or sku (order-independent)
-        for token in q.split():
-            like = f"%{token}%"
-            stmt = stmt.where(
-                or_(
-                    Product.name.ilike(like),
-                    Product.sku.ilike(like),
-                    Product.id.in_(
-                        select(ProductBarcode.product_id).where(ProductBarcode.code == token)
-                    ),
-                )
-            )
+        # Búsqueda tolerante (orden, espacios, tildes, errores de letras): app/services/busqueda.py
+        cond_q, _, _ = await filtro_busqueda(db, q, [Product.deleted_at.is_(None)])
+        if cond_q is not None:
+            stmt = stmt.where(cond_q)
 
     if without_barcode:
         stmt = stmt.where(Product.id.notin_(select(ProductBarcode.product_id)))

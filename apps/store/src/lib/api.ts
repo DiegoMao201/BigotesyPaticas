@@ -142,6 +142,8 @@ export interface ProductsPage {
   total: number;
   page: number;
   per_page: number;
+  /** la búsqueda no tuvo coincidencia exacta: son los productos más parecidos */
+  aproximado?: boolean;
 }
 
 // ── Comunidad (perdidos / encontrados / adopción) — datos reales del portal ──

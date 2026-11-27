@@ -11,6 +11,7 @@ from sqlalchemy import func, or_, select
 from app.deps import DBSession, require_permission
 from app.models.crm import Customer
 from app.models.sales import Order
+from app.services.busqueda import coincide_palabras
 
 router = APIRouter(prefix="/customers", tags=["customers"])
 
@@ -108,15 +109,11 @@ async def list_customers(
     elif faltan:
         stmt = stmt.where(vacios[faltan])
     if q:
-        term = f"%{q}%"
-        stmt = stmt.where(
-            or_(
-                Customer.full_name.ilike(term),
-                Customer.email.ilike(term),
-                Customer.phone.ilike(term),
-                Customer.document_id.ilike(term),
-            )
-        )
+        # sin importar orden, tildes ni espacios: app/services/busqueda.py
+        cond = coincide_palabras(
+            [Customer.full_name, Customer.email, Customer.phone, Customer.document_id], q)
+        if cond is not None:
+            stmt = stmt.where(cond)
     total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
     rows = (
         (
