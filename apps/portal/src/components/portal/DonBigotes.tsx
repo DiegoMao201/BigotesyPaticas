@@ -38,6 +38,28 @@ interface Mensaje {
   at: string;
 }
 
+/** El gatico animado (avatar que hizo Diego, 29-nov). Con "reducir movimiento" queda quieto. */
+function Avatar({ size }: { size: number }) {
+  return (
+    <picture>
+      <source srcSet="/don-bigotes.png" media="(prefers-reduced-motion: reduce)" />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/don-bigotes.webp" alt="Don Bigotes" width={size} height={size}
+        style={{ width: size, height: size }} className="object-contain select-none" draggable={false} />
+    </picture>
+  );
+}
+
+const ESTILOS = `
+@keyframes db-flotar { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-5px) } }
+@keyframes db-halo { 0% { box-shadow: 0 0 0 0 rgba(245,166,65,.55) } 70% { box-shadow: 0 0 0 14px rgba(245,166,65,0) } 100% { box-shadow: 0 0 0 0 rgba(245,166,65,0) } }
+@keyframes db-entrar { from { opacity: 0; transform: translateY(16px) scale(.97) } to { opacity: 1; transform: none } }
+@media (prefers-reduced-motion: no-preference) {
+  .db-flota { animation: db-flotar 3.2s ease-in-out infinite }
+  .db-halo { animation: db-halo 2.6s cubic-bezier(.2,.8,.2,1) infinite }
+  .db-entra { animation: db-entrar .28s cubic-bezier(.2,.8,.2,1) both }
+}`;
+
 const pesos = (n: number) => '$' + n.toLocaleString('es-CO');
 const SUGERENCIAS = ['Lo de siempre', 'Antipulgas', 'Agendar baño', '¿Qué me recomiendas?'];
 
@@ -161,22 +183,27 @@ export function DonBigotes() {
 
   return (
     <>
+      <style>{ESTILOS}</style>
       {!abierto && (
         <button
           onClick={() => setAbierto(true)}
-          className="fixed bottom-[9.5rem] right-4 short:bottom-28 z-50 flex items-center gap-2 rounded-full bg-[#0d4a45] text-white shadow-2xl pl-2 pr-4 py-2 hover:bg-[#0a3a36] transition-colors"
+          className="db-flota fixed bottom-[9.5rem] right-4 short:bottom-28 z-50 flex items-center gap-2 rounded-full bg-[#0d4a45] text-white shadow-2xl pl-2 pr-4 py-2 hover:bg-[#0a3a36] transition-colors"
           aria-label="Pregúntale a Don Bigotes"
         >
-          <span className="h-9 w-9 rounded-full bg-[#f5a641] flex items-center justify-center text-lg">🐾</span>
+          <span className="db-halo h-14 w-14 -my-3 -ml-1 rounded-full bg-white ring-2 ring-[#f5a641] flex items-center justify-center overflow-hidden">
+            <Avatar size={56} />
+          </span>
           <span className="text-sm font-semibold leading-tight text-left">
             Pregúntale a<br className="sm:hidden" /> <span className="text-[#f5a641]">Don Bigotes</span>
           </span>
         </button>
       )}
       {abierto && (
-        <div className="fixed z-[60] inset-0 sm:inset-auto sm:bottom-6 sm:right-6 sm:w-[390px] sm:h-[600px] sm:max-h-[85vh] bg-[#f7f4ee] sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+        <div className="db-entra fixed z-[60] inset-0 sm:inset-auto sm:bottom-6 sm:right-6 sm:w-[390px] sm:h-[600px] sm:max-h-[85vh] bg-[#f7f4ee] sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden">
           <div className="bg-[#0d4a45] text-white px-4 py-3 flex items-center gap-3">
-            <span className="h-10 w-10 rounded-full bg-[#f5a641] flex items-center justify-center text-xl">🐾</span>
+            <span className="h-12 w-12 rounded-full bg-white ring-2 ring-[#f5a641] flex items-center justify-center overflow-hidden shrink-0">
+              <Avatar size={48} />
+            </span>
             <div className="flex-1">
               <p className="font-bold leading-tight">Don Bigotes</p>
               <p className="text-[11px] text-white/70">Asesor de Bigotes y Paticas · responde en segundos</p>
@@ -215,8 +242,11 @@ export function DonBigotes() {
             )}
             {pensando && (
               <div className="flex justify-start">
-                <div className="rounded-2xl rounded-tl-sm bg-white px-3 py-2 shadow-sm text-sm text-gray-500">
-                  Don Bigotes está buscando <span className="inline-block animate-bounce">🐾</span>
+                <div className="flex items-end gap-2">
+                  <span className="h-8 w-8 rounded-full bg-white ring-1 ring-[#f5a641]/60 overflow-hidden shrink-0"><Avatar size={32} /></span>
+                  <div className="rounded-2xl rounded-tl-sm bg-white px-3 py-2 shadow-sm text-sm text-gray-500">
+                    Don Bigotes está buscando <span className="inline-block animate-bounce">🐾</span>
+                  </div>
                 </div>
               </div>
             )}
