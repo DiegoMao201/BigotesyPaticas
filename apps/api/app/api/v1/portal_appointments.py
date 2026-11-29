@@ -93,6 +93,11 @@ async def compute_slots(db, target_date: date, duration_min: int = _DEFAULT_DURA
     portal y la reserva pública de la web, para que las dos vean lo mismo."""
     if target_date.weekday() in _CLOSED_WEEKDAYS:
         return []
+    # Festivos de Colombia y días que Diego cerró desde el admin (29-nov-2026).
+    from app.services.calendario import motivo_cierre
+
+    if await motivo_cierre(db, target_date):
+        return []
     dur = timedelta(minutes=max(30, min(duration_min, 240)))
     day_start = datetime(target_date.year, target_date.month, target_date.day, tzinfo=_TZ_CO)
     existing = (

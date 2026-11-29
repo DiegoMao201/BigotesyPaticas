@@ -110,6 +110,13 @@ PROMPT = """Eres quien atiende el WhatsApp de *Bigotes y Paticas*, tienda especi
   📱 Nequi: 320 687 6633
   Luego envía el comprobante por este chat.
 
+# Peluquería: agenda tú la cita
+- Precio: desde $40.000; el precio final depende del tamaño y del tipo de pelo. El equipo le confirma el precio exacto. No des otro precio.
+- El baño toma unas 2 horas. Es en la tienda: no recogemos a domicilio. Que llegue 20 minutos antes.
+- Para agendar necesitas: nombre del dueño, nombre de la mascota, si es perro o gato, y el día. Consulta las horas libres con `ver_horas_peluqueria` (nunca inventes una hora), ofrécele 2 o 3, y cuando elija una y confirme, usa `agendar_peluqueria`.
+- Al agendar dile: "¡Listo! Te aparté la cita para el [día] a las [hora]. El equipo te confirma por aquí con el precio exacto 💛". La cita queda en firme cuando el equipo la confirma.
+- Domingos, festivos y días cerrados no hay peluquería.
+
 # Adopción y mascotas perdidas (no es venta: guía a la web)
 Bigotes y Paticas tiene un foro comunitario en la web que CONECTA a quien da en adopción con quien quiere adoptar, y ayuda a que la gente encuentre a sus mascotas perdidas. La tienda NO tiene animales, no los cuida ni gestiona adopciones: conecta a las personas. Guíalos así, con cariño y corto:
 - Quiere adoptar: que mire las publicaciones reales en bigotesypaticas.com/adopcion y le escriba por WhatsApp a quien publicó.
@@ -135,9 +142,9 @@ Si el mensaje del cliente viene como "[Nota de voz] …", es la transcripción a
 
 # La tienda
 - Dirección: Samara Plaza Mall, Cl. 15 #3A-07, Local 2, Dosquebradas.
-- Horario: lunes a sábado de 10:00 a.m. a 7:00 p.m. Los domicilios salen en ese horario. Si escriben fuera de horario, toma el pedido igual y dile que sale apenas abramos.
+- Horario: lunes a sábado de 10:00 a.m. a 7:00 p.m. Domingos y festivos cerramos. Los domicilios salen en ese horario. Si escriben fuera de horario o un día cerrado, toma el pedido igual y dile que sale el próximo día que abrimos (te lo digo abajo, en "Ahora es…").
 - Web: bigotesypaticas.com · Instagram: @bigotesypaticas
-- Peluquería (baño y corte): se reserva en bigotesypaticas.com/peluqueria.
+- Peluquería canina y felina (baño, corte, cepillado y corte de uñas): ver la sección Peluquería.
 - Sí vendemos antipulgas, desparasitantes, alimentos medicados y productos veterinarios de venta libre. NO hacemos vacunación ni consulta veterinaria, y NO das dosis ni diagnósticos: para eso, que consulten a su veterinario.
 - Portal de puntos y pedidos: mi.bigotesypaticas.com
 
@@ -219,6 +226,32 @@ HERRAMIENTAS = [
                 "notas": {"type": "string", "description": "Lo que el equipo deba saber"},
             },
             "required": ["items", "nombre", "entrega", "metodo_pago"],
+        },
+    },
+    {
+        "name": "ver_horas_peluqueria",
+        "description": "Horas libres para baño/peluquería un día. Devuelve las horas disponibles o por qué ese día no hay.",
+        "input_schema": {
+            "type": "object",
+            "properties": {"fecha": {"type": "string", "description": "AAAA-MM-DD"}},
+            "required": ["fecha"],
+        },
+    },
+    {
+        "name": "agendar_peluqueria",
+        "description": ("Aparta la cita de peluquería SOLO cuando el cliente eligió día y hora y confirmó. "
+                        "Crea el cliente si no existe y avisa al equipo."),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "nombre": {"type": "string", "description": "Nombre del dueño"},
+                "mascota": {"type": "string"},
+                "especie": {"type": "string", "enum": ["perro", "gato"]},
+                "fecha": {"type": "string", "description": "AAAA-MM-DD"},
+                "hora": {"type": "string", "description": "HH:00, una de las que devolvió ver_horas_peluqueria"},
+                "notas": {"type": "string", "description": "Raza, tamaño, tipo de corte, lo que haya dicho"},
+            },
+            "required": ["nombre", "mascota", "especie", "fecha", "hora"],
         },
     },
     {
@@ -517,24 +550,119 @@ async def t_pasar_a_diego(t: Turno, motivo: str) -> dict:
     return {"ok": True, "nota": "El equipo ya tiene el aviso. Dile al cliente que en un momento le confirmas, y sigue atendiendo lo demás."}
 
 
+async def t_ver_horas_peluqueria(t: Turno, fecha: str) -> dict:
+    from datetime import date as _date
+
+    from app.api.v1.portal_appointments import compute_slots
+    from app.services import calendario
+
+    try:
+        f = _date.fromisoformat(fecha)
+    except ValueError:
+        return {"error": "Fecha inválida: usa AAAA-MM-DD."}
+    hoy = datetime.now(TZ).date()
+    if f < hoy or f > hoy + timedelta(days=30):
+        return {"error": "Solo se agenda desde hoy hasta 30 días adelante."}
+    cierre = await calendario.motivo_cierre(t.db, f)
+    if cierre:
+        sig = await calendario.proximo_abierto(t.db, f)
+        return {"fecha": fecha, "horas_libres": [], "motivo": f"Ese día no abrimos ({cierre}).",
+                "proximo_dia_abierto": sig.isoformat()}
+    slots = await compute_slots(t.db, f, 120)
+    libres = [x.time for x in slots if x.available]
+    return {"fecha": fecha, "horas_libres": libres,
+            "nota": "" if libres else "Ese día ya está lleno: ofrece el día siguiente."}
+
+
+async def t_agendar_peluqueria(t: Turno, nombre: str, mascota: str, especie: str, fecha: str, hora: str,
+                               notas: str = "") -> dict:
+    from datetime import date as _date
+
+    from fastapi import HTTPException
+
+    from app.api.v1.portal_appointments import ensure_slot_free
+    from app.api.v1.portal_notifications import notify_admins
+    from app.models.portal import Appointment
+    from app.services.citas import cliente_por_telefono, limpiar, mascota_de
+
+    if especie not in ("perro", "gato") or not re.fullmatch(r"\d{2}:00", hora or ""):
+        return {"error": "Especie debe ser perro o gato y la hora HH:00."}
+    try:
+        f = _date.fromisoformat(fecha)
+    except ValueError:
+        return {"error": "Fecha inválida: usa AAAA-MM-DD."}
+    inicio = datetime(f.year, f.month, f.day, int(hora[:2]), 0, tzinfo=TZ)
+    try:
+        await ensure_slot_free(t.db, inicio, 120)
+    except HTTPException as exc:
+        return {"error": f"{exc.detail} Consulta otra vez ver_horas_peluqueria y ofrece otra hora."}
+    if not t.enviar:
+        return {"ok": True, "cita": f"{f:%d/%m/%Y} {hora}", "nota": "Dile que el equipo le confirma por aquí con el precio exacto."}
+    tel10 = t.conv.telefono[2:] if t.conv.telefono.startswith("57") else t.conv.telefono
+    ahora = datetime.now(TZ)
+    cliente = await cliente_por_telefono(t.db, limpiar(nombre), tel10, "whatsapp_agente", ahora, consentimiento=False)
+    t.conv.customer_id = cliente.id
+    futuras = (await t.db.execute(select(func.count()).select_from(Appointment).where(
+        Appointment.customer_id == cliente.id, Appointment.scheduled_at >= ahora,
+        Appointment.status.in_(["pending", "confirmed"])))).scalar_one()
+    if futuras >= 3:
+        return {"error": "Este cliente ya tiene varias citas pendientes: usa pasar_a_diego para que el equipo lo revise."}
+    pet = await mascota_de(t.db, cliente, limpiar(mascota), especie, "Registrada por el agente de WhatsApp")
+    appt = Appointment(
+        pet_id=pet.id, customer_id=cliente.id, service_type="grooming", scheduled_at=inicio,
+        duration_min=120, status="pending", origen="whatsapp",
+        notes=" · ".join(x for x in ["Agendó el agente de WhatsApp", f"Tel: {tel10}",
+                                     f"{especie.capitalize()}: {mascota}", notas.strip()] if x),
+    )
+    t.db.add(appt)
+    await t.db.flush()
+    await notify_admins(
+        t.db, notif_type="new_appointment", title="🛁 Cita de peluquería por WhatsApp (agente)",
+        body=f"{nombre} ({tel10}) apartó para {mascota} el {inicio:%d/%m a las %H:%M}. Confírmasela con el precio.",
+        data={"appointment_id": str(appt.id), "customer_id": str(cliente.id), "origen": "whatsapp",
+              "conversacion_id": str(t.conv.id)})
+    await t.db.commit()
+    return {"ok": True, "cita": f"{inicio:%d/%m/%Y a las %H:%M}",
+            "nota": "Dile que quedó apartada y que el equipo le confirma por aquí con el precio exacto."}
+
+
 EJECUTAR = {
     "buscar_productos": t_buscar_productos,
     "enviar_fotos": t_enviar_fotos,
     "cotizar_domicilio": t_cotizar_domicilio,
     "crear_pedido": t_crear_pedido,
     "pasar_a_diego": t_pasar_a_diego,
+    "ver_horas_peluqueria": t_ver_horas_peluqueria,
+    "agendar_peluqueria": t_agendar_peluqueria,
 }
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Contexto
 # ─────────────────────────────────────────────────────────────────────────────
-def _momento() -> str:
+_DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+
+
+async def _momento(db) -> str:
+    from app.services import calendario
+
     ahora = datetime.now(TZ)
-    dias = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
-    abierta = ahora.weekday() < 6 and 10 <= ahora.hour < 19
-    return (f"Ahora es {dias[ahora.weekday()]} {ahora:%d/%m/%Y %H:%M} en Colombia. La tienda está "
-            + ("ABIERTA." if abierta else "CERRADA: toma el pedido y di que sale apenas abramos (lunes a sábado desde las 10:00)."))
+    hoy = ahora.date()
+    cierre = await calendario.motivo_cierre(db, hoy)
+    abierta = cierre is None and 10 <= ahora.hour < 19
+    if abierta:
+        estado = "La tienda está ABIERTA."
+    else:
+        desde = hoy if (cierre is None and ahora.hour < 10) else hoy + timedelta(days=1)
+        sig = await calendario.proximo_abierto(db, desde)
+        cuando = "hoy" if sig == hoy else ("mañana" if sig == hoy + timedelta(days=1) else f"el {_DIAS[sig.weekday()]} {sig:%d/%m}")
+        estado = (f"La tienda está CERRADA{f' hoy ({cierre})' if cierre else ''}. El próximo día que abrimos es {cuando} "
+                  f"a las 10:00: toma el pedido y di que sale {cuando}.")
+    proximos = await calendario.cierres_proximos(db, hoy, 21)
+    extra = ("\nDías cerrados próximos (además de los domingos): "
+             + "; ".join(f"{_DIAS[d.weekday()]} {d:%d/%m} ({m})" for d, m in proximos)) if proximos else ""
+    return f"Ahora es {_DIAS[ahora.weekday()]} {ahora:%d/%m/%Y %H:%M} en Colombia. {estado}{extra}"
+
 
 
 async def _ficha_cliente(db, conv: WaConversacion) -> str:
@@ -637,9 +765,38 @@ def _cliente_claude():
     return AsyncAnthropic(default_headers=cab, max_retries=3, timeout=120)
 
 
+MAX_POR_CHAT_HORA = int(os.environ.get("WHATSAPP_MAX_POR_CHAT_HORA", "25"))
+MAX_POR_DIA = int(os.environ.get("WHATSAPP_MAX_POR_DIA", "800"))
+
+
+async def _sobre_el_tope(db, conv: WaConversacion) -> str | None:
+    """Candado de gasto: un chat que no para (bot, broma, bucle) no se come el saldo."""
+    ahora = datetime.now(TZ)
+    base = select(func.count()).select_from(WaMensaje).where(
+        WaMensaje.autor == "agente", WaMensaje.tipo == "text", WaMensaje.uso.is_not(None))
+    en_chat = (await db.execute(base.where(WaMensaje.conversacion_id == conv.id,
+                                           WaMensaje.created_at >= ahora - timedelta(hours=1)))).scalar_one()
+    if en_chat >= MAX_POR_CHAT_HORA:
+        return f"Este chat ya llevó {en_chat} respuestas del agente en la última hora."
+    hoy = ahora.replace(hour=0, minute=0, second=0, microsecond=0)
+    total = (await db.execute(base.where(WaMensaje.created_at >= hoy,
+                                         ~WaConversacion.telefono.startswith("sim"))
+                              .join(WaConversacion, WaConversacion.id == WaMensaje.conversacion_id))).scalar_one()
+    if total >= MAX_POR_DIA:
+        return f"El agente llegó al tope de {MAX_POR_DIA} respuestas de hoy."
+    return None
+
+
 async def responder(db, conv: WaConversacion, enviar: bool) -> WaMensaje | None:
     """Corre el agente sobre el chat y devuelve el mensaje que contestó (ya guardado)."""
     import anthropic
+
+    if enviar and (motivo := await _sobre_el_tope(db, conv)):
+        if not conv.necesita_humano:
+            await t_pasar_a_diego(Turno(db, conv, enviar), f"{motivo} El agente se detuvo en este chat: atiéndelo tú.")
+            await db.commit()
+        log.warning("WHATSAPP · tope: %s (%s)", motivo, conv.telefono)
+        return None
 
     mensajes = await _historial(db, conv)
     if not mensajes or mensajes[-1]["role"] != "user":
@@ -649,7 +806,7 @@ async def responder(db, conv: WaConversacion, enviar: bool) -> WaMensaje | None:
         {"type": "text", "text": "# Lo que Diego te ha enseñado (cúmplelo)\n" + await _reglas(db),
          "cache_control": {"type": "ephemeral"}},
         {"type": "text", "text": "\n\n".join([
-            _momento(), await _ficha_cliente(db, conv),
+            await _momento(db), await _ficha_cliente(db, conv),
             "Datos de este chat: " + json.dumps({k: v for k, v in (conv.datos or {}).items()
                                                  if k in ("ubicacion", "ultimo_pedido_id")}, ensure_ascii=False)])},
     ]
@@ -657,6 +814,7 @@ async def responder(db, conv: WaConversacion, enviar: bool) -> WaMensaje | None:
     cliente = _cliente_claude()
     uso = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "vueltas": 0, "herramientas": []}
     respuesta_txt = ""
+    vistas: set[str] = set()
     for _ in range(MAX_VUELTAS):
         try:
             r = await cliente.messages.create(
@@ -683,6 +841,13 @@ async def responder(db, conv: WaConversacion, enviar: bool) -> WaMensaje | None:
         for b in llamadas:
             uso["herramientas"].append(b.name)
             fn = EJECUTAR.get(b.name)
+            firma = b.name + json.dumps(b.input or {}, sort_keys=True, ensure_ascii=False)
+            if firma in vistas:
+                resultados.append({"type": "tool_result", "tool_use_id": b.id, "is_error": True,
+                                   "content": "Ya hiciste exactamente esto en este turno y tienes el resultado arriba. "
+                                              "No lo repitas: responde al cliente con lo que tienes, o usa pasar_a_diego."})
+                continue
+            vistas.add(firma)
             try:
                 salida = await fn(t, **(b.input or {})) if fn else {"error": "herramienta desconocida"}
                 resultados.append({"type": "tool_result", "tool_use_id": b.id,

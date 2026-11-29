@@ -16,11 +16,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertTriangle, Bot, Check, Hand, Loader2, MessageCircle, Pencil, Power, RotateCcw, Search, Send,
+  AlertTriangle, Bot, CalendarX, Check, Hand, Loader2, MessageCircle, Pencil, Power, RotateCcw, Search, Send,
   Sparkles, Trash2, User, UserCheck,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { whatsapp, type WaConversacion, type WaMensaje, type WaRegla } from '@/lib/api';
+import { whatsapp, type WaCalendario, type WaConversacion, type WaMensaje, type WaRegla } from '@/lib/api';
 
 const FILTROS = [
   { v: 'pendientes', t: 'Te necesitan' },
@@ -28,6 +28,7 @@ const FILTROS = [
   { v: 'diego', t: 'Atiendes tú' },
   { v: 'simulador', t: 'Simulador' },
   { v: 'reglas', t: 'Lo que aprendió' },
+  { v: 'calendario', t: 'Días cerrados' },
 ] as const;
 
 type Filtro = (typeof FILTROS)[number]['v'];
@@ -54,7 +55,7 @@ export default function WhatsAppPage() {
   const lista = useQuery({
     queryKey: ['wa-convs', filtro, q],
     queryFn: () => whatsapp.conversaciones(filtro, q),
-    enabled: filtro !== 'reglas',
+    enabled: filtro !== 'reglas' && filtro !== 'calendario',
     refetchInterval: 15_000,
   });
 
@@ -88,6 +89,8 @@ export default function WhatsAppPage() {
 
       {filtro === 'reglas' ? (
         <Reglas />
+      ) : filtro === 'calendario' ? (
+        <DiasCerrados />
       ) : filtro === 'simulador' ? (
         <Simulador />
       ) : (
@@ -534,6 +537,81 @@ function Reglas() {
             <button onClick={() => borrar(r)} className="text-gray-300 hover:text-red-500" aria-label="Borrar"><Trash2 className="h-4 w-4" /></button>
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+function fechaLarga(iso: string) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+function DiasCerrados() {
+  const { data, refetch } = useQuery<WaCalendario>({ queryKey: ['wa-calendario'], queryFn: whatsapp.calendario });
+  const [fecha, setFecha] = useState('');
+  const [motivo, setMotivo] = useState('');
+  async function cerrar() {
+    if (!fecha) return;
+    try {
+      await whatsapp.cerrarDia(fecha, motivo.trim() || 'Cerrado');
+      setFecha(''); setMotivo('');
+      toast.success('Día cerrado: el agente y la agenda de peluquería ya lo saben');
+      refetch();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se pudo guardar');
+    }
+  }
+  async function abrir(f: string) {
+    await whatsapp.abrirDia(f);
+    toast.success('Ese día vuelve a ser normal');
+    refetch();
+  }
+  if (!data) return <div className="bg-white rounded-2xl shadow-sm p-6 text-sm text-gray-400">Cargando…</div>;
+  return (
+    <div className="grid gap-4 md:grid-cols-2 max-w-5xl">
+      <div className="bg-white rounded-2xl shadow-sm p-5 space-y-4">
+        <div>
+          <p className="font-bold text-gray-800 flex items-center gap-2"><CalendarX className="h-4 w-4" /> Cerrar un día</p>
+          <p className="text-xs text-gray-500 mt-1">
+            Ese día el agente sigue contestando y tomando pedidos, pero dice que salen el próximo día que abramos, y no
+            ofrece citas de peluquería. Los domingos y festivos ya están cerrados solos.
+          </p>
+        </div>
+        <p className={`text-sm rounded-xl px-3 py-2 ${data.hoy_cerrado ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-800'}`}>
+          Hoy: {data.hoy_cerrado ? `cerrado (${data.hoy_cerrado})` : 'abierto'} · próximo día abierto: {fechaLarga(data.proximo_abierto)}
+        </p>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input type="date" value={fecha} min={data.hoy} onChange={(e) => setFecha(e.target.value)}
+            className="rounded-xl border border-gray-200 px-3 py-2 text-sm" />
+          <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Motivo (ej: inventario, viaje)"
+            className="flex-1 rounded-xl border border-gray-200 px-3 py-2 text-sm" />
+          <button onClick={cerrar} disabled={!fecha} className="rounded-xl bg-[#0d4a45] text-white text-sm font-semibold px-4 py-2 disabled:opacity-40">
+            Cerrar ese día
+          </button>
+        </div>
+        <div className="divide-y divide-gray-100">
+          {data.cerrados.length === 0 && <p className="text-sm text-gray-400 py-3">No has cerrado ningún día.</p>}
+          {data.cerrados.map((c) => (
+            <div key={c.fecha} className="py-2.5 flex items-center gap-3">
+              <span className="text-sm font-semibold text-gray-800 capitalize">{fechaLarga(c.fecha)}</span>
+              <span className="text-xs text-gray-500 flex-1">{c.motivo}</span>
+              <button onClick={() => abrir(c.fecha)} className="text-xs text-[#187f77] font-semibold">Abrir</button>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="bg-white rounded-2xl shadow-sm p-5">
+        <p className="font-bold text-gray-800">Festivos que vienen (cerrado)</p>
+        <p className="text-xs text-gray-500 mt-1 mb-3">Calculados con la ley colombiana de festivos.</p>
+        <div className="divide-y divide-gray-50 max-h-[50vh] overflow-y-auto">
+          {data.festivos.map((f) => (
+            <div key={f.fecha} className="py-2 flex gap-3 text-sm">
+              <span className="capitalize text-gray-800 w-48 shrink-0">{fechaLarga(f.fecha)}</span>
+              <span className="text-gray-500">{f.nombre}</span>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

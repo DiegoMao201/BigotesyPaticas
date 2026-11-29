@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 import { whatsapp } from '@/lib/api';
 
 const CLAVE = 'bp_wa_ultimo_aviso';
+const CLAVE_EVENTO = 'bp_wa_ultimo_evento';
 
 function sonar() {
   try {
@@ -52,6 +53,26 @@ export function WhatsAppAlert() {
       Notification.requestPermission().catch(() => {});
     }
   }, []);
+
+  // Pedido creado o cita apartada por el agente (y también los chats que pasó).
+  useEffect(() => {
+    const ev = data?.ultimo_evento;
+    if (!ev) return;
+    const visto = localStorage.getItem(CLAVE_EVENTO);
+    if (!visto) { localStorage.setItem(CLAVE_EVENTO, ev.at); return; } // primera vez: no sonar por lo viejo
+    if (visto >= ev.at) return;
+    localStorage.setItem(CLAVE_EVENTO, ev.at);
+    if (ev.tipo === 'whatsapp_handoff') return; // de ese avisa el efecto de abajo
+    sonar();
+    toast.success(ev.titulo, {
+      description: ev.cuerpo,
+      duration: 20_000,
+      action: { label: 'Ver', onClick: () => router.push(ev.tipo === 'new_order' ? '/pet-monitor' : ev.tipo === 'new_appointment' ? '/pet-monitor' : '/whatsapp') },
+    });
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && document.hidden) {
+      new Notification(ev.titulo, { body: ev.cuerpo, tag: 'bp-wa-evento' });
+    }
+  }, [data, router]);
 
   useEffect(() => {
     if (!data?.pendientes || !data.ultimo_pendiente_at) return;

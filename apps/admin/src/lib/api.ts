@@ -2754,8 +2754,23 @@ export interface WaAjustes {
   gratis_mes: number;
 }
 
+export interface WaCalendario {
+  festivos: { fecha: string; nombre: string }[];
+  cerrados: { fecha: string; motivo: string }[];
+  hoy: string;
+  hoy_cerrado: string | null;
+  proximo_abierto: string;
+}
+
 export const whatsapp = {
-  resumen: () => api<{ pendientes: number; no_leidos: number; ultimo_pendiente_at: string | null; modo: string; conectado: boolean }>('/v1/admin/whatsapp/resumen'),
+  resumen: () => api<{
+    pendientes: number; no_leidos: number; ultimo_pendiente_at: string | null; modo: string; conectado: boolean;
+    ultimo_evento: { tipo: string; titulo: string; cuerpo: string; at: string; conversacion_id: string | null } | null;
+  }>('/v1/admin/whatsapp/resumen'),
+  calendario: () => api<WaCalendario>('/v1/admin/whatsapp/calendario'),
+  cerrarDia: (fecha: string, motivo: string) =>
+    api<WaCalendario>('/v1/admin/whatsapp/calendario', { method: 'POST', body: JSON.stringify({ fecha, motivo }) }),
+  abrirDia: (fecha: string) => api<WaCalendario>(`/v1/admin/whatsapp/calendario/${fecha}`, { method: 'DELETE' }),
   conversaciones: (filtro: string, q = '') =>
     api<WaConversacion[]>(`/v1/admin/whatsapp/conversaciones?filtro=${filtro}&q=${encodeURIComponent(q)}`),
   conversacion: (id: string) => api<WaDetalle>(`/v1/admin/whatsapp/conversaciones/${id}`),

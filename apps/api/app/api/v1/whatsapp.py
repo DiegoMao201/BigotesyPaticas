@@ -230,7 +230,23 @@ async def resumen(db: DBSession) -> dict:
     aj = await agente.ajustes(db)
     return {"pendientes": fila[0], "no_leidos": int(fila[1]), "ultimo_pendiente_at": fila[2].isoformat() if fila[2] else None,
             "modo": aj["modo"], "conectado": wa.esta_configurado(), "mensajes_mes": await mensajes_del_mes(db),
-            "gratis_mes": GRATIS_MES}
+            "gratis_mes": GRATIS_MES, "ultimo_evento": await _ultimo_evento(db)}
+
+
+async def _ultimo_evento(db) -> dict | None:
+    """Lo último que hizo el agente y Diego debe saber: pasó un chat, creó un pedido o
+    apartó una cita. El admin suena cuando cambia."""
+    from app.models.portal import PortalNotification
+
+    n = (await db.execute(select(PortalNotification).where(
+        PortalNotification.is_admin.is_(True),
+        or_(PortalNotification.type == "whatsapp_handoff",
+            PortalNotification.data["origen"].astext == "whatsapp"))
+        .order_by(PortalNotification.created_at.desc()).limit(1))).scalar_one_or_none()
+    if not n:
+        return None
+    return {"tipo": n.type, "titulo": n.title, "cuerpo": n.body, "at": n.created_at.isoformat(),
+            "conversacion_id": (n.data or {}).get("conversacion_id")}
 
 
 # Desde el 1-oct-2026 Meta cobra cada mensaje de servicio que sale por la API (agente o
@@ -439,6 +455,63 @@ async def guardar_ajustes(payload: AjustesIn, db: DBSession) -> dict:
             {"c": clave, "v": json.dumps(valor)})
     await db.commit()
     return await ver_ajustes(db)
+
+
+# ── Días cerrados ───────────────────────────────────────────────────────────
+class CierreIn(BaseModel):
+    fecha: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    motivo: str = Field(default="Cerrado", max_length=120)
+
+
+async def _guardar_cierres(db, lista: list[dict]) -> None:
+    await db.execute(text(
+        "INSERT INTO wa.ajustes (clave, valor, updated_at) VALUES ('dias_cerrados', CAST(:v AS jsonb), now()) "
+        "ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, updated_at = now()"),
+        {"v": json.dumps(sorted(lista, key=lambda x: x["fecha"]), ensure_ascii=False)})
+    await db.commit()
+
+
+@router.get("/calendario")
+async def calendario_ver(db: DBSession) -> dict:
+    from app.services import calendario as cal
+
+    hoy = datetime.now(TZ).date()
+    propios = await cal.cerrados_por_diego(db)
+    fest = {**cal.festivos(hoy.year), **cal.festivos(hoy.year + 1)}
+    return {
+        "festivos": [{"fecha": d.isoformat(), "nombre": n} for d, n in sorted(fest.items())
+                     if hoy <= d <= hoy + timedelta(days=200)],
+        "cerrados": [{"fecha": d.isoformat(), "motivo": m} for d, m in sorted(propios.items()) if d >= hoy],
+        "hoy": hoy.isoformat(),
+        "hoy_cerrado": await cal.motivo_cierre(db, hoy),
+        "proximo_abierto": (await cal.proximo_abierto(db, hoy)).isoformat(),
+    }
+
+
+@router.post("/calendario")
+async def calendario_cerrar(payload: CierreIn, db: DBSession) -> dict:
+    from datetime import date as _date
+
+    from app.services import calendario as cal
+
+    try:
+        f = _date.fromisoformat(payload.fecha)
+    except ValueError as exc:
+        raise HTTPException(422, "Fecha inválida") from exc
+    propios = await cal.cerrados_por_diego(db)
+    propios[f] = payload.motivo.strip() or "Cerrado"
+    await _guardar_cierres(db, [{"fecha": d.isoformat(), "motivo": m} for d, m in propios.items()
+                                if d >= datetime.now(TZ).date() - timedelta(days=7)])
+    return await calendario_ver(db)
+
+
+@router.delete("/calendario/{fecha}")
+async def calendario_abrir(fecha: str, db: DBSession) -> dict:
+    from app.services import calendario as cal
+
+    propios = await cal.cerrados_por_diego(db)
+    await _guardar_cierres(db, [{"fecha": d.isoformat(), "motivo": m} for d, m in propios.items() if d.isoformat() != fecha])
+    return await calendario_ver(db)
 
 
 # ── Simulador: entrenar sin WhatsApp y sin crear pedidos ────────────────────
