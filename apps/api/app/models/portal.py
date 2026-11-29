@@ -465,7 +465,8 @@ class PortalNotification(UUIDPKMixin, Base):
             "type IN ('health_reminder','order_update','loyalty','appointment','birthday','general',"
             "'new_order','new_appointment','new_customer','order_confirmed','order_ready',"
             "'order_delivered','appt_confirmed','appt_rescheduled','appt_cancelled',"
-            "'referral_signup','referral_reward','welcome_bonus','order_invoiced')",
+            "'referral_signup','referral_reward','welcome_bonus','order_invoiced',"
+            "'whatsapp_handoff')",
             name="ck_notif_type",
         ),
         {"schema": "portal"},

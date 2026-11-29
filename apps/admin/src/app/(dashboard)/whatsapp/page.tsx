@@ -1,0 +1,540 @@
+'use client';
+
+/**
+ * WhatsApp: la bandeja del agente de ventas (29-nov-2026).
+ *
+ * Diego: *"quiero en el admin la administración completa de mensajes entrantes y
+ * respuestas para ir entrenando, corrigiendo y mejorando el agente día a día"*.
+ *
+ * - Chats: todo lo que entra y sale, quién lo escribió (cliente, agente, Diego).
+ * - Pendientes: los chats que el agente pasó ("ya te confirmo"). Arriba siempre.
+ * - Corregir: en cada respuesta del agente, cómo debió decirlo y, si quieres, una
+ *   regla que aprende al instante.
+ * - Simulador: escribe como cliente y mira qué contesta, sin WhatsApp y sin crear pedidos.
+ */
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  AlertTriangle, Bot, Check, Hand, Loader2, MessageCircle, Pencil, Power, RotateCcw, Search, Send,
+  Sparkles, Trash2, User, UserCheck,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { whatsapp, type WaConversacion, type WaMensaje, type WaRegla } from '@/lib/api';
+
+const FILTROS = [
+  { v: 'pendientes', t: 'Te necesitan' },
+  { v: 'todas', t: 'Todos' },
+  { v: 'diego', t: 'Atiendes tú' },
+  { v: 'simulador', t: 'Simulador' },
+  { v: 'reglas', t: 'Lo que aprendió' },
+] as const;
+
+type Filtro = (typeof FILTROS)[number]['v'];
+
+function hora(iso: string | null) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const hoy = new Date();
+  return d.toDateString() === hoy.toDateString()
+    ? d.toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' })
+    : d.toLocaleDateString('es-CO', { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' });
+}
+
+function telefono(t: string) {
+  const d = t.startsWith('57') ? t.slice(2) : t;
+  return d.length === 10 ? `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}` : t;
+}
+
+export default function WhatsAppPage() {
+  const [filtro, setFiltro] = useState<Filtro>('pendientes');
+  const [q, setQ] = useState('');
+  const [sel, setSel] = useState<string | null>(null);
+
+  const lista = useQuery({
+    queryKey: ['wa-convs', filtro, q],
+    queryFn: () => whatsapp.conversaciones(filtro, q),
+    enabled: filtro !== 'reglas',
+    refetchInterval: 15_000,
+  });
+
+  return (
+    <div className="p-4 md:p-6 max-w-7xl mx-auto">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-[#0d4a45] flex items-center gap-2">
+            <MessageCircle className="h-6 w-6" /> WhatsApp
+          </h1>
+          <p className="text-sm text-gray-500 mt-1">
+            Lo que entra, lo que contesta el agente y lo que le vas enseñando.
+          </p>
+        </div>
+        <Interruptor />
+      </div>
+
+      <div className="mb-4 flex flex-wrap gap-2">
+        {FILTROS.map((f) => (
+          <button
+            key={f.v}
+            onClick={() => { setFiltro(f.v); setSel(null); }}
+            className={`rounded-full px-4 py-1.5 text-sm font-semibold transition-colors ${
+              filtro === f.v ? 'bg-[#0d4a45] text-white' : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-200'
+            }`}
+          >
+            {f.t}
+          </button>
+        ))}
+      </div>
+
+      {filtro === 'reglas' ? (
+        <Reglas />
+      ) : filtro === 'simulador' ? (
+        <Simulador />
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-[340px_1fr] gap-4">
+          <div className={`bg-white rounded-2xl shadow-sm overflow-hidden ${sel ? 'hidden lg:block' : ''}`}>
+            <div className="p-3 border-b border-gray-100 relative">
+              <Search className="absolute left-6 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Buscar por nombre o número"
+                className="w-full rounded-xl border border-gray-200 pl-9 pr-3 py-2 text-sm"
+              />
+            </div>
+            <div className="max-h-[70vh] overflow-y-auto divide-y divide-gray-50">
+              {lista.isLoading && <p className="p-6 text-sm text-gray-400">Cargando…</p>}
+              {lista.data?.length === 0 && (
+                <p className="p-6 text-sm text-gray-400">
+                  {filtro === 'pendientes' ? 'Nadie te está esperando. 🐾' : 'Sin chats todavía.'}
+                </p>
+              )}
+              {lista.data?.map((c) => (
+                <FilaChat key={c.id} c={c} activa={sel === c.id} onClick={() => setSel(c.id)} />
+              ))}
+            </div>
+          </div>
+          <div className={sel ? '' : 'hidden lg:block'}>
+            {sel ? (
+              <Chat id={sel} onVolver={() => setSel(null)} />
+            ) : (
+              <div className="bg-white rounded-2xl shadow-sm h-full min-h-[300px] flex items-center justify-center text-sm text-gray-400">
+                Elige un chat
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FilaChat({ c, activa, onClick }: { c: WaConversacion; activa: boolean; onClick: () => void }) {
+  return (
+    <button onClick={onClick} className={`w-full text-left px-4 py-3 hover:bg-gray-50 ${activa ? 'bg-teal-50' : ''}`}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-semibold text-sm text-gray-800 truncate">{c.nombre || telefono(c.telefono)}</span>
+        <span className="text-[11px] text-gray-400 shrink-0">{hora(c.ultimo_mensaje_at)}</span>
+      </div>
+      <div className="mt-1 flex items-center gap-2">
+        {c.necesita_humano && (
+          <span className="shrink-0 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold px-2 py-0.5">Te necesita</span>
+        )}
+        {c.atiende === 'diego' && (
+          <span className="shrink-0 rounded-full bg-sky-100 text-sky-800 text-[10px] font-bold px-2 py-0.5">Tú</span>
+        )}
+        <span className="text-xs text-gray-500 truncate">
+          {c.ultimo ? `${c.ultimo.autor === 'cliente' ? '' : c.ultimo.autor === 'agente' ? '🤖 ' : '🧑 '}${c.ultimo.texto}` : ''}
+        </span>
+        {c.no_leidos > 0 && (
+          <span className="ml-auto shrink-0 rounded-full bg-[#25D366] text-white text-[10px] font-bold px-1.5 py-0.5">{c.no_leidos}</span>
+        )}
+      </div>
+    </button>
+  );
+}
+
+function Chat({ id, onVolver }: { id: string; onVolver: () => void }) {
+  const qc = useQueryClient();
+  const { data, refetch } = useQuery({
+    queryKey: ['wa-conv', id],
+    queryFn: () => whatsapp.conversacion(id),
+    refetchInterval: 8_000,
+  });
+  const [texto, setTexto] = useState('');
+  const [enviando, setEnviando] = useState(false);
+  const fin = useRef<HTMLDivElement>(null);
+  useEffect(() => { fin.current?.scrollIntoView({ block: 'end' }); }, [data?.mensajes.length]);
+
+  if (!data) return <div className="bg-white rounded-2xl shadow-sm p-6 text-sm text-gray-400">Cargando…</div>;
+
+  async function accion(a: 'tomar' | 'soltar' | 'resuelto') {
+    await whatsapp.modo(id, a);
+    toast.success(a === 'tomar' ? 'El chat es tuyo: el agente no contesta' : a === 'soltar' ? 'El agente vuelve a atender' : 'Marcado como resuelto');
+    refetch();
+    qc.invalidateQueries({ queryKey: ['wa-convs'] });
+    qc.invalidateQueries({ queryKey: ['wa-resumen'] });
+  }
+
+  async function enviar() {
+    if (!texto.trim()) return;
+    setEnviando(true);
+    try {
+      await whatsapp.responder(id, texto.trim());
+      setTexto('');
+      refetch();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se pudo enviar');
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <div className="bg-white rounded-2xl shadow-sm flex flex-col h-[78vh]">
+      <div className="p-4 border-b border-gray-100 flex flex-wrap items-center gap-3">
+        <button onClick={onVolver} className="lg:hidden text-sm text-[#187f77] font-semibold">← Chats</button>
+        <div className="min-w-0">
+          <p className="font-bold text-gray-800 truncate">{data.nombre || telefono(data.telefono)}</p>
+          <p className="text-xs text-gray-500">
+            {telefono(data.telefono)}
+            {data.cliente ? ' · cliente registrado' : ' · cliente nuevo'}
+            {data.atiende === 'diego' ? ' · atiendes tú' : ' · atiende el agente'}
+          </p>
+        </div>
+        <div className="ml-auto flex flex-wrap gap-2">
+          {data.necesita_humano && (
+            <button onClick={() => accion('resuelto')} className="flex items-center gap-1 rounded-xl bg-emerald-600 text-white text-xs font-semibold px-3 py-2">
+              <Check className="h-3.5 w-3.5" /> Resuelto
+            </button>
+          )}
+          {data.atiende === 'agente' ? (
+            <button onClick={() => accion('tomar')} className="flex items-center gap-1 rounded-xl border border-gray-200 text-xs font-semibold px-3 py-2">
+              <Hand className="h-3.5 w-3.5" /> Tomar el chat
+            </button>
+          ) : (
+            <button onClick={() => accion('soltar')} className="flex items-center gap-1 rounded-xl border border-gray-200 text-xs font-semibold px-3 py-2">
+              <Bot className="h-3.5 w-3.5" /> Devolver al agente
+            </button>
+          )}
+        </div>
+      </div>
+
+      {data.necesita_humano && data.motivo_humano && (
+        <div className="mx-4 mt-3 rounded-xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900 flex gap-2">
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+          <span><b>El agente te pasó este chat:</b> {data.motivo_humano}</span>
+        </div>
+      )}
+
+      <div className="flex-1 overflow-y-auto p-4 space-y-2 bg-[#f4f1ea]">
+        {data.mensajes.map((m) => <Burbuja key={m.id} m={m} onCambio={refetch} />)}
+        <div ref={fin} />
+      </div>
+
+      <div className="p-3 border-t border-gray-100">
+        {!data.ventana_abierta && (
+          <p className="text-xs text-amber-700 mb-2">
+            Pasaron más de 24 horas desde el último mensaje del cliente: WhatsApp no deja escribirle desde aquí. Hazlo desde el celular.
+          </p>
+        )}
+        <div className="flex gap-2">
+          <textarea
+            value={texto}
+            onChange={(e) => setTexto(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); } }}
+            rows={2}
+            placeholder="Escribe como la tienda… (el agente se calla en este chat)"
+            className="flex-1 rounded-xl border border-gray-200 px-3 py-2 text-sm resize-none"
+          />
+          <button
+            onClick={enviar}
+            disabled={enviando || !texto.trim()}
+            className="rounded-xl bg-[#25D366] text-white px-4 disabled:opacity-40"
+            aria-label="Enviar"
+          >
+            {enviando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const AUTOR: Record<WaMensaje['autor'], { t: string; cls: string }> = {
+  cliente: { t: 'Cliente', cls: 'bg-white' },
+  agente: { t: 'Agente', cls: 'bg-[#d9fdd3]' },
+  diego: { t: 'Tú (celular)', cls: 'bg-sky-100' },
+  admin: { t: 'Tú (admin)', cls: 'bg-sky-100' },
+  sistema: { t: 'Sistema', cls: 'bg-gray-100' },
+};
+
+function Burbuja({ m, onCambio }: { m: WaMensaje; onCambio: () => void }) {
+  const [corrigiendo, setCorrigiendo] = useState(false);
+  const sale = m.direccion === 'out';
+  const a = AUTOR[m.autor];
+  return (
+    <div className={`flex ${sale ? 'justify-end' : 'justify-start'}`}>
+      <div className={`max-w-[85%] md:max-w-[70%] rounded-2xl px-3 py-2 shadow-sm ${a.cls}`}>
+        <p className="text-[10px] font-bold uppercase tracking-wide text-gray-400 mb-0.5">{a.t}</p>
+        {m.tipo === 'image' && m.media?.url && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={m.media.url} alt="" className="rounded-lg mb-1 max-h-48 object-contain bg-white" />
+        )}
+        {m.tipo === 'image' && !m.media?.url && m.direccion === 'in' && <p className="text-xs text-gray-500">📷 Foto del cliente</p>}
+        {m.tipo === 'audio' && <p className="text-xs text-gray-500">🎤 Nota de voz (escúchala en el celular)</p>}
+        {m.tipo === 'location' && m.media?.lat != null && (
+          <a href={`https://www.google.com/maps?q=${m.media.lat},${m.media.lng}`} target="_blank" rel="noreferrer" className="text-xs text-[#187f77] underline">
+            📍 Ubicación compartida
+          </a>
+        )}
+        {m.texto && <p className="text-sm whitespace-pre-wrap text-gray-800">{m.texto}</p>}
+        <div className="mt-1 flex items-center gap-2 text-[10px] text-gray-400">
+          <span>{hora(m.created_at)}</span>
+          {sale && <span>{m.estado === 'leido' ? '✓✓ leído' : m.estado === 'entregado' ? '✓✓' : m.estado === 'enviado' ? '✓' : m.estado}</span>}
+          {m.uso?.herramientas && m.uso.herramientas.length > 0 && (
+            <span title={m.uso.herramientas.join(', ')}>· usó {m.uso.herramientas.length} herramienta(s)</span>
+          )}
+          {m.autor === 'agente' && m.tipo === 'text' && (
+            <button onClick={() => setCorrigiendo(true)} className="ml-auto flex items-center gap-0.5 text-[#187f77] font-semibold">
+              <Pencil className="h-3 w-3" /> Corregir
+            </button>
+          )}
+        </div>
+        {m.error && <p className="text-[11px] text-red-600 mt-1">No salió: {m.error}</p>}
+        {m.correccion && (
+          <div className="mt-2 rounded-lg bg-amber-50 border border-amber-200 p-2 text-xs text-amber-900">
+            <b>Debió decir:</b> {m.correccion}
+          </div>
+        )}
+        {corrigiendo && <Corregir m={m} onCerrar={() => { setCorrigiendo(false); onCambio(); }} />}
+      </div>
+    </div>
+  );
+}
+
+function Corregir({ m, onCerrar }: { m: WaMensaje; onCerrar: () => void }) {
+  const [correccion, setCorreccion] = useState(m.correccion || '');
+  const [regla, setRegla] = useState('');
+  const [guardando, setGuardando] = useState(false);
+  async function guardar() {
+    setGuardando(true);
+    try {
+      const r = await whatsapp.corregir(m.id, correccion.trim(), regla.trim() || null);
+      toast.success(r.regla_id ? 'Corregido. El agente ya aprendió la regla.' : 'Corrección guardada');
+      onCerrar();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se pudo guardar');
+    } finally {
+      setGuardando(false);
+    }
+  }
+  return (
+    <div className="mt-2 space-y-2 rounded-xl bg-white border border-gray-200 p-3">
+      <label className="block text-xs font-semibold text-gray-600">¿Cómo debió responder?</label>
+      <textarea value={correccion} onChange={(e) => setCorreccion(e.target.value)} rows={3}
+        className="w-full rounded-lg border border-gray-200 px-2 py-1.5 text-sm" />
+      <label className="block text-xs font-semibold text-gray-600">
+        Regla para que aprenda <span className="font-normal text-gray-400">(opcional: se aplica desde el próximo mensaje)</span>
+      </label>
+      <textarea value={regla} onChange={(e) => setRegla(e.target.value)} rows={2}
+        placeholder="Ej: Cuando pregunten por arena, ofrece primero la Fresh Step de 14 lb."
+        className="w-full rounded-lg border border-gray-200 px-2 py-1.5 text-sm" />
+      <div className="flex justify-end gap-2">
+        <button onClick={onCerrar} className="text-xs text-gray-500 px-3 py-1.5">Cancelar</button>
+        <button onClick={guardar} disabled={guardando || correccion.trim().length < 2}
+          className="rounded-lg bg-[#0d4a45] text-white text-xs font-semibold px-3 py-1.5 disabled:opacity-40">
+          {guardando ? 'Guardando…' : 'Guardar'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Interruptor() {
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ['wa-ajustes'], queryFn: whatsapp.ajustes });
+  const [numeros, setNumeros] = useState('');
+  useEffect(() => { if (data) setNumeros(data.numeros_prueba.map(telefono).join(', ')); }, [data]);
+  if (!data) return null;
+
+  async function guardar(modo: 'apagado' | 'prueba' | 'activo') {
+    if (modo === 'activo' && !confirm('¿Activar el agente para TODOS los clientes? Antes apaga la IA de Meta en la app de WhatsApp Business para que no contesten dos.')) return;
+    try {
+      await whatsapp.guardarAjustes({
+        modo,
+        numeros_prueba: numeros.split(/[,;\n]/).map((n) => n.trim()).filter(Boolean),
+        horas_pausa: data!.horas_pausa,
+      });
+      toast.success(modo === 'apagado' ? 'Agente apagado' : modo === 'prueba' ? 'Agente en prueba: solo contesta a los números de prueba' : 'Agente activo para todos');
+      qc.invalidateQueries({ queryKey: ['wa-ajustes'] });
+      qc.invalidateQueries({ queryKey: ['wa-resumen'] });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se pudo guardar');
+    }
+  }
+
+  const MODOS = [
+    { v: 'apagado', t: 'Apagado', cls: 'bg-gray-700' },
+    { v: 'prueba', t: 'Prueba', cls: 'bg-amber-500' },
+    { v: 'activo', t: 'Activo', cls: 'bg-emerald-600' },
+  ] as const;
+
+  return (
+    <div className="bg-white rounded-2xl shadow-sm p-3 space-y-2 w-full sm:w-auto">
+      <div className="flex items-center gap-2">
+        <Power className="h-4 w-4 text-gray-500" />
+        <span className="text-xs font-semibold text-gray-600">Agente</span>
+        <div className="flex rounded-xl bg-gray-100 p-0.5">
+          {MODOS.map((m) => (
+            <button key={m.v} onClick={() => guardar(m.v)}
+              className={`rounded-lg px-3 py-1 text-xs font-semibold ${data.modo === m.v ? `${m.cls} text-white` : 'text-gray-500'}`}>
+              {m.t}
+            </button>
+          ))}
+        </div>
+      </div>
+      {data.modo !== 'activo' && (
+        <input value={numeros} onChange={(e) => setNumeros(e.target.value)} onBlur={() => data.modo === 'prueba' && guardar('prueba')}
+          placeholder="Números de prueba: 320 504 6277"
+          className="w-full rounded-lg border border-gray-200 px-2 py-1 text-xs" />
+      )}
+      <p className={`text-[11px] ${data.mensajes_mes >= data.gratis_mes * 0.8 ? 'text-red-600 font-semibold' : 'text-gray-500'}`}
+        title="Desde oct-2026 Meta cobra los mensajes que salen por la API después de 1.000 al mes. Sin método de pago, al pasar el tope dejan de llegar. Lo que escribes desde el celular no cuenta.">
+        Mensajes por la API este mes: {data.mensajes_mes.toLocaleString('es-CO')} de {data.gratis_mes.toLocaleString('es-CO')} gratis
+      </p>
+      <p className={`text-[11px] ${data.conectado ? 'text-emerald-700' : 'text-amber-700'}`}>
+        {data.conectado ? '● Conectado a WhatsApp' : '● Aún sin conectar a WhatsApp (falta el paso en Meta). El simulador sí funciona.'}
+      </p>
+    </div>
+  );
+}
+
+function Simulador() {
+  const [chat] = useState('1');
+  const [convId, setConvId] = useState<string | null>(null);
+  const [texto, setTexto] = useState('');
+  const [pensando, setPensando] = useState(false);
+  const { data, refetch } = useQuery({
+    queryKey: ['wa-conv', convId],
+    queryFn: () => whatsapp.conversacion(convId!),
+    enabled: !!convId,
+  });
+  const lista = useQuery({ queryKey: ['wa-convs', 'simulador', ''], queryFn: () => whatsapp.conversaciones('simulador') });
+  useEffect(() => {
+    if (!convId && lista.data?.length) setConvId(lista.data[0].id);
+  }, [lista.data, convId]);
+  const fin = useRef<HTMLDivElement>(null);
+  useEffect(() => { fin.current?.scrollIntoView({ block: 'end' }); }, [data?.mensajes.length, pensando]);
+
+  async function enviar() {
+    const t = texto.trim();
+    if (!t) return;
+    setTexto('');
+    setPensando(true);
+    try {
+      const r = await whatsapp.simular(t, chat);
+      setConvId(r.conversacion_id);
+      await refetch();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'El agente no respondió');
+    } finally {
+      setPensando(false);
+    }
+  }
+
+  async function reiniciar() {
+    await whatsapp.reiniciarSimulador(chat);
+    setConvId(null);
+    lista.refetch();
+    toast.success('Conversación nueva');
+  }
+
+  const mensajes = useMemo(() => (convId ? data?.mensajes ?? [] : []), [convId, data]);
+
+  return (
+    <div className="bg-white rounded-2xl shadow-sm flex flex-col h-[78vh] max-w-3xl">
+      <div className="p-4 border-b border-gray-100 flex items-center gap-3">
+        <Sparkles className="h-5 w-5 text-[#187f77]" />
+        <div>
+          <p className="font-bold text-gray-800">Simulador</p>
+          <p className="text-xs text-gray-500">Escribe como si fueras un cliente. No sale nada por WhatsApp y los pedidos no se guardan.</p>
+        </div>
+        <button onClick={reiniciar} className="ml-auto flex items-center gap-1 rounded-xl border border-gray-200 text-xs font-semibold px-3 py-2">
+          <RotateCcw className="h-3.5 w-3.5" /> Empezar de nuevo
+        </button>
+      </div>
+      <div className="flex-1 overflow-y-auto p-4 space-y-2 bg-[#f4f1ea]">
+        {mensajes.length === 0 && !pensando && (
+          <p className="text-sm text-gray-500 text-center mt-10">Prueba con algo como: “hola tienen la comida pro plan para gato castrado?”</p>
+        )}
+        {mensajes.map((m) => <Burbuja key={m.id} m={m} onCambio={refetch} />)}
+        {pensando && (
+          <div className="flex justify-end"><div className="rounded-2xl bg-[#d9fdd3] px-3 py-2 text-sm text-gray-500 flex items-center gap-2">
+            <Loader2 className="h-4 w-4 animate-spin" /> El agente está buscando…
+          </div></div>
+        )}
+        <div ref={fin} />
+      </div>
+      <div className="p-3 border-t border-gray-100 flex gap-2">
+        <User className="h-4 w-4 text-gray-400 self-center" />
+        <input value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && enviar()}
+          disabled={pensando} placeholder="Mensaje del cliente…"
+          className="flex-1 rounded-xl border border-gray-200 px-3 py-2 text-sm" />
+        <button onClick={enviar} disabled={pensando || !texto.trim()} className="rounded-xl bg-[#25D366] text-white px-4 disabled:opacity-40" aria-label="Enviar">
+          <Send className="h-4 w-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Reglas() {
+  const { data, refetch } = useQuery({ queryKey: ['wa-reglas'], queryFn: whatsapp.reglas });
+  const [nueva, setNueva] = useState('');
+  async function crear() {
+    if (nueva.trim().length < 3) return;
+    await whatsapp.crearRegla(nueva.trim());
+    setNueva('');
+    toast.success('Regla guardada: aplica desde el próximo mensaje');
+    refetch();
+  }
+  async function alternar(r: WaRegla) {
+    await whatsapp.editarRegla(r.id, r.texto, !r.activa);
+    refetch();
+  }
+  async function borrar(r: WaRegla) {
+    if (!confirm('¿Borrar esta regla?')) return;
+    await whatsapp.borrarRegla(r.id);
+    refetch();
+  }
+  return (
+    <div className="bg-white rounded-2xl shadow-sm p-5 max-w-3xl space-y-4">
+      <div>
+        <p className="font-bold text-gray-800 flex items-center gap-2"><UserCheck className="h-4 w-4" /> Lo que le has enseñado</p>
+        <p className="text-xs text-gray-500 mt-1">
+          Cada regla entra a la cabeza del agente desde su próximo mensaje. Escríbelas como se las dirías a un empleado nuevo.
+        </p>
+      </div>
+      <div className="flex gap-2">
+        <input value={nueva} onChange={(e) => setNueva(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && crear()}
+          placeholder="Ej: Si preguntan por Chunky, recuerda que el de 4 kg rinde más."
+          className="flex-1 rounded-xl border border-gray-200 px-3 py-2 text-sm" />
+        <button onClick={crear} className="rounded-xl bg-[#0d4a45] text-white text-sm font-semibold px-4">Agregar</button>
+      </div>
+      <div className="divide-y divide-gray-100">
+        {data?.length === 0 && <p className="text-sm text-gray-400 py-4">Todavía no hay reglas.</p>}
+        {data?.map((r) => (
+          <div key={r.id} className="py-3 flex items-start gap-3">
+            <button onClick={() => alternar(r)}
+              className={`mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${r.activa ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-500'}`}>
+              {r.activa ? 'Activa' : 'Pausada'}
+            </button>
+            <p className={`flex-1 text-sm ${r.activa ? 'text-gray-800' : 'text-gray-400 line-through'}`}>{r.texto}</p>
+            <button onClick={() => borrar(r)} className="text-gray-300 hover:text-red-500" aria-label="Borrar"><Trash2 className="h-4 w-4" /></button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

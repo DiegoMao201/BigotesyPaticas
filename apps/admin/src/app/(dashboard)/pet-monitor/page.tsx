@@ -399,6 +399,11 @@ export default function PetMonitorPage() {
                               🌐 Tienda web
                             </span>
                           )}
+                          {order.origen === 'whatsapp' && (
+                            <span className="text-xs bg-green-100 text-green-800 px-2 py-0.5 rounded-full font-bold">
+                              💬 WhatsApp (agente)
+                            </span>
+                          )}
                           {order.shipping_mode === 'national' && (
                             <span className="text-xs bg-sky-100 text-sky-800 px-2 py-0.5 rounded-full font-bold">
                               🚚 Transportadora{order.shipping_city ? ` · ${order.shipping_city}` : ''}

@@ -6,6 +6,7 @@ import { Menu, X } from 'lucide-react';
 import { Sidebar } from '@/components/sidebar';
 import { PendingPortalOrdersAlert } from '@/components/PendingPortalOrdersAlert';
 import { PendingAppointmentsAlert } from '@/components/PendingAppointmentsAlert';
+import { WhatsAppAlert } from '@/components/WhatsAppAlert';
 import { WhatsAppLinkInterceptor } from '@/components/WhatsAppLinkInterceptor';
 import { useAuth } from '@/lib/auth-store';
 
@@ -26,6 +27,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     <div className="flex min-h-screen bg-background">
       {token && <PendingPortalOrdersAlert />}
       {token && <PendingAppointmentsAlert />}
+      {token && <WhatsAppAlert />}
       <WhatsAppLinkInterceptor />
       <Sidebar />
 

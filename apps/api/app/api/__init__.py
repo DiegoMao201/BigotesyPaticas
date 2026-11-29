@@ -62,6 +62,7 @@ from app.api.v1 import (
     stories,
     suppliers,
     tiktok,
+    whatsapp,
 )
 
 api_router = APIRouter()
@@ -114,6 +115,9 @@ api_router.include_router(admin_envios.router_registro, prefix="/v1")
 # Pagos con Bold: el webhook y la consulta de estado sirven IGUAL a la tienda y al
 # portal; el canal se distingue por el prefijo de la referencia (BPW- / BPP-).
 api_router.include_router(payments.router, prefix="/v1")
+# WhatsApp (29-nov-2026): webhook de Meta + bandeja y agente en el admin.
+api_router.include_router(whatsapp.webhook, prefix="/v1")
+api_router.include_router(whatsapp.router, prefix="/v1")
 
 # ALIAS BAJO /api/v1 — Y NO ES POR GUSTO.
 # Esta API se sirve SIN el prefijo /api: /v1/... es la ruta real. El /api que se ve

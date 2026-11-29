@@ -1,0 +1,467 @@
+"""WhatsApp: el webhook de Meta y la bandeja del admin (29-nov-2026).
+
+/v1/webhooks/whatsapp            Meta avisa aquí cada mensaje, cada estado (enviado,
+                                 leído) y cada mensaje que Diego escribe DESDE EL CELULAR
+                                 (coexistencia: llegan como `smb_message_echoes`).
+/v1/admin/whatsapp/...           La bandeja: ver chats, contestar, tomar o soltar un
+                                 chat, corregir respuestas, enseñar reglas, el simulador
+                                 y el interruptor del agente.
+
+Cuando Diego contesta desde el celular, el agente se calla en ese chat (12 h por
+defecto): el chat es suyo. Desde el admin puede tomarlo del todo o soltarlo.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import uuid
+from datetime import datetime, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import func, or_, select, text, update
+
+from app.db import AsyncSessionLocal
+from app.deps import CurrentUser, DBSession, require_permission
+from app.models.crm import Customer
+from app.models.whatsapp import WaConversacion, WaMensaje, WaRegla
+from app.services import agente_whatsapp as agente
+from app.services import whatsapp_cloud as wa
+
+log = logging.getLogger(__name__)
+TZ = agente.TZ
+
+webhook = APIRouter(prefix="/webhooks/whatsapp", tags=["whatsapp"])
+router = APIRouter(prefix="/admin/whatsapp", tags=["whatsapp"],
+                   dependencies=[Depends(require_permission("crm:write"))])
+
+_tareas: set[asyncio.Task] = set()
+
+
+def _lanzar(coro) -> None:
+    t = asyncio.create_task(coro)
+    _tareas.add(t)
+    t.add_done_callback(_tareas.discard)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Webhook
+# ─────────────────────────────────────────────────────────────────────────────
+@webhook.get("")
+async def verificar(
+    modo: str = Query("", alias="hub.mode"),
+    token: str = Query("", alias="hub.verify_token"),
+    reto: str = Query("", alias="hub.challenge"),
+):
+    esperado = os.environ.get("WHATSAPP_VERIFY_TOKEN", "")
+    if modo == "subscribe" and esperado and token == esperado:
+        return PlainTextResponse(reto)
+    raise HTTPException(403, "token inválido")
+
+
+@webhook.post("")
+async def recibir(request: Request):
+    cuerpo = await request.body()
+    if not wa.firma_valida(cuerpo, request.headers.get("x-hub-signature-256")):
+        log.warning("WHATSAPP · webhook con firma inválida")
+        raise HTTPException(401, "firma inválida")
+    try:
+        datos = json.loads(cuerpo)
+    except ValueError:
+        return {"ok": True}
+    mi_numero = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "")
+    async with AsyncSessionLocal() as db:
+        for entrada in datos.get("entry", []):
+            for cambio in entrada.get("changes", []):
+                v = cambio.get("value") or {}
+                if (v.get("metadata") or {}).get("phone_number_id") not in (None, mi_numero):
+                    continue
+                campo = cambio.get("field")
+                try:
+                    if campo == "messages":
+                        await _entrantes(db, v)
+                        await _estados(db, v.get("statuses") or [])
+                    elif campo == "smb_message_echoes":
+                        _lanzar(_ecos_despues(v.get("message_echoes") or []))
+                    await db.commit()
+                except Exception:  # noqa: BLE001
+                    # Meta reintenta si no contestamos 200; un mensaje mal formado no puede
+                    # trabar los demás. Se registra y se sigue.
+                    log.exception("WHATSAPP · no se pudo procesar un aviso: %s", str(v)[:800])
+                    await db.rollback()
+    return {"ok": True}
+
+
+async def _conversacion(db, telefono: str, nombre: str | None = None) -> WaConversacion:
+    conv = (await db.execute(select(WaConversacion).where(WaConversacion.telefono == telefono))).scalar_one_or_none()
+    if conv is None:
+        conv = WaConversacion(telefono=telefono, nombre_perfil=nombre, datos={})
+        db.add(conv)
+        await db.flush()
+    elif nombre and not conv.nombre_perfil:
+        conv.nombre_perfil = nombre
+    return conv
+
+
+def _contenido(m: dict) -> tuple[str, str | None, dict | None]:
+    tipo = m.get("type", "text")
+    if tipo == "text":
+        return tipo, (m.get("text") or {}).get("body"), None
+    if tipo in ("image", "audio", "video", "document", "sticker"):
+        d = m.get(tipo) or {}
+        return tipo, d.get("caption") or d.get("filename"), {"id": d.get("id"), "mime": d.get("mime_type")}
+    if tipo == "location":
+        d = m.get("location") or {}
+        txt = " · ".join(x for x in [d.get("name"), d.get("address")] if x)
+        return tipo, txt or None, {"lat": d.get("latitude"), "lng": d.get("longitude")}
+    if tipo == "interactive":
+        d = m.get("interactive") or {}
+        r = d.get("button_reply") or d.get("list_reply") or {}
+        return "text", r.get("title"), None
+    if tipo == "button":
+        return "text", (m.get("button") or {}).get("text"), None
+    if tipo == "reaction":
+        return tipo, (m.get("reaction") or {}).get("emoji"), None
+    return tipo, None, None
+
+
+async def _entrantes(db, v: dict) -> None:
+    nombres = {c.get("wa_id"): (c.get("profile") or {}).get("name") for c in v.get("contacts") or []}
+    aj = await agente.ajustes(db)
+    for m in v.get("messages") or []:
+        tel = agente.normalizar_telefono(m.get("from"))
+        if not tel or (await db.execute(select(WaMensaje.id).where(WaMensaje.wa_id == m.get("id")))).first():
+            continue  # Meta a veces repite el aviso
+        conv = await _conversacion(db, tel, nombres.get(m.get("from")))
+        tipo, texto, media = _contenido(m)
+        if tipo == "reaction":
+            continue
+        if tipo == "location" and media and media.get("lat") is not None:
+            conv.datos = {**(conv.datos or {}), "ubicacion": media}
+        msj = WaMensaje(conversacion_id=conv.id, wa_id=m.get("id"), direccion="in", autor="cliente",
+                        tipo=tipo, texto=texto, media=media, estado="recibido")
+        db.add(msj)
+        ahora = datetime.now(TZ)
+        conv.ultimo_entrante_at = conv.ultimo_mensaje_at = ahora
+        conv.no_leidos = (conv.no_leidos or 0) + 1
+        await db.flush()
+        if agente.puede_contestar(aj, tel):
+            _lanzar(agente.atender(conv.id, msj.id))
+
+
+async def _estados(db, estados: list[dict]) -> None:
+    for s in estados:
+        nuevo = s.get("status")
+        if nuevo not in ("sent", "delivered", "read", "failed"):
+            continue
+        valores = {"estado": {"sent": "enviado", "delivered": "entregado", "read": "leido", "failed": "fallido"}[nuevo]}
+        if nuevo == "failed":
+            valores["error"] = json.dumps(s.get("errors") or [], ensure_ascii=False)[:500]
+        await db.execute(update(WaMensaje).where(WaMensaje.wa_id == s.get("id")).values(**valores))
+
+
+async def _ecos_despues(ecos: list[dict]) -> None:
+    # Se espera un poco: si el eco fuera de un mensaje que acaba de mandar el agente,
+    # su id ya tiene que estar guardado y no se confunde con Diego.
+    await asyncio.sleep(15)
+    async with AsyncSessionLocal() as db:
+        try:
+            await _ecos(db, ecos)
+            await db.commit()
+        except Exception:  # noqa: BLE001
+            log.exception("WHATSAPP · no se pudo guardar un eco del celular")
+
+
+async def _ecos(db, ecos: list[dict]) -> None:
+    """Lo que Diego escribe desde la app del celular. Se guarda y el agente se calla."""
+    aj = await agente.ajustes(db)
+    for e in ecos:
+        tel = agente.normalizar_telefono(e.get("to"))
+        if not tel or (await db.execute(select(WaMensaje.id).where(WaMensaje.wa_id == e.get("id")))).first():
+            continue  # si el id ya está, lo mandó el agente por la API
+        conv = await _conversacion(db, tel)
+        tipo, texto, media = _contenido(e)
+        db.add(WaMensaje(conversacion_id=conv.id, wa_id=e.get("id"), direccion="out", autor="diego",
+                         tipo=tipo, texto=texto, media=media, estado="enviado"))
+        ahora = datetime.now(TZ)
+        conv.ultimo_mensaje_at = ahora
+        conv.pausado_hasta = ahora + timedelta(hours=float(aj.get("horas_pausa") or 12))
+        conv.necesita_humano = False
+        await db.flush()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Bandeja del admin
+# ─────────────────────────────────────────────────────────────────────────────
+def _conv_out(c: WaConversacion, cliente: str | None = None, ultimo: WaMensaje | None = None) -> dict:
+    ahora = datetime.now(TZ)
+    pausado = bool(c.pausado_hasta and c.pausado_hasta > ahora)
+    return {
+        "id": str(c.id), "telefono": c.telefono, "nombre": cliente or c.nombre_perfil,
+        "nombre_perfil": c.nombre_perfil, "customer_id": str(c.customer_id) if c.customer_id else None,
+        "modo": c.modo, "pausado_hasta": c.pausado_hasta.isoformat() if pausado else None,
+        "atiende": "diego" if (c.modo == "humano" or pausado) else "agente",
+        "necesita_humano": c.necesita_humano, "motivo_humano": c.motivo_humano,
+        "no_leidos": c.no_leidos, "ultimo_mensaje_at": c.ultimo_mensaje_at.isoformat() if c.ultimo_mensaje_at else None,
+        "ultimo": ({"texto": (ultimo.texto or f"[{ultimo.tipo}]")[:140], "autor": ultimo.autor} if ultimo else None),
+        "simulador": c.telefono.startswith("sim"),
+    }
+
+
+def _msj_out(m: WaMensaje) -> dict:
+    return {
+        "id": str(m.id), "direccion": m.direccion, "autor": m.autor, "tipo": m.tipo, "texto": m.texto,
+        "media": m.media, "estado": m.estado, "error": m.error, "correccion": m.correccion,
+        "corregido_por": m.corregido_por, "uso": m.uso, "created_at": m.created_at.isoformat(),
+    }
+
+
+@router.get("/resumen")
+async def resumen(db: DBSession) -> dict:
+    fila = (await db.execute(select(
+        func.count().filter(WaConversacion.necesita_humano.is_(True)),
+        func.coalesce(func.sum(WaConversacion.no_leidos), 0),
+        func.max(WaConversacion.updated_at).filter(WaConversacion.necesita_humano.is_(True)),
+    ).where(~WaConversacion.telefono.startswith("sim")))).one()
+    aj = await agente.ajustes(db)
+    return {"pendientes": fila[0], "no_leidos": int(fila[1]), "ultimo_pendiente_at": fila[2].isoformat() if fila[2] else None,
+            "modo": aj["modo"], "conectado": wa.esta_configurado(), "mensajes_mes": await mensajes_del_mes(db),
+            "gratis_mes": GRATIS_MES}
+
+
+# Desde el 1-oct-2026 Meta cobra cada mensaje de servicio que sale por la API (agente o
+# admin) después de 1.000 gratis al mes por número, y SIN método de pago deja de
+# entregarlos al pasar ese tope, sin avisar. Lo que Diego escribe desde el celular no
+# cuenta. Cada foto es un mensaje.
+GRATIS_MES = 1000
+
+
+async def mensajes_del_mes(db) -> int:
+    inicio = datetime.now(TZ).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    return (await db.execute(select(func.count()).select_from(WaMensaje).where(
+        WaMensaje.direccion == "out", WaMensaje.autor.in_(("agente", "admin")),
+        WaMensaje.wa_id.is_not(None), WaMensaje.created_at >= inicio))).scalar_one()
+
+
+@router.get("/conversaciones")
+async def conversaciones(db: DBSession, filtro: str = "todas", q: str = "", limite: int = 60) -> list[dict]:
+    st = select(WaConversacion, Customer.full_name).outerjoin(Customer, Customer.id == WaConversacion.customer_id)
+    if filtro == "pendientes":
+        st = st.where(WaConversacion.necesita_humano.is_(True))
+    elif filtro == "diego":
+        st = st.where(or_(WaConversacion.modo == "humano", WaConversacion.pausado_hasta > datetime.now(TZ)))
+    elif filtro == "simulador":
+        st = st.where(WaConversacion.telefono.startswith("sim"))
+    if filtro != "simulador":
+        st = st.where(~WaConversacion.telefono.startswith("sim"))
+    if q.strip():
+        like = f"%{q.strip()}%"
+        st = st.where(or_(WaConversacion.telefono.like(like), WaConversacion.nombre_perfil.ilike(like),
+                          Customer.full_name.ilike(like)))
+    filas = (await db.execute(st.order_by(WaConversacion.necesita_humano.desc(),
+                                          WaConversacion.ultimo_mensaje_at.desc().nulls_last()).limit(min(limite, 200)))).all()
+    ids = [c.id for c, _ in filas]
+    ultimos: dict = {}
+    if ids:
+        sub = (select(WaMensaje, func.row_number().over(partition_by=WaMensaje.conversacion_id,
+                                                        order_by=WaMensaje.created_at.desc()).label("n"))
+               .where(WaMensaje.conversacion_id.in_(ids)).subquery())
+        from sqlalchemy.orm import aliased
+        M = aliased(WaMensaje, sub)
+        for m in (await db.execute(select(M).where(sub.c.n == 1))).scalars():
+            ultimos[m.conversacion_id] = m
+    return [_conv_out(c, n, ultimos.get(c.id)) for c, n in filas]
+
+
+async def _conv_o_404(db, conv_id: uuid.UUID) -> WaConversacion:
+    c = await db.get(WaConversacion, conv_id)
+    if not c:
+        raise HTTPException(404, "Chat no encontrado")
+    return c
+
+
+@router.get("/conversaciones/{conv_id}")
+async def conversacion(conv_id: uuid.UUID, db: DBSession) -> dict:
+    c = await _conv_o_404(db, conv_id)
+    cliente = await db.get(Customer, c.customer_id) if c.customer_id else None
+    msjs = (await db.execute(select(WaMensaje).where(WaMensaje.conversacion_id == c.id)
+                             .order_by(WaMensaje.created_at.desc()).limit(300))).scalars().all()
+    if c.no_leidos:
+        c.no_leidos = 0
+        await db.commit()
+    ventana = bool(c.ultimo_entrante_at and datetime.now(TZ) - c.ultimo_entrante_at < timedelta(hours=24))
+    return {**_conv_out(c, cliente.full_name if cliente else None),
+            "cliente": ({"id": str(cliente.id), "nombre": cliente.full_name, "cedula": cliente.document_id,
+                         "correo": cliente.email, "direccion": cliente.address} if cliente else None),
+            "ventana_abierta": ventana,
+            "mensajes": [_msj_out(m) for m in reversed(msjs)]}
+
+
+class TextoIn(BaseModel):
+    texto: str = Field(min_length=1, max_length=4000)
+
+
+@router.post("/conversaciones/{conv_id}/responder")
+async def responder_admin(conv_id: uuid.UUID, payload: TextoIn, db: DBSession, user: CurrentUser) -> dict:
+    """Diego contesta desde el admin. Igual que desde el celular: el agente se calla."""
+    c = await _conv_o_404(db, conv_id)
+    if c.telefono.startswith("sim"):
+        raise HTTPException(409, "En el simulador escribe como cliente, no como tienda.")
+    if not wa.esta_configurado():
+        raise HTTPException(503, "WhatsApp todavía no está conectado a la API.")
+    try:
+        wa_id = await wa.enviar_texto(c.telefono, payload.texto)
+    except wa.WhatsAppError as exc:
+        fuera = "131047" in exc.cuerpo or "24" in exc.cuerpo and "hour" in exc.cuerpo
+        raise HTTPException(409, "Pasaron más de 24 horas desde el último mensaje del cliente: escríbele desde el celular."
+                            if fuera else f"WhatsApp no lo aceptó: {exc.cuerpo[:200]}") from exc
+    aj = await agente.ajustes(db)
+    ahora = datetime.now(TZ)
+    db.add(WaMensaje(conversacion_id=c.id, wa_id=wa_id, direccion="out", autor="admin", tipo="text",
+                     texto=payload.texto, estado="enviado", corregido_por=user.email))
+    c.ultimo_mensaje_at = ahora
+    c.necesita_humano = False
+    if c.modo != "humano":
+        c.pausado_hasta = ahora + timedelta(hours=float(aj.get("horas_pausa") or 12))
+    await db.commit()
+    return {"ok": True}
+
+
+class ModoIn(BaseModel):
+    accion: str = Field(pattern="^(tomar|soltar|resuelto)$")
+
+
+@router.post("/conversaciones/{conv_id}/modo")
+async def cambiar_modo(conv_id: uuid.UUID, payload: ModoIn, db: DBSession) -> dict:
+    c = await _conv_o_404(db, conv_id)
+    if payload.accion == "tomar":
+        c.modo = "humano"
+    elif payload.accion == "soltar":
+        c.modo, c.pausado_hasta, c.necesita_humano = "agente", None, False
+    else:
+        c.necesita_humano = False
+    await db.commit()
+    return _conv_out(c)
+
+
+class CorreccionIn(BaseModel):
+    correccion: str = Field(min_length=2, max_length=2000)
+    regla: str | None = Field(default=None, max_length=1000)
+
+
+@router.post("/mensajes/{msj_id}/corregir")
+async def corregir(msj_id: uuid.UUID, payload: CorreccionIn, db: DBSession, user: CurrentUser) -> dict:
+    """Diego dice cómo debió responder. Si escribe una regla, el agente la aprende ya."""
+    m = await db.get(WaMensaje, msj_id)
+    if not m or m.autor != "agente":
+        raise HTTPException(404, "Solo se corrigen respuestas del agente")
+    m.correccion = payload.correccion.strip()
+    m.corregido_por = user.email
+    m.corregido_at = datetime.now(TZ)
+    regla = None
+    if payload.regla and payload.regla.strip():
+        regla = WaRegla(texto=payload.regla.strip(), origen_mensaje_id=m.id, creada_por=user.email)
+        db.add(regla)
+    await db.commit()
+    return {"ok": True, "regla_id": str(regla.id) if regla else None}
+
+
+# ── Reglas ──────────────────────────────────────────────────────────────────
+class ReglaIn(BaseModel):
+    texto: str = Field(min_length=3, max_length=1000)
+    activa: bool = True
+
+
+@router.get("/reglas")
+async def reglas(db: DBSession) -> list[dict]:
+    filas = (await db.execute(select(WaRegla).order_by(WaRegla.created_at.desc()))).scalars().all()
+    return [{"id": str(r.id), "texto": r.texto, "activa": r.activa, "creada_por": r.creada_por,
+             "created_at": r.created_at.isoformat()} for r in filas]
+
+
+@router.post("/reglas")
+async def crear_regla(payload: ReglaIn, db: DBSession, user: CurrentUser) -> dict:
+    r = WaRegla(texto=payload.texto.strip(), activa=payload.activa, creada_por=user.email)
+    db.add(r)
+    await db.commit()
+    return {"id": str(r.id)}
+
+
+@router.put("/reglas/{regla_id}")
+async def editar_regla(regla_id: uuid.UUID, payload: ReglaIn, db: DBSession) -> dict:
+    r = await db.get(WaRegla, regla_id)
+    if not r:
+        raise HTTPException(404, "Regla no encontrada")
+    r.texto, r.activa = payload.texto.strip(), payload.activa
+    await db.commit()
+    return {"ok": True}
+
+
+@router.delete("/reglas/{regla_id}")
+async def borrar_regla(regla_id: uuid.UUID, db: DBSession) -> dict:
+    r = await db.get(WaRegla, regla_id)
+    if r:
+        await db.delete(r)
+        await db.commit()
+    return {"ok": True}
+
+
+# ── Interruptor ─────────────────────────────────────────────────────────────
+class AjustesIn(BaseModel):
+    modo: str = Field(pattern="^(apagado|prueba|activo)$")
+    numeros_prueba: list[str] = Field(default_factory=list, max_length=20)
+    horas_pausa: float = Field(default=12, ge=0.5, le=168)
+
+
+@router.get("/ajustes")
+async def ver_ajustes(db: DBSession) -> dict:
+    return {**await agente.ajustes(db), "conectado": wa.esta_configurado(), "modelo": agente.MODELO,
+            "mensajes_mes": await mensajes_del_mes(db), "gratis_mes": GRATIS_MES}
+
+
+@router.put("/ajustes", dependencies=[Depends(require_permission("admin"))])
+async def guardar_ajustes(payload: AjustesIn, db: DBSession) -> dict:
+    numeros = []
+    for n in payload.numeros_prueba:
+        d = agente.normalizar_telefono(n)
+        if len(d) == 10 and d.startswith("3"):
+            d = "57" + d
+        if len(d) >= 11:
+            numeros.append(d)
+    for clave, valor in (("modo", payload.modo), ("numeros_prueba", numeros), ("horas_pausa", payload.horas_pausa)):
+        await db.execute(text(
+            "INSERT INTO wa.ajustes (clave, valor, updated_at) VALUES (:c, CAST(:v AS jsonb), now()) "
+            "ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, updated_at = now()"),
+            {"c": clave, "v": json.dumps(valor)})
+    await db.commit()
+    return await ver_ajustes(db)
+
+
+# ── Simulador: entrenar sin WhatsApp y sin crear pedidos ────────────────────
+class SimularIn(BaseModel):
+    texto: str = Field(min_length=1, max_length=2000)
+    chat: str = Field(default="1", pattern="^[a-z0-9]{1,8}$")
+
+
+@router.post("/simular")
+async def simular(payload: SimularIn, db: DBSession, user: CurrentUser) -> dict:
+    """Escribe como si fueras un cliente. El agente responde aquí mismo: no sale nada
+    por WhatsApp y `crear_pedido` solo calcula, no guarda."""
+    conv = await _conversacion(db, f"sim{payload.chat}", "Simulador")
+    db.add(WaMensaje(conversacion_id=conv.id, direccion="in", autor="cliente", tipo="text",
+                     texto=payload.texto, estado="recibido"))
+    conv.ultimo_entrante_at = conv.ultimo_mensaje_at = datetime.now(TZ)
+    await db.flush()
+    m = await agente.responder(db, conv, enviar=False)
+    return {"conversacion_id": str(conv.id), "respuesta": _msj_out(m) if m else None}
+
+
+@router.delete("/simular/{chat}")
+async def reiniciar_simulador(chat: str, db: DBSession) -> dict:
+    await db.execute(text("DELETE FROM wa.conversaciones WHERE telefono = :t"), {"t": f"sim{chat[:8]}"})
+    await db.commit()
+    return {"ok": True}

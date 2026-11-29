@@ -78,9 +78,9 @@ const FETCH_TIMEOUT_MS = 20_000; // 20 s — operaciones de escritura raramente 
 
 export async function api<T = unknown>(
   path: string,
-  init: RequestInit & { auth?: boolean; _retry?: boolean; _netRetry?: boolean } = {},
+  init: RequestInit & { auth?: boolean; _retry?: boolean; _netRetry?: boolean; timeoutMs?: number } = {},
 ): Promise<T> {
-  const { auth = true, _retry = false, _netRetry = false, headers, ...rest } = init;
+  const { auth = true, _retry = false, _netRetry = false, timeoutMs = FETCH_TIMEOUT_MS, headers, ...rest } = init;
   const url = path.startsWith('http') ? path : `${API_BASE}${path}`;
   const token = auth ? getToken() : null;
   const finalHeaders: Record<string, string> = {
@@ -91,7 +91,7 @@ export async function api<T = unknown>(
 
   // Timeout automático para detectar API caída o red lenta
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   let res: Response;
   try {
@@ -2704,4 +2704,81 @@ export const adminAdoption = {
     api<{ ok: boolean; outcome: string }>(`/v1/admin/portal/adoption-listings/${id}/outcome`, { method: 'PATCH', body: JSON.stringify({ outcome, outcome_note }) }),
   remove: (id: string) =>
     api<{ ok: boolean }>(`/v1/admin/portal/adoption-listings/${id}`, { method: 'DELETE' }),
+};
+
+
+// === WhatsApp: bandeja y agente (29-nov-2026) ==============================
+export interface WaConversacion {
+  id: string;
+  telefono: string;
+  nombre: string | null;
+  nombre_perfil: string | null;
+  customer_id: string | null;
+  modo: 'agente' | 'humano';
+  pausado_hasta: string | null;
+  atiende: 'agente' | 'diego';
+  necesita_humano: boolean;
+  motivo_humano: string | null;
+  no_leidos: number;
+  ultimo_mensaje_at: string | null;
+  ultimo: { texto: string; autor: string } | null;
+  simulador: boolean;
+}
+export interface WaMensaje {
+  id: string;
+  direccion: 'in' | 'out';
+  autor: 'cliente' | 'agente' | 'diego' | 'admin' | 'sistema';
+  tipo: string;
+  texto: string | null;
+  media: { url?: string; product_id?: string; id?: string; lat?: number; lng?: number } | null;
+  estado: string;
+  error: string | null;
+  correccion: string | null;
+  corregido_por: string | null;
+  uso: { herramientas?: string[]; input?: number; output?: number; cache_read?: number } | null;
+  created_at: string;
+}
+export interface WaDetalle extends WaConversacion {
+  cliente: { id: string; nombre: string; cedula: string | null; correo: string | null; direccion: string | null } | null;
+  ventana_abierta: boolean;
+  mensajes: WaMensaje[];
+}
+export interface WaRegla { id: string; texto: string; activa: boolean; creada_por: string | null; created_at: string }
+export interface WaAjustes {
+  modo: 'apagado' | 'prueba' | 'activo';
+  numeros_prueba: string[];
+  horas_pausa: number;
+  conectado: boolean;
+  modelo: string;
+  mensajes_mes: number;
+  gratis_mes: number;
+}
+
+export const whatsapp = {
+  resumen: () => api<{ pendientes: number; no_leidos: number; ultimo_pendiente_at: string | null; modo: string; conectado: boolean }>('/v1/admin/whatsapp/resumen'),
+  conversaciones: (filtro: string, q = '') =>
+    api<WaConversacion[]>(`/v1/admin/whatsapp/conversaciones?filtro=${filtro}&q=${encodeURIComponent(q)}`),
+  conversacion: (id: string) => api<WaDetalle>(`/v1/admin/whatsapp/conversaciones/${id}`),
+  responder: (id: string, texto: string) =>
+    api<{ ok: boolean }>(`/v1/admin/whatsapp/conversaciones/${id}/responder`, { method: 'POST', body: JSON.stringify({ texto }) }),
+  modo: (id: string, accion: 'tomar' | 'soltar' | 'resuelto') =>
+    api<WaConversacion>(`/v1/admin/whatsapp/conversaciones/${id}/modo`, { method: 'POST', body: JSON.stringify({ accion }) }),
+  corregir: (msjId: string, correccion: string, regla: string | null) =>
+    api<{ ok: boolean; regla_id: string | null }>(`/v1/admin/whatsapp/mensajes/${msjId}/corregir`, {
+      method: 'POST', body: JSON.stringify({ correccion, regla }),
+    }),
+  reglas: () => api<WaRegla[]>('/v1/admin/whatsapp/reglas'),
+  crearRegla: (texto: string) => api<{ id: string }>('/v1/admin/whatsapp/reglas', { method: 'POST', body: JSON.stringify({ texto, activa: true }) }),
+  editarRegla: (id: string, texto: string, activa: boolean) =>
+    api<{ ok: boolean }>(`/v1/admin/whatsapp/reglas/${id}`, { method: 'PUT', body: JSON.stringify({ texto, activa }) }),
+  borrarRegla: (id: string) => api<{ ok: boolean }>(`/v1/admin/whatsapp/reglas/${id}`, { method: 'DELETE' }),
+  ajustes: () => api<WaAjustes>('/v1/admin/whatsapp/ajustes'),
+  guardarAjustes: (a: Pick<WaAjustes, 'modo' | 'numeros_prueba' | 'horas_pausa'>) =>
+    api<WaAjustes>('/v1/admin/whatsapp/ajustes', { method: 'PUT', body: JSON.stringify(a) }),
+  // El agente puede tardar (varias búsquedas + respuesta): se le da hasta 2 minutos.
+  simular: (texto: string, chat = '1') =>
+    api<{ conversacion_id: string; respuesta: WaMensaje | null }>('/v1/admin/whatsapp/simular', {
+      method: 'POST', body: JSON.stringify({ texto, chat }), timeoutMs: 120_000,
+    }),
+  reiniciarSimulador: (chat = '1') => api<{ ok: boolean }>(`/v1/admin/whatsapp/simular/${chat}`, { method: 'DELETE' }),
 };

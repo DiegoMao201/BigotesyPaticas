@@ -6,12 +6,12 @@ import {
   LayoutDashboard, Package, ShoppingCart, Boxes, Users, BarChart3,
   Settings, LogOut, AlertTriangle, TrendingUp, CreditCard, Tag,
   Building2, ChevronRight, ShoppingBag, Wallet, Truck, ReceiptText, Brain, PawPrint, Star, CalendarDays, Film, Share2,
-  Handshake, LifeBuoy, Heart, Music2, Search, MessageSquare, Calculator, BadgeDollarSign,
+  Handshake, LifeBuoy, Heart, Music2, Search, MessageSquare, Calculator, BadgeDollarSign, MessageCircle,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Logo } from '@/components/brand/Logo';
 import { useAuth } from '@/lib/auth-store';
-import { setToken, adminPortal } from '@/lib/api';
+import { setToken, adminPortal, whatsapp } from '@/lib/api';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { useState, useEffect } from 'react';
@@ -53,6 +53,7 @@ const NAV_GROUPS = [
     label: 'Comercial',
     items: [
       { href: '/pos', label: 'Punto de Venta', icon: ShoppingBag, highlight: true },
+      { href: '/whatsapp', label: 'WhatsApp', icon: MessageCircle, highlight: true },
       { href: '/sales', label: 'Ventas', icon: ShoppingCart },
       { href: '/customers', label: 'Clientes', icon: Users },
       { href: '/partners', label: 'Aliados', icon: Handshake, highlight: true },
@@ -143,6 +144,8 @@ export function Sidebar({
     staleTime: 90 * 1000,
   });
   const storiesPendingCount = pendingStories?.stories?.length ?? 0;
+  // misma consulta que WhatsAppAlert: comparten caché
+  const { data: waResumen } = useQuery({ queryKey: ['wa-resumen'], queryFn: whatsapp.resumen, refetchInterval: 30_000 });
 
   function logout() {
     setToken(null);
@@ -203,6 +206,11 @@ export function Sidebar({
                       {item.href === '/pet-monitor' && pendingCount > 0 && (
                         <span className="text-[10px] font-bold bg-amber-400 text-amber-900 rounded-full px-1.5 py-0.5 leading-none">
                           {pendingCount}
+                        </span>
+                      )}
+                      {item.href === '/whatsapp' && (waResumen?.pendientes ?? 0) > 0 && (
+                        <span className="text-[10px] font-bold bg-amber-400 text-amber-900 rounded-full px-1.5 py-0.5 leading-none">
+                          {waResumen!.pendientes}
                         </span>
                       )}
                       {item.href === '/content/stories' && storiesPendingCount > 0 && (
