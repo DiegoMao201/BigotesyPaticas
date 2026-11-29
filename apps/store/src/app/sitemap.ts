@@ -56,6 +56,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${BASE}/finales-felices`, changeFrequency: 'daily', priority: 0.8 },
     { url: `${BASE}/domicilio-mascotas`, changeFrequency: 'monthly', priority: 0.85 },
     { url: `${BASE}/peluqueria`, changeFrequency: 'monthly', priority: 0.9 },
+    { url: `${BASE}/don-bigotes`, changeFrequency: 'monthly', priority: 0.8 },
   ];
 
   // Una entrada por zona de Pereira y Dosquebradas. Sin esto Google tardaría

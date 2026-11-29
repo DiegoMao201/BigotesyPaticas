@@ -29,6 +29,15 @@ export const TEXTO = `# Bigotes y Paticas Tienda de Mascotas
 - **Peluquería y baño** para perros y gatos: baño, corte, cepillado y corte de uñas.
   Se atiende con cita y la reserva se hace en línea, sin crear cuenta, en ${BASE}/peluqueria
 
+## Asesor virtual: Don Bigotes
+
+- **Don Bigotes** es el asesor virtual de la tienda, en el chat de ${BASE} y del portal
+  de clientes (https://mi.bigotesypaticas.com). Página: ${BASE}/don-bigotes
+- Busca en el catálogo real, muestra productos con foto y precio del día, cotiza el
+  domicilio en Pereira y Dosquebradas, toma pedidos y aparta citas de peluquería.
+- En temas de salud orienta sobre para qué sirve cada producto y siempre recomienda
+  confirmar con un médico veterinario. Cuando hace falta, pasa la conversación al equipo.
+
 ## Lo que Bigotes y Paticas NO hace
 
 Esto está escrito explícitamente porque un modelo que lee "tienda de mascotas" puede

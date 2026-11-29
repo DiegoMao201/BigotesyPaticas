@@ -85,6 +85,8 @@ async def recibir(request: Request):
                     if campo == "messages":
                         await _entrantes(db, v)
                         await _estados(db, v.get("statuses") or [])
+                    elif campo in ("account_update", "account_alerts", "phone_number_quality_update", "security"):
+                        await _aviso_meta(db, campo, v)
                     elif campo == "smb_app_state_sync":
                         await _contactos(db, v.get("state_sync") or [])
                     elif campo == "smb_message_echoes":
@@ -179,6 +181,20 @@ async def _estados(db, estados: list[dict]) -> None:
         if nuevo == "failed":
             valores["error"] = json.dumps(s.get("errors") or [], ensure_ascii=False)[:500]
         await db.execute(update(WaMensaje).where(WaMensaje.wa_id == s.get("id")).values(**valores))
+
+
+async def _aviso_meta(db, campo: str, v: dict) -> None:
+    """Meta avisa algo sobre la cuenta o el número (desconexión, calidad, seguridad).
+    Puede ser lo que anticipa perder la coexistencia: Diego tiene que verlo ya."""
+    from app.api.v1.portal_notifications import notify_admins
+
+    log.warning("WHATSAPP · aviso de Meta %s: %s", campo, str(v)[:800])
+    evento = v.get("event") or v.get("current_limit") or v.get("alert_type") or ""
+    info = v.get("disconnection_info") or v.get("alert_description") or v.get("ban_info") or ""
+    await notify_admins(
+        db, notif_type="whatsapp_handoff", title=f"⚠️ Aviso de Meta sobre el WhatsApp ({campo})",
+        body=f"{evento} {info}".strip()[:400] or str(v)[:400],
+        data={"aviso_meta": campo, "valor": v})
 
 
 async def _contactos(db, cambios: list[dict]) -> None:

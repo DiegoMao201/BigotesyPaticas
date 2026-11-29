@@ -148,6 +148,12 @@ export function DonBigotes() {
   }, []);
 
   useEffect(() => { if (abierto) traer(); }, [abierto, traer]);
+  // la página /don-bigotes (y cualquier botón) lo abre con este evento
+  useEffect(() => {
+    const abrir = () => setAbierto(true);
+    window.addEventListener('abrir-don-bigotes', abrir);
+    return () => window.removeEventListener('abrir-don-bigotes', abrir);
+  }, []);
   // mientras está abierto: rápido si piensa, despacio si no (por si el equipo responde)
   useEffect(() => {
     if (!abierto || !sesion.current) return;
