@@ -85,6 +85,8 @@ async def recibir(request: Request):
                     if campo == "messages":
                         await _entrantes(db, v)
                         await _estados(db, v.get("statuses") or [])
+                    elif campo == "smb_app_state_sync":
+                        await _contactos(db, v.get("state_sync") or [])
                     elif campo == "smb_message_echoes":
                         _lanzar(_ecos_despues(v.get("message_echoes") or []))
                     await db.commit()
@@ -96,14 +98,29 @@ async def recibir(request: Request):
     return {"ok": True}
 
 
+async def _cliente_de(db, telefono: str):
+    """El cliente del sistema con ese celular, si hay UNO solo (como en las citas)."""
+    if not telefono or telefono.startswith("sim"):
+        return None
+    tel10 = telefono[2:] if telefono.startswith("57") and len(telefono) == 12 else telefono
+    digitos = func.regexp_replace(Customer.phone, r"\D", "", "g")
+    filas = (await db.execute(select(Customer.id).where(
+        Customer.deleted_at.is_(None), digitos.in_([tel10, telefono])).limit(2))).scalars().all()
+    return filas[0] if len(filas) == 1 else None
+
+
 async def _conversacion(db, telefono: str, nombre: str | None = None) -> WaConversacion:
     conv = (await db.execute(select(WaConversacion).where(WaConversacion.telefono == telefono))).scalar_one_or_none()
     if conv is None:
-        conv = WaConversacion(telefono=telefono, nombre_perfil=nombre, datos={})
+        conv = WaConversacion(telefono=telefono, nombre_perfil=nombre, datos={},
+                              customer_id=await _cliente_de(db, telefono))
         db.add(conv)
         await db.flush()
-    elif nombre and not conv.nombre_perfil:
-        conv.nombre_perfil = nombre
+    else:
+        if nombre and not conv.nombre_perfil:
+            conv.nombre_perfil = nombre
+        if conv.customer_id is None:
+            conv.customer_id = await _cliente_de(db, telefono)
     return conv
 
 
@@ -164,6 +181,22 @@ async def _estados(db, estados: list[dict]) -> None:
         await db.execute(update(WaMensaje).where(WaMensaje.wa_id == s.get("id")).values(**valores))
 
 
+async def _contactos(db, cambios: list[dict]) -> None:
+    """Los nombres con que Diego guarda a los clientes en el celular (coexistencia)."""
+    for x in cambios:
+        ct = x.get("contact") or {}
+        tel = agente.normalizar_telefono(ct.get("phone_number"))
+        if not tel:
+            continue
+        conv = await _conversacion(db, tel)
+        datos = dict(conv.datos or {})
+        if x.get("action") == "remove":
+            datos.pop("contacto", None)
+        elif ct.get("full_name") or ct.get("first_name"):
+            datos["contacto"] = (ct.get("full_name") or ct.get("first_name"))[:160]
+        conv.datos = datos
+
+
 async def _ecos_despues(ecos: list[dict]) -> None:
     # Se espera un poco: si el eco fuera de un mensaje que acaba de mandar el agente,
     # su id ya tiene que estar guardado y no se confunde con Diego.
@@ -201,7 +234,8 @@ def _conv_out(c: WaConversacion, cliente: str | None = None, ultimo: WaMensaje |
     ahora = datetime.now(TZ)
     pausado = bool(c.pausado_hasta and c.pausado_hasta > ahora)
     return {
-        "id": str(c.id), "telefono": c.telefono, "nombre": cliente or c.nombre_perfil,
+        "id": str(c.id), "telefono": c.telefono,
+        "nombre": (c.datos or {}).get("contacto") or cliente or c.nombre_perfil,
         "nombre_perfil": c.nombre_perfil, "customer_id": str(c.customer_id) if c.customer_id else None,
         "modo": c.modo, "pausado_hasta": c.pausado_hasta.isoformat() if pausado else None,
         "atiende": "diego" if (c.modo == "humano" or pausado) else "agente",
