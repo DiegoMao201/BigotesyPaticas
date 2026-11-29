@@ -16,7 +16,9 @@ class WaConversacion(UUIDPKMixin, Base):
     __tablename__ = "conversaciones"
     __table_args__ = ({"schema": "wa"},)
 
-    telefono: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
+    # WhatsApp: el número (573…). Web: "web-<sesión>". Portal: "portal-<customer_id>".
+    telefono: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    canal: Mapped[str] = mapped_column(String(10), nullable=False, default="whatsapp")  # whatsapp|web|portal
     nombre_perfil: Mapped[str | None] = mapped_column(String(160))
     customer_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("crm.customers.id", ondelete="SET NULL"))

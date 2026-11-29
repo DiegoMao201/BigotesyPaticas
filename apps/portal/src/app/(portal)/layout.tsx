@@ -18,6 +18,7 @@ import { PromoGroomer } from '@/components/portal/PromoGroomer';
 import { HuellaOferta } from '@/components/auth/Huella';
 import { CorreoSeguro } from '@/components/auth/CorreoSeguro';
 import { AvisosOferta } from '@/components/portal/Avisos';
+import { DonBigotes } from '@/components/portal/DonBigotes';
 
 export default function PortalLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -59,6 +60,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
       <BottomNav />
       {!enTienda && <SOSButton />}
       {!enTienda && <WhatsAppButton />}
+      {!enTienda && <DonBigotes />}
 
       {/* Modal de términos — solo primera vez */}
       <TermsModal />

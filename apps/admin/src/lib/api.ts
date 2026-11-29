@@ -2723,6 +2723,7 @@ export interface WaConversacion {
   ultimo_mensaje_at: string | null;
   ultimo: { texto: string; autor: string } | null;
   simulador: boolean;
+  canal: 'whatsapp' | 'web' | 'portal';
 }
 export interface WaMensaje {
   id: string;
@@ -2730,7 +2731,8 @@ export interface WaMensaje {
   autor: 'cliente' | 'agente' | 'diego' | 'admin' | 'sistema';
   tipo: string;
   texto: string | null;
-  media: { url?: string; product_id?: string; id?: string; lat?: number; lng?: number } | null;
+  media: { url?: string; product_id?: string; id?: string; lat?: number; lng?: number;
+    items?: { n: number; nombre: string; precio: number; imagen: string | null; url: string | null }[] } | null;
   estado: string;
   error: string | null;
   correccion: string | null;
@@ -2746,6 +2748,7 @@ export interface WaDetalle extends WaConversacion {
 export interface WaRegla { id: string; texto: string; activa: boolean; creada_por: string | null; created_at: string }
 export interface WaAjustes {
   modo: 'apagado' | 'prueba' | 'activo';
+  modo_web: 'apagado' | 'activo';
   numeros_prueba: string[];
   horas_pausa: number;
   conectado: boolean;
@@ -2788,7 +2791,7 @@ export const whatsapp = {
     api<{ ok: boolean }>(`/v1/admin/whatsapp/reglas/${id}`, { method: 'PUT', body: JSON.stringify({ texto, activa }) }),
   borrarRegla: (id: string) => api<{ ok: boolean }>(`/v1/admin/whatsapp/reglas/${id}`, { method: 'DELETE' }),
   ajustes: () => api<WaAjustes>('/v1/admin/whatsapp/ajustes'),
-  guardarAjustes: (a: Pick<WaAjustes, 'modo' | 'numeros_prueba' | 'horas_pausa'>) =>
+  guardarAjustes: (a: Pick<WaAjustes, 'modo' | 'numeros_prueba' | 'horas_pausa'> & { modo_web?: WaAjustes['modo_web'] }) =>
     api<WaAjustes>('/v1/admin/whatsapp/ajustes', { method: 'PUT', body: JSON.stringify(a) }),
   // El agente puede tardar (varias búsquedas + respuesta): se le da hasta 2 minutos.
   simular: (texto: string, chat = '1') =>

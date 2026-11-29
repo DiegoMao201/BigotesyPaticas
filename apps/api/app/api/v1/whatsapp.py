@@ -243,6 +243,7 @@ def _conv_out(c: WaConversacion, cliente: str | None = None, ultimo: WaMensaje |
         "no_leidos": c.no_leidos, "ultimo_mensaje_at": c.ultimo_mensaje_at.isoformat() if c.ultimo_mensaje_at else None,
         "ultimo": ({"texto": (ultimo.texto or f"[{ultimo.tipo}]")[:140], "autor": ultimo.autor} if ultimo else None),
         "simulador": c.telefono.startswith("sim"),
+        "canal": c.canal,
     }
 
 
@@ -306,6 +307,10 @@ async def conversaciones(db: DBSession, filtro: str = "todas", q: str = "", limi
         st = st.where(or_(WaConversacion.modo == "humano", WaConversacion.pausado_hasta > datetime.now(TZ)))
     elif filtro == "simulador":
         st = st.where(WaConversacion.telefono.startswith("sim"))
+    elif filtro == "web":
+        st = st.where(WaConversacion.canal.in_(("web", "portal")))
+    elif filtro == "whatsapp":
+        st = st.where(WaConversacion.canal == "whatsapp")
     if filtro != "simulador":
         st = st.where(~WaConversacion.telefono.startswith("sim"))
     if q.strip():
@@ -343,7 +348,7 @@ async def conversacion(conv_id: uuid.UUID, db: DBSession) -> dict:
     if c.no_leidos:
         c.no_leidos = 0
         await db.commit()
-    ventana = bool(c.ultimo_entrante_at and datetime.now(TZ) - c.ultimo_entrante_at < timedelta(hours=24))
+    ventana = c.canal != "whatsapp" or bool(c.ultimo_entrante_at and datetime.now(TZ) - c.ultimo_entrante_at < timedelta(hours=24))
     return {**_conv_out(c, cliente.full_name if cliente else None),
             "cliente": ({"id": str(cliente.id), "nombre": cliente.full_name, "cedula": cliente.document_id,
                          "correo": cliente.email, "direccion": cliente.address} if cliente else None),
@@ -361,6 +366,17 @@ async def responder_admin(conv_id: uuid.UUID, payload: TextoIn, db: DBSession, u
     c = await _conv_o_404(db, conv_id)
     if c.telefono.startswith("sim"):
         raise HTTPException(409, "En el simulador escribe como cliente, no como tienda.")
+    if c.canal != "whatsapp":
+        # Web y portal: el chat lo lee de la base. No pasa por WhatsApp ni cuenta en los 1.000.
+        ahora = datetime.now(TZ)
+        db.add(WaMensaje(conversacion_id=c.id, direccion="out", autor="admin", tipo="text",
+                         texto=payload.texto, estado="enviado", corregido_por=user.email))
+        c.ultimo_mensaje_at = ahora
+        c.necesita_humano = False
+        if c.modo != "humano":
+            c.pausado_hasta = ahora + timedelta(hours=2)
+        await db.commit()
+        return {"ok": True}
     if not wa.esta_configurado():
         raise HTTPException(503, "WhatsApp todavía no está conectado a la API.")
     try:
@@ -463,6 +479,7 @@ async def borrar_regla(regla_id: uuid.UUID, db: DBSession) -> dict:
 # ── Interruptor ─────────────────────────────────────────────────────────────
 class AjustesIn(BaseModel):
     modo: str = Field(pattern="^(apagado|prueba|activo)$")
+    modo_web: str | None = Field(default=None, pattern="^(apagado|activo)$")
     numeros_prueba: list[str] = Field(default_factory=list, max_length=20)
     horas_pausa: float = Field(default=12, ge=0.5, le=168)
 
@@ -482,7 +499,10 @@ async def guardar_ajustes(payload: AjustesIn, db: DBSession) -> dict:
             d = "57" + d
         if len(d) >= 11:
             numeros.append(d)
-    for clave, valor in (("modo", payload.modo), ("numeros_prueba", numeros), ("horas_pausa", payload.horas_pausa)):
+    pares = [("modo", payload.modo), ("numeros_prueba", numeros), ("horas_pausa", payload.horas_pausa)]
+    if payload.modo_web:
+        pares.append(("modo_web", payload.modo_web))
+    for clave, valor in pares:
         await db.execute(text(
             "INSERT INTO wa.ajustes (clave, valor, updated_at) VALUES (:c, CAST(:v AS jsonb), now()) "
             "ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, updated_at = now()"),

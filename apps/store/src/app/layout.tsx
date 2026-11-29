@@ -12,6 +12,7 @@ import { GoogleAnalytics } from '@/components/analytics/GoogleAnalytics';
 import { MetaPixel } from '@/components/analytics/MetaPixel';
 import { GoogleReviewPrompt } from '@/components/reviews/GoogleReviewPrompt';
 import { WhatsAppFloat } from '@/components/widgets/WhatsAppFloat';
+import { DonBigotes } from '@/components/widgets/DonBigotes';
 import { PWAInstallBanner } from '@/components/widgets/PWAInstallBanner';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-sans', display: 'swap' });
@@ -142,6 +143,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <Footer />
           <GoogleReviewPrompt />
           <WhatsAppFloat />
+          <DonBigotes />
           <PWAInstallBanner />
         </Providers>
       </body>

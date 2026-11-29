@@ -1,0 +1,247 @@
+'use client';
+
+/**
+ * Don Bigotes en el portal (29-nov-2026): el cliente ya entró con su cuenta, así que
+ * el agente sabe quién es (su ficha, sus mascotas, lo que compra). Copia del chat de la
+ * tienda (apps/store/src/components/widgets/DonBigotes.tsx) con la sesión del portal.
+ *
+ * El mismo agente que atiende WhatsApp, con la cara de Don Bigotes. Asesora, muestra
+ * productos con foto y botón de carrito, y si hace falta toma el pedido o pasa la
+ * conversación al equipo. Todo queda en la bandeja del admin para entrenarlo.
+ *
+ * El mensaje sale con POST y vuelve enseguida; la respuesta se trae preguntando cada
+ * 2 s (el agente tarda unos segundos buscando en el catálogo).
+ */
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
+import { Send, X, ShoppingCart, Check } from 'lucide-react';
+import { usePortalCart } from '@/lib/cart-store';
+
+interface Producto {
+  n: number;
+  product_id: string;
+  sku: string;
+  slug: string;
+  nombre: string;
+  precio: number;
+  imagen: string | null;
+  disponible: boolean;
+  url: string | null;
+}
+interface Mensaje {
+  id: string;
+  de: 'cliente' | 'bigotes' | 'equipo';
+  tipo: string;
+  texto: string | null;
+  productos: Producto[] | null;
+  at: string;
+}
+
+const pesos = (n: number) => '$' + n.toLocaleString('es-CO');
+const SUGERENCIAS = ['Lo de siempre', 'Antipulgas', 'Agendar baño', '¿Qué me recomiendas?'];
+
+function Texto({ t }: { t: string }) {
+  // enlaces y *negrita* de WhatsApp, sin HTML crudo
+  const partes = t.split(/(https?:\/\/[^\s)]+|\*[^*\n]+\*)/g);
+  return (
+    <p className="whitespace-pre-wrap text-[14px] leading-relaxed">
+      {partes.map((p, i) =>
+        /^https?:\/\//.test(p) ? (
+          <a key={i} href={p} target={p.includes('bigotesypaticas.com') ? '_self' : '_blank'} rel="noreferrer"
+            className="underline break-all text-[#187f77] font-medium">
+            {p.replace(/^https?:\/\/(www\.)?/, '')}
+          </a>
+        ) : /^\*[^*]+\*$/.test(p) ? (
+          <strong key={i}>{p.slice(1, -1)}</strong>
+        ) : (
+          <span key={i}>{p}</span>
+        ),
+      )}
+    </p>
+  );
+}
+
+function Tarjeta({ p }: { p: Producto }) {
+  const add = usePortalCart((s) => s.addItem);
+  const [listo, setListo] = useState(false);
+  return (
+    <div className="w-40 shrink-0 rounded-xl bg-white border border-gray-100 shadow-sm overflow-hidden">
+      <div className="relative h-28 bg-gray-50">
+        {p.imagen ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={p.imagen} alt={p.nombre} className="h-full w-full object-contain p-2" loading="lazy" />
+        ) : (
+          <div className="h-full flex items-center justify-center text-3xl">🐾</div>
+        )}
+        <span className="absolute top-1 left-1 rounded-full bg-[#0d4a45] text-white text-[10px] font-bold w-5 h-5 flex items-center justify-center">{p.n}</span>
+      </div>
+      <div className="p-2 space-y-1">
+        <p className="text-[12px] font-semibold text-gray-800 line-clamp-2 min-h-[2rem]">{p.nombre}</p>
+        <p className="text-[13px] font-bold text-[#0d4a45]">{pesos(p.precio)}</p>
+        {!p.disponible && <p className="text-[10px] text-amber-700">Por encargo</p>}
+        <div className="flex gap-1">
+          {p.disponible && (
+            <button
+              onClick={() => { add({ product_id: p.product_id, sku: p.sku, name: p.nombre, image_url: p.imagen, unit_price: p.precio, quantity: 1 }); setListo(true); }}
+              className="flex-1 flex items-center justify-center gap-1 rounded-lg bg-[#f5a641] text-white text-[11px] font-bold py-1.5"
+            >
+              {listo ? <><Check className="h-3 w-3" /> Listo</> : <><ShoppingCart className="h-3 w-3" /> Agregar</>}
+            </button>
+          )}
+          {p.url && (
+            <a href={p.url} target="_blank" rel="noreferrer" className="flex-1 text-center rounded-lg border border-gray-200 text-[11px] font-semibold py-1.5 text-gray-700">
+              Ver
+            </a>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function DonBigotes() {
+  const pathname = usePathname();
+  const [activo, setActivo] = useState(false);
+  const [abierto, setAbierto] = useState(false);
+  const [mensajes, setMensajes] = useState<Mensaje[]>([]);
+  const [pensando, setPensando] = useState(false);
+  const [texto, setTexto] = useState('');
+  const [error, setError] = useState('');
+  const [nombre, setNombre] = useState('');
+  const fin = useRef<HTMLDivElement>(null);
+
+  const traer = useCallback(async () => {
+    const r = await fetch('/api/v1/portal/chat', { credentials: 'include' });
+    if (!r.ok) return;
+    const j = await r.json();
+    setActivo(!!j.activo);
+    setNombre(j.nombre || '');
+    setMensajes(j.mensajes);
+    setPensando(j.pensando);
+  }, []);
+
+  useEffect(() => { traer(); }, [traer]);
+
+  useEffect(() => { if (abierto) traer(); }, [abierto, traer]);
+  // mientras está abierto: rápido si piensa, despacio si no (por si el equipo responde)
+  useEffect(() => {
+    if (!abierto) return;
+    const id = setInterval(traer, pensando ? 2000 : 8000);
+    return () => clearInterval(id);
+  }, [abierto, pensando, traer]);
+  useEffect(() => { fin.current?.scrollIntoView({ block: 'end', behavior: 'smooth' }); }, [mensajes.length, pensando]);
+
+  async function enviar(t?: string) {
+    const msg = (t ?? texto).trim();
+    if (!msg || pensando) return;
+    setTexto('');
+    setError('');
+    setMensajes((m) => [...m, { id: 'tmp', de: 'cliente', tipo: 'text', texto: msg, productos: null, at: new Date().toISOString() }]);
+    setPensando(true);
+    try {
+      const r = await fetch('/api/v1/portal/chat', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ texto: msg }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.detail || 'No se pudo enviar');
+      if (typeof window !== 'undefined' && 'gtag' in window) {
+        (window as unknown as { gtag: (...a: unknown[]) => void }).gtag('event', 'don_bigotes_mensaje', { page_path: pathname, canal: 'portal' });
+      }
+    } catch (e) {
+      setPensando(false);
+      setError(e instanceof Error ? e.message : 'No se pudo enviar');
+    }
+  }
+
+  if (!activo) return null;
+
+  return (
+    <>
+      {!abierto && (
+        <button
+          onClick={() => setAbierto(true)}
+          className="fixed bottom-[9.5rem] right-4 short:bottom-28 z-50 flex items-center gap-2 rounded-full bg-[#0d4a45] text-white shadow-2xl pl-2 pr-4 py-2 hover:bg-[#0a3a36] transition-colors"
+          aria-label="Pregúntale a Don Bigotes"
+        >
+          <span className="h-9 w-9 rounded-full bg-[#f5a641] flex items-center justify-center text-lg">🐾</span>
+          <span className="text-sm font-semibold leading-tight text-left">
+            Pregúntale a<br className="sm:hidden" /> <span className="text-[#f5a641]">Don Bigotes</span>
+          </span>
+        </button>
+      )}
+      {abierto && (
+        <div className="fixed z-[60] inset-0 sm:inset-auto sm:bottom-6 sm:right-6 sm:w-[390px] sm:h-[600px] sm:max-h-[85vh] bg-[#f7f4ee] sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+          <div className="bg-[#0d4a45] text-white px-4 py-3 flex items-center gap-3">
+            <span className="h-10 w-10 rounded-full bg-[#f5a641] flex items-center justify-center text-xl">🐾</span>
+            <div className="flex-1">
+              <p className="font-bold leading-tight">Don Bigotes</p>
+              <p className="text-[11px] text-white/70">Asesor de Bigotes y Paticas · responde en segundos</p>
+            </div>
+            <button onClick={() => setAbierto(false)} aria-label="Cerrar" className="p-1"><X className="h-5 w-5" /></button>
+          </div>
+          <div className="flex-1 overflow-y-auto px-3 py-4 space-y-3">
+            {mensajes.length === 0 && (
+              <div className="space-y-3">
+                <div className="rounded-2xl rounded-tl-sm bg-white px-3 py-2 shadow-sm max-w-[85%]">
+                  <Texto t={`¡Hola${nombre ? `, ${nombre}` : ''}! Soy Don Bigotes 🐾 Te ayudo con la comida de siempre, lo que tu peludo necesite o una cita de baño. ¿Qué buscamos hoy?`} />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {SUGERENCIAS.map((s) => (
+                    <button key={s} onClick={() => enviar(s)} className="rounded-full border border-[#187f77]/30 bg-white px-3 py-1.5 text-xs text-[#0d4a45] font-medium">
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {mensajes.map((m) =>
+              m.productos ? (
+                <div key={m.id} className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
+                  {m.productos.map((p) => <Tarjeta key={p.product_id} p={p} />)}
+                </div>
+              ) : (
+                <div key={m.id} className={`flex ${m.de === 'cliente' ? 'justify-end' : 'justify-start'}`}>
+                  <div className={`max-w-[85%] rounded-2xl px-3 py-2 shadow-sm ${
+                    m.de === 'cliente' ? 'bg-[#187f77] text-white rounded-tr-sm' : 'bg-white text-gray-800 rounded-tl-sm'}`}>
+                    {m.de === 'equipo' && <p className="text-[10px] font-bold text-[#187f77] mb-0.5">Equipo Bigotes y Paticas</p>}
+                    {m.texto && <Texto t={m.texto} />}
+                  </div>
+                </div>
+              ),
+            )}
+            {pensando && (
+              <div className="flex justify-start">
+                <div className="rounded-2xl rounded-tl-sm bg-white px-3 py-2 shadow-sm text-sm text-gray-500">
+                  Don Bigotes está buscando <span className="inline-block animate-bounce">🐾</span>
+                </div>
+              </div>
+            )}
+            {error && <p className="text-xs text-red-600 text-center">{error}</p>}
+            <div ref={fin} />
+          </div>
+          <div className="p-3 bg-white border-t border-gray-100 flex gap-2">
+            <input
+              value={texto}
+              onChange={(e) => setTexto(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && enviar()}
+              maxLength={1500}
+              placeholder="Escribe tu pregunta…"
+              className="flex-1 rounded-xl border border-gray-200 px-3 py-2.5 text-[16px] sm:text-sm focus:outline-none focus:border-[#187f77]"
+            />
+            <button onClick={() => enviar()} disabled={pensando || !texto.trim()} aria-label="Enviar"
+              className="rounded-xl bg-[#f5a641] text-white px-4 disabled:opacity-40">
+              <Send className="h-4 w-4" />
+            </button>
+          </div>
+          <p className="text-[10px] text-gray-400 text-center pb-2 bg-white">
+            Don Bigotes es un asistente virtual. Para salud, siempre confirma con tu veterinario.
+          </p>
+        </div>
+      )}
+    </>
+  );
+}

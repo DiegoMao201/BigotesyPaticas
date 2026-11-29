@@ -63,6 +63,7 @@ from app.api.v1 import (
     suppliers,
     tiktok,
     whatsapp,
+    don_bigotes,
 )
 
 api_router = APIRouter()
@@ -118,6 +119,8 @@ api_router.include_router(payments.router, prefix="/v1")
 # WhatsApp (29-nov-2026): webhook de Meta + bandeja y agente en el admin.
 api_router.include_router(whatsapp.webhook, prefix="/v1")
 api_router.include_router(whatsapp.router, prefix="/v1")
+api_router.include_router(don_bigotes.publico, prefix="/v1")
+api_router.include_router(don_bigotes.portal, prefix="/v1")
 
 # ALIAS BAJO /api/v1 — Y NO ES POR GUSTO.
 # Esta API se sirve SIN el prefijo /api: /v1/... es la ruta real. El /api que se ve

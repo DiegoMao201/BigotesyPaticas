@@ -25,6 +25,8 @@ import { whatsapp, type WaCalendario, type WaConversacion, type WaMensaje, type 
 const FILTROS = [
   { v: 'pendientes', t: 'Te necesitan' },
   { v: 'todas', t: 'Todos' },
+  { v: 'whatsapp', t: 'WhatsApp' },
+  { v: 'web', t: 'Don Bigotes (web y portal)' },
   { v: 'diego', t: 'Atiendes tú' },
   { v: 'simulador', t: 'Simulador' },
   { v: 'reglas', t: 'Lo que aprendió' },
@@ -136,7 +138,10 @@ function FilaChat({ c, activa, onClick }: { c: WaConversacion; activa: boolean; 
   return (
     <button onClick={onClick} className={`w-full text-left px-4 py-3 hover:bg-gray-50 ${activa ? 'bg-teal-50' : ''}`}>
       <div className="flex items-center justify-between gap-2">
-        <span className="font-semibold text-sm text-gray-800 truncate">{c.nombre || telefono(c.telefono)}</span>
+        <span className="font-semibold text-sm text-gray-800 truncate">
+          {c.canal !== 'whatsapp' && <span className="mr-1">{c.canal === 'portal' ? '📱' : '🌐'}</span>}
+          {c.nombre || (c.canal === 'web' ? 'Visitante web' : telefono(c.telefono))}
+        </span>
         <span className="text-[11px] text-gray-400 shrink-0">{hora(c.ultimo_mensaje_at)}</span>
       </div>
       <div className="mt-1 flex items-center gap-2">
@@ -198,9 +203,9 @@ function Chat({ id, onVolver }: { id: string; onVolver: () => void }) {
       <div className="p-4 border-b border-gray-100 flex flex-wrap items-center gap-3">
         <button onClick={onVolver} className="lg:hidden text-sm text-[#187f77] font-semibold">← Chats</button>
         <div className="min-w-0">
-          <p className="font-bold text-gray-800 truncate">{data.nombre || telefono(data.telefono)}</p>
+          <p className="font-bold text-gray-800 truncate">{data.nombre || (data.canal === 'web' ? 'Visitante web' : telefono(data.telefono))}</p>
           <p className="text-xs text-gray-500">
-            {telefono(data.telefono)}
+            {data.canal === 'whatsapp' ? telefono(data.telefono) : data.canal === 'web' ? '🌐 Don Bigotes en la web' : '📱 Don Bigotes en el portal'}
             {data.cliente ? ' · cliente registrado' : ' · cliente nuevo'}
             {data.atiende === 'diego' ? ' · atiendes tú' : ' · atiende el agente'}
           </p>
@@ -247,7 +252,7 @@ function Chat({ id, onVolver }: { id: string; onVolver: () => void }) {
             onChange={(e) => setTexto(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); } }}
             rows={2}
-            placeholder="Escribe como la tienda… (el agente se calla en este chat)"
+            placeholder={data.canal === 'whatsapp' ? 'Escribe como la tienda… (el agente se calla en este chat)' : 'Responde en el chat de Don Bigotes como "Equipo" (el agente se calla 2 h)'}
             className="flex-1 rounded-xl border border-gray-200 px-3 py-2 text-sm resize-none"
           />
           <button
@@ -285,13 +290,25 @@ function Burbuja({ m, onCambio }: { m: WaMensaje; onCambio: () => void }) {
           <img src={m.media.url} alt="" className="rounded-lg mb-1 max-h-48 object-contain bg-white" />
         )}
         {m.tipo === 'image' && !m.media?.url && m.direccion === 'in' && <p className="text-xs text-gray-500">📷 Foto del cliente</p>}
-        {m.tipo === 'audio' && <p className="text-xs text-gray-500">🎤 Nota de voz (escúchala en el celular)</p>}
+        {m.tipo === 'audio' && <p className="text-xs text-gray-500">🎤 Nota de voz{m.texto ? ' (transcrita)' : ' (escúchala en el celular)'}</p>}
+        {m.tipo === 'productos' && m.media?.items && (
+          <div className="flex gap-2 overflow-x-auto mb-1">
+            {m.media.items.map((p) => (
+              <div key={p.n} className="w-24 shrink-0 rounded-lg bg-white border border-gray-100 p-1 text-[10px]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {p.imagen && <img src={p.imagen} alt="" className="h-14 w-full object-contain" />}
+                <p className="line-clamp-2 font-semibold">{p.n}. {p.nombre}</p>
+                <p className="text-[#0d4a45] font-bold">${p.precio.toLocaleString('es-CO')}</p>
+              </div>
+            ))}
+          </div>
+        )}
         {m.tipo === 'location' && m.media?.lat != null && (
           <a href={`https://www.google.com/maps?q=${m.media.lat},${m.media.lng}`} target="_blank" rel="noreferrer" className="text-xs text-[#187f77] underline">
             📍 Ubicación compartida
           </a>
         )}
-        {m.texto && <p className="text-sm whitespace-pre-wrap text-gray-800">{m.texto}</p>}
+        {m.texto && m.tipo !== 'productos' && <p className="text-sm whitespace-pre-wrap text-gray-800">{m.texto}</p>}
         <div className="mt-1 flex items-center gap-2 text-[10px] text-gray-400">
           <span>{hora(m.created_at)}</span>
           {sale && <span>{m.estado === 'leido' ? '✓✓ leído' : m.estado === 'entregado' ? '✓✓' : m.estado === 'enviado' ? '✓' : m.estado}</span>}
@@ -366,6 +383,7 @@ function Interruptor() {
     try {
       await whatsapp.guardarAjustes({
         modo,
+        modo_web: data!.modo_web,
         numeros_prueba: numeros.split(/[,;\n]/).map((n) => n.trim()).filter(Boolean),
         horas_pausa: data!.horas_pausa,
       });
@@ -396,6 +414,19 @@ function Interruptor() {
             </button>
           ))}
         </div>
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="text-xs font-semibold text-gray-600">🐾 Don Bigotes (web y portal)</span>
+        <button
+          onClick={async () => {
+            await whatsapp.guardarAjustes({ modo: data.modo, modo_web: data.modo_web === 'activo' ? 'apagado' : 'activo',
+              numeros_prueba: data.numeros_prueba, horas_pausa: data.horas_pausa });
+            qc.invalidateQueries({ queryKey: ['wa-ajustes'] });
+            toast.success(data.modo_web === 'activo' ? 'Don Bigotes apagado: el chat desaparece de la web y el portal' : 'Don Bigotes activo en la web y el portal');
+          }}
+          className={`rounded-lg px-3 py-1 text-xs font-semibold text-white ${data.modo_web === 'activo' ? 'bg-emerald-600' : 'bg-gray-700'}`}>
+          {data.modo_web === 'activo' ? 'Activo' : 'Apagado'}
+        </button>
       </div>
       {data.modo !== 'activo' && (
         <input value={numeros} onChange={(e) => setNumeros(e.target.value)} onBlur={() => data.modo === 'prueba' && guardar('prueba')}
