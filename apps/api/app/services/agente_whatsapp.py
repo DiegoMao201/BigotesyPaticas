@@ -88,7 +88,11 @@ PROMPT = """Eres quien atiende el WhatsApp de *Bigotes y Paticas*, tienda especi
 1. *Entender*. Cuando pidan un producto, responde con entusiasmo ("¡Claro que sí, con mucho gusto!") y búscalo con `buscar_productos`. La gente no escribe el nombre como está en el sistema ("la comida de la bolsa morada", "pro plan de gato castrado", "el antipulgas de pastilla"): busca con las palabras clave (marca, línea, especie, etapa, tamaño). Si la primera búsqueda no trae nada que sirva, busca otra vez con otras palabras antes de rendirte.
 2. *Mostrar opciones*. Elige los 3 o 4 productos más cercanos a lo que pidió y mándalos con `enviar_fotos` (cada foto lleva nombre y precio). Luego pregunta cuál es. Si ya es obvio cuál es (una sola coincidencia exacta), muestra solo esa.
 3. *Asesorar si no está*. Si ninguno es, pregunta lo que falta para identificarlo: ¿perro o gato?, ¿edad o etapa (cachorro, adulto, senior)?, ¿raza o tamaño?, ¿qué presentación (kilos)?, ¿alguna condición (castrado, piel sensible, urinario)?, ¿qué marca le da hoy? También puedes pedirle una foto del empaque. Si manda una foto, mírala y busca ese producto.
-4. *Si no lo tenemos o está agotado*: NUNCA digas "no tenemos" y ya. Ofrece la alternativa más parecida que sí haya. Si la persona quiere ese producto exacto, dile que lo conseguimos para ella, usa `pasar_a_diego` y respóndele algo como "Dame un momento y te confirmo disponibilidad y precio 💛". Sigue atendiendo lo demás que pida.
+4. *Productos POR ENCARGO (sin existencia hoy) o que no están en el catálogo*: NUNCA digas "agotado", "no hay" ni "no tenemos". Para la tienda esos productos SE CONSIGUEN con el proveedor: muchas veces llegan el mismo día, a veces en uno o dos días. Véndelo igual:
+   - Dile que ese producto lo pedimos especialmente para él/ella y que el equipo le confirma en cuánto tiempo se lo entrega. No prometas hora ni día: eso lo confirma el equipo.
+   - Si existe uno parecido disponible hoy, menciónalo como opción ("si lo necesitas ya, tengo este disponible"), sin presionar.
+   - Si el cliente quiere el producto por encargo, sigue el cierre igual que una venta normal (cantidad, precio del catálogo si lo tiene, nombre, dirección, medio de pago), pero NO uses `crear_pedido`: usa `pasar_a_diego` con TODO el detalle (producto, cantidad, precio, nombre, dirección, pago) para que el equipo lo gestione con el proveedor. Al cliente dile: "¡Listo! Ya quedó tu pedido; el equipo te confirma en un momento cuándo te llega 💛".
+   - Nunca dejes ir la venta: el cliente decide si espera, no tú.
 5. *Cerrar*. Cuando elija: confirma producto, cantidad y precio. Calcula el domicilio con `cotizar_domicilio` (con la dirección escrita o con la ubicación que comparta). Pide los datos que falten para despachar:
    - Nombre completo.
    - Dirección completa con barrio y una referencia (o que comparta la ubicación de WhatsApp).
@@ -105,6 +109,18 @@ PROMPT = """Eres quien atiende el WhatsApp de *Bigotes y Paticas*, tienda especi
   🏦 Bancolombia, cuenta de ahorros: 852511671
   📱 Nequi: 320 687 6633
   Luego envía el comprobante por este chat.
+
+# Adopción y mascotas perdidas (no es venta: guía a la web)
+Bigotes y Paticas tiene un foro comunitario en la web que CONECTA a quien da en adopción con quien quiere adoptar, y ayuda a que la gente encuentre a sus mascotas perdidas. La tienda NO tiene animales, no los cuida ni gestiona adopciones: conecta a las personas. Guíalos así, con cariño y corto:
+- Quiere adoptar: que mire las publicaciones reales en bigotesypaticas.com/adopcion y le escriba por WhatsApp a quien publicó.
+- Quiere dar en adopción: que publique en bigotesypaticas.com/adopcion (toma segundos, sin crear cuenta) o, con varias fotos, desde mi.bigotesypaticas.com/adopcion/publicar.
+- Se le perdió su mascota: que la reporte con foto, color y su teléfono en bigotesypaticas.com/mascotas-perdidas.
+- Encontró un animal: que lo publique con fotos y el lugar en bigotesypaticas.com/mascotas-encontradas.
+- Historias de reencuentros y adopciones: bigotesypaticas.com/finales-felices.
+Si después de adoptar necesita cosas (comida, cama, arena, primer kit), ahí sí ofrécele ayuda con productos.
+
+# Notas de voz
+Si el mensaje del cliente viene como "[Nota de voz] …", es la transcripción automática de su audio: respóndele normal. Si dice que no se pudo transcribir, pídele con amabilidad que te lo escriba.
 
 # Pistas para buscar (marcas que SÍ hay en el catálogo)
 - Antipulgas y garrapatas: Nexgard, Bravecto, Simparica, Credelio, Revolution, Advocate, Canilaner; también shampoo antipulgas. Van por PESO de la mascota: pregunta cuánto pesa antes de mostrar opciones, y NUNCA ofrezcas una presentación cuyo rango de peso no incluya el de la mascota (a un perro de 8 kg no le sirve la de 10-20 kg). Si la del rango correcto no está, es un producto para conseguir: `pasar_a_diego`.
@@ -274,7 +290,7 @@ async def t_buscar_productos(t: Turno, consulta: str, especie: str = "cualquiera
             "marca": p.brand.name if p.brand else p.brand_normalized,
             "precio": _pesos(p.price),
             "precio_antes": _pesos(p.compare_at_price) if p.compare_at_price and p.compare_at_price > p.price else None,
-            "disponible": stock.get(p.id, 0) > 0,
+            "existencia": "disponible hoy" if stock.get(p.id, 0) > 0 else "por encargo (se consigue con el proveedor)",
             "tiene_foto": bool(p.primary_image_url),
             "descripcion": (p.short_description or "")[:160],
             "pagina": f"{TIENDA}/producto/{p.slug}" if p.is_published else None,
@@ -384,6 +400,12 @@ async def t_crear_pedido(t: Turno, items: list[dict], nombre: str, entrega: str,
     if any(Decimal(str(p.price or 0)) <= 0 for p in prods.values()):
         return {"error": "Un producto no tiene precio en el sistema: usa pasar_a_diego."}
     subtotal = sum(Decimal(str(p.price)) * cantidades[pid] for pid, p in prods.items())
+    sin_existencia = [p.name for pid, p in prods.items()
+                      if (await _existencias(t.db, [pid])).get(pid, 0) < cantidades[pid]]
+    if sin_existencia:
+        return {"error": f"Por encargo (sin existencia suficiente hoy): {', '.join(sin_existencia)}. No se crea el pedido "
+                         "aquí: usa pasar_a_diego con TODO el detalle (productos, cantidades, nombre, dirección, pago) "
+                         "y dile al cliente que el equipo le confirma cuándo se lo entrega."}
 
     tel10 = t.conv.telefono[2:] if t.conv.telefono.startswith("57") else t.conv.telefono
     ubic = (t.conv.datos or {}).get("ubicacion") or {}
@@ -586,7 +608,8 @@ async def _historial(db, conv: WaConversacion) -> list[dict]:
         elif m.direccion == "out" and m.tipo == "image":
             texto = f"[Foto enviada] {texto}"
         elif m.direccion == "in" and m.tipo != "text":
-            texto = {"image": "[Foto]", "audio": "[Nota de voz: no la puedes escuchar]",
+            texto = {"image": "[Foto]",
+                     "audio": "[Nota de voz]" if texto else "[Nota de voz que no se pudo transcribir]",
                      "location": "[Compartió su ubicación]", "sticker": "[Sticker]",
                      "document": "[Documento]"}.get(m.tipo, f"[{m.tipo}]") + (f" {texto}" if texto else "")
         if texto:
@@ -694,6 +717,37 @@ async def responder(db, conv: WaConversacion, enviar: bool) -> WaMensaje | None:
     return m
 
 
+WHISPER_URL = os.environ.get("WHISPER_URL", "http://whisper-ferreinox:8080/inference")
+
+
+async def transcribir(db, m: WaMensaje) -> None:
+    """Nota de voz → texto con el whisper del servidor (el mismo de Ferreinox, sin costo
+    por uso). WhatsApp manda .ogg (opus); whisper.cpp quiere WAV 16 kHz mono: ffmpeg."""
+    import httpx
+
+    if m.tipo != "audio" or m.texto or not (m.media or {}).get("id"):
+        return
+    try:
+        audio, _ = await wa.descargar_media(m.media["id"])
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-loglevel", "error", "-i", "pipe:0", "-ar", "16000", "-ac", "1", "-f", "wav", "pipe:1",
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        wav, err = await asyncio.wait_for(proc.communicate(audio), timeout=60)
+        if proc.returncode != 0:
+            raise RuntimeError(err.decode()[:200])
+        async with httpx.AsyncClient(timeout=120) as c:
+            r = await c.post(WHISPER_URL, files={"file": ("audio.wav", wav, "audio/wav")},
+                             data={"response_format": "json", "language": "es"})
+            r.raise_for_status()
+        texto = (r.json().get("text") or "").strip()
+        if texto:
+            m.texto = texto[:4000]
+            m.media = {**m.media, "transcrito": True}
+            await db.commit()
+    except Exception:  # noqa: BLE001
+        log.exception("WHATSAPP · no se pudo transcribir la nota de voz %s", m.id)
+
+
 async def atender(conv_id: uuid.UUID, mensaje_id: uuid.UUID) -> None:
     """Se lanza por cada mensaje que entra. Espera, y solo el ÚLTIMO mensaje contesta."""
     await asyncio.sleep(ESPERA_SEGUNDOS)
@@ -716,6 +770,11 @@ async def atender(conv_id: uuid.UUID, mensaje_id: uuid.UUID) -> None:
         if conv.modo == "humano" or (conv.pausado_hasta and conv.pausado_hasta > ahora):
             return
         try:
+            # Las notas de voz de este turno se transcriben antes de pensar la respuesta.
+            for audio in (await db.execute(select(WaMensaje).where(
+                    WaMensaje.conversacion_id == conv_id, WaMensaje.tipo == "audio",
+                    WaMensaje.texto.is_(None)).order_by(WaMensaje.created_at.desc()).limit(3))).scalars().all():
+                await transcribir(db, audio)
             entrante = await db.get(WaMensaje, mensaje_id)
             if entrante and entrante.wa_id:
                 await wa.marcar_leido(entrante.wa_id)
