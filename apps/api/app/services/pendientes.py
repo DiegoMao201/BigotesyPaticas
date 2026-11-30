@@ -594,7 +594,7 @@ async def esponja_horaria() -> int:
                 WaMensaje.conversacion_id == cid, WaMensaje.created_at > desde - timedelta(hours=6))
                 .order_by(WaMensaje.created_at.desc()).limit(60))).scalars().all()))
             partes.append("--- chat ---\n" + "\n".join(
-                f"{'CLIENTE' if m.direccion == 'in' else ('DIEGO' if m.autor in ('diego', 'admin') else 'ANGELA')}: "
+                f"{'CLIENTE' if m.direccion == 'in' else ('ANGELA REAL' if m.autor in ('diego', 'admin') else 'AGENTE')}: "
                 + _linea(m).split(": ", 1)[-1] for m in msjs))
         texto = "\n\n".join(partes)
         from app.services import sombra

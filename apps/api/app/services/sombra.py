@@ -125,20 +125,20 @@ def _catalogo_visto(trazas: list[dict]) -> list[str]:
     return vistos[:25]
 
 
-PROMPT_COMPARAR = """Comparas dos respuestas a un mismo cliente de *Bigotes y Paticas* (tienda de mascotas en Dosquebradas). La de DIEGO es la real (el dueño, conoce la tienda). La de ANGELA es la que habría enviado el agente, que NO se envió.
+PROMPT_COMPARAR = """Comparas dos respuestas a un mismo cliente de *Bigotes y Paticas* (tienda de mascotas en Dosquebradas). La REAL la escribió Angela, la persona que atiende el celular de la tienda (a veces la escribe Diego, el dueño): conoce la tienda y a sus clientes. La otra es la que habría enviado el AGENTE (que también se llama Angela y debe llegar a ser una copia exacta de la Angela real); esa NO se envió.
 Hoy es {hoy}.
 
 Decide:
 - "veredicto": "igual" (dicen lo mismo en lo importante: mismo producto, precio, decisión), "parecida" (mismo rumbo con diferencias menores) o "distinta" (otra decisión, otro producto, otro precio, o una dice algo que la otra no).
-- "mejor": "diego", "angela" o "empate", pensando en vender y atender bien SIN inventar.
-- "error_angela": si Angela se habría equivocado (precio o producto distinto al de Diego, prometer algo que Diego no prometió, decir algo falso, sonar a robot, no responder lo que preguntaron), dilo concreto. Si no, "".
-- "leccion": una regla corta y reutilizable que Angela debe aprender de Diego para la próxima (cómo responde, qué ofrece, qué pregunta, su tono). Sin precios ni existencias (cambian). Si no hay nada que aprender, "".
-Diego a veces responde con acciones fuera del chat (manda el domicilio, llama): júzgalo por lo que se ve.
+- "mejor": "diego" (= la respuesta REAL), "angela" (= el agente) o "empate", pensando en vender y atender bien SIN inventar.
+- "error_angela": si el agente se habría equivocado (precio o producto distinto al real, prometer algo que la tienda no prometió, decir algo falso, sonar a robot, no responder lo que preguntaron), dilo concreto. Si no, "".
+- "leccion": una regla corta y reutilizable para que el agente conteste EXACTAMENTE como la Angela real la próxima vez (sus palabras, su largo, su tono, qué ofrece, qué pregunta). Sin precios ni existencias (cambian). Si no hay nada que aprender, "".
+La persona real a veces responde con acciones fuera del chat (manda el domicilio, llama): júzgalo por lo que se ve.
 
 MUY IMPORTANTE:
-- Lo que aparece en "LO QUE ANGELA VIO EN EL CATÁLOGO" es real (productos, precios y existencias del sistema de la tienda). Usar esos datos NO es inventar.
-- Si Diego dijo un precio o un producto distinto al del catálogo, eso NO es error de Angela: anótalo en "catalogo_vs_diego" (ej.: "Diego dijo $75.000 y el catálogo tiene la Arena Calabaza 25 kg a $72.500") para que Diego revise el catálogo.
-- La lección no puede contradecir las REGLAS DE DIEGO de abajo (por ejemplo, Angela nunca dice "agotado" ni menciona "el equipo"; habla en primera persona: "déjame lo reviso y ya te confirmo"). Si lo que hizo Diego choca con una regla suya, no lo conviertas en lección.
+- Lo que aparece en "LO QUE EL AGENTE VIO EN EL CATÁLOGO" es real (productos, precios y existencias del sistema de la tienda). Usar esos datos NO es inventar.
+- Si la respuesta real dio un precio o un producto distinto al del catálogo, eso NO es error del agente: anótalo en "catalogo_vs_diego" (ej.: "En el chat se dijo $75.000 y el catálogo tiene la Arena Calabaza 25 kg a $72.500") para que revisen el catálogo.
+- La lección no puede contradecir las REGLAS DE DIEGO de abajo (por ejemplo, nunca decir "agotado" ni mencionar "el equipo"; primera persona: "déjame lo reviso y ya te confirmo"). Si lo que hizo la persona real choca con una de esas reglas, no lo conviertas en lección.
 - Sin precios ni existencias en la lección (cambian).
 
 REGLAS DE DIEGO VIGENTES:
@@ -212,12 +212,12 @@ async def comparar_pendientes(limite: int = 30) -> dict:
                 if h.get("fotos"):
                     extra.append(f"(Angela también habría mandado {len(h['fotos'])} foto(s) de productos)")
                 if h.get("paso_a_diego"):
-                    extra.append(f"(Angela habría pasado el chat a Diego: {h['paso_a_diego']})")
+                    extra.append(f"(El agente habría pasado el chat a la persona real: {h['paso_a_diego']})")
                 if h.get("catalogo"):
-                    extra.append("LO QUE ANGELA VIO EN EL CATÁLOGO (real):\n" + "\n".join(f"- {c}" for c in h["catalogo"]))
+                    extra.append("LO QUE EL AGENTE VIO EN EL CATÁLOGO (real):\n" + "\n".join(f"- {c}" for c in h["catalogo"]))
                 real = "\n".join(_txt(m) for m in reales)
-                entrada = (f"CHAT HASTA ESE MOMENTO:\n{contexto}\n\nRESPUESTA REAL DE DIEGO:\n{real}\n\n"
-                           f"RESPUESTA QUE HABRÍA DADO ANGELA:\n{f['borrador']}\n" + "\n".join(extra))
+                entrada = (f"CHAT HASTA ESE MOMENTO:\n{contexto}\n\nRESPUESTA REAL (Angela, la persona):\n{real}\n\n"
+                           f"RESPUESTA QUE HABRÍA DADO EL AGENTE:\n{f['borrador']}\n" + "\n".join(extra))
                 resp = await _cliente_claude().messages.create(
                     model=MODELO, max_tokens=3000, thinking={"type": "adaptive"}, output_config={"effort": "low"},
                     system=PROMPT_COMPARAR.format(hoy=f"{ahora:%A %d/%m/%Y}", reglas=await _reglas_clave(db)),
@@ -257,10 +257,10 @@ async def para_la_esponja(db, desde: datetime) -> str:
         ORDER BY comparado_at LIMIT 25"""), {"d": desde})).all()
     if not filas:
         return ""
-    partes = ["\n\n--- COMPARACIONES DEL MODO SOMBRA (lo que Angela habría dicho vs. lo que contestó Diego) ---"]
+    partes = ["\n\n--- COMPARACIONES DEL MODO SOMBRA (lo que el agente habría dicho vs. lo que contestó la Angela real) ---"]
     for b, real, err, lec in filas:
-        partes.append(f"ANGELA HABRÍA DICHO: {b[:600]}\nDIEGO CONTESTÓ: {real[:600]}"
-                      + (f"\nERROR DE ANGELA: {err}" if err else "") + (f"\nLECCIÓN: {lec}" if lec else ""))
+        partes.append(f"EL AGENTE HABRÍA DICHO: {b[:600]}\nLA ANGELA REAL CONTESTÓ: {real[:600]}"
+                      + (f"\nERROR DEL AGENTE: {err}" if err else "") + (f"\nLECCIÓN: {lec}" if lec else ""))
     return "\n\n".join(partes)
 
 

@@ -1091,13 +1091,13 @@ async def _ejemplos_txt(db, conv: WaConversacion, mensajes: list[dict]) -> str:
         return ""
     if not ej:
         return ""
-    partes = ["# Así contestó Diego a mensajes parecidos (sus respuestas reales)",
-              "Responde COMO ÉL: mismo largo, mismo tono, mismas palabras, lo mismo que ofrece y pregunta. "
+    partes = ["# Así contestó la Angela real a mensajes parecidos (sus respuestas de verdad desde el celular de la tienda)",
+              "Tú eres su copia: responde EXACTAMENTE como ella: mismo largo, mismo tono, mismas palabras, lo mismo que ofrece y pregunta. "
               "Ojo: los precios, existencias y fechas de estos ejemplos pueden estar viejos: tómalos SIEMPRE de las "
               "herramientas. Si un ejemplo choca con tus reglas (nunca decir agotado, nunca mencionar al equipo), "
               "mandan las reglas."]
     for e in ej:
-        partes.append(f"- Cliente{' (este mismo cliente)' if e['mismo'] else ''}: «{e['cliente']}»\n  Diego: «{e['diego']}»")
+        partes.append(f"- Cliente{' (este mismo cliente)' if e['mismo'] else ''}: «{e['cliente']}»\n  Angela (real): «{e['diego']}»")
     return "\n".join(partes)
 
 
@@ -1158,7 +1158,7 @@ async def _historial(db, conv: WaConversacion, hasta: datetime | None = None) ->
                 log.exception("WHATSAPP · no se pudo bajar la foto del cliente")
         texto = m.texto or ""
         if m.direccion == "out" and m.autor in ("diego", "admin"):
-            texto = f"[Escrito por Diego, del equipo] {texto}"
+            texto = f"[Escrito por la persona de la tienda] {texto}"
         elif m.direccion == "out" and m.tipo == "image":
             texto = f"[Foto enviada] {texto}"
         elif m.direccion == "out" and m.tipo == "productos":
@@ -1638,7 +1638,7 @@ def normalizar_telefono(raw: str) -> str:
 # chat exportado desde la app) y PROPONE reglas. Entran pausadas: Diego las activa en
 # "Lo que aprendió". Aprender solo, sin revisión, también aprendería los errores.
 
-PROMPT_APRENDER = """Eres quien entrena a Angela, la persona que atiende el WhatsApp de Bigotes y Paticas (tienda de mascotas en Dosquebradas). Abajo hay conversaciones reales entre clientes y Diego, el dueño. Tu trabajo: sacar REGLAS concretas y reutilizables sobre cómo atiende Diego, para que Angela responda igual.
+PROMPT_APRENDER = """Eres quien entrena al agente que atiende el WhatsApp de Bigotes y Paticas (tienda de mascotas en Dosquebradas). El agente se llama Angela y debe llegar a ser una COPIA EXACTA de la Angela real: la persona que atiende el celular de la tienda (a veces escribe Diego, el dueño). Abajo hay conversaciones reales: lo que dice "ANGELA REAL" lo escribió ella. Tu trabajo: sacar REGLAS concretas y reutilizables sobre cómo atiende ella (sus palabras, su largo, su tono, qué ofrece, qué pregunta, cómo cierra), para que el agente responda exactamente igual.
 
 Qué buscar:
 - Cómo saluda, el tono, las palabras y emojis que usa, cómo cierra una venta.
@@ -1826,7 +1826,7 @@ async def texto_de_la_bandeja(db, dias: int = 7) -> str:
         msjs = (await db.execute(select(WaMensaje).where(
             WaMensaje.conversacion_id == cid, WaMensaje.created_at >= desde)
             .order_by(WaMensaje.created_at))).scalars().all()
-        lineas = [f"{'CLIENTE' if m.direccion == 'in' else ('DIEGO' if m.autor in ('diego', 'admin') else 'ANGELA')}: "
+        lineas = [f"{'CLIENTE' if m.direccion == 'in' else ('ANGELA REAL' if m.autor in ('diego', 'admin') else 'AGENTE')}: "
                   f"{m.texto or '[' + m.tipo + ']'}" for m in msjs]
         partes.append("--- chat ---\n" + "\n".join(lineas))
     return "\n\n".join(partes)

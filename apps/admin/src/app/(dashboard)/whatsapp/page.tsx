@@ -1173,10 +1173,10 @@ function Jerga() {
 
 // ── Modo sombra ─────────────────────────────────────────────────────────────
 const VEREDICTO: Record<string, { t: string; cls: string }> = {
-  igual: { t: 'Igual que tú', cls: 'bg-emerald-100 text-emerald-800' },
+  igual: { t: 'Igual que la Angela real', cls: 'bg-emerald-100 text-emerald-800' },
   parecida: { t: 'Parecida', cls: 'bg-sky-100 text-sky-800' },
   distinta: { t: 'Distinta', cls: 'bg-amber-100 text-amber-900' },
-  sin_respuesta: { t: 'Tú no alcanzaste a contestar', cls: 'bg-violet-100 text-violet-800' },
+  sin_respuesta: { t: 'Nadie alcanzó a contestar', cls: 'bg-violet-100 text-violet-800' },
   reemplazado: { t: 'Reemplazada', cls: 'bg-gray-100 text-gray-500' },
 };
 
@@ -1186,7 +1186,7 @@ function BurbujaSombra({ x }: { x: WaSombra }) {
     <div className="flex justify-end">
       <div className="max-w-[85%] md:max-w-[70%] rounded-2xl px-3 py-2 border-2 border-dashed border-[#187f77]/40 bg-white/70">
         <p className="text-[10px] font-bold uppercase tracking-wide text-[#187f77] mb-0.5 flex items-center gap-1.5">
-          👥 Angela habría dicho (no se envió) <span className={`rounded-full px-1.5 py-0.5 normal-case ${v.cls}`}>{v.t}</span>
+          👥 El agente habría dicho (no se envió) <span className={`rounded-full px-1.5 py-0.5 normal-case ${v.cls}`}>{v.t}</span>
         </p>
         <p className="text-sm text-gray-700 whitespace-pre-wrap">{x.borrador}</p>
         {x.error_angela && <p className="mt-1 text-xs text-red-700">⚠️ {x.error_angela}</p>}
@@ -1222,9 +1222,9 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
     <div className="space-y-4">
       <div className="rounded-2xl bg-white shadow-sm p-4 flex flex-wrap items-start justify-between gap-3">
         <p className="text-sm text-gray-600 max-w-3xl">
-          Angela aprende sola a contestar como tú: en cada chat redacta en silencio lo que habría dicho, lo compara con lo que
-          contestaste, saca la lección y la aplica (si pasa el filtro de no inventar). Además, para cada mensaje nuevo mira cómo
-          contestaste tú a mensajes parecidos y te copia. <b>No tienes que calificar nada</b>; los botones 👍/👎 son opcionales.
+          El agente aprende solo a ser una copia exacta de la Angela real: en cada chat redacta en silencio lo que habría dicho,
+          lo compara con lo que contestó Angela desde el celular, saca la lección y la aplica (si pasa el filtro de no inventar).
+          Además, para cada mensaje nuevo mira cómo contestó Angela a mensajes parecidos y la copia. <b>No tienes que calificar nada</b>; los botones 👍/👎 son opcionales.
           <b>Nada se envía</b>: no gasta de los 1.000 mensajes.
         </p>
         <button
@@ -1244,15 +1244,15 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        <Dato t="Se parece a ti" v={data.parecido == null ? '—' : `${data.parecido}%`} sub={`${data.comparadas} respuestas comparadas`} />
+        <Dato t="Se parece a la Angela real" v={data.parecido == null ? '—' : `${data.parecido}%`} sub={`${data.comparadas} respuestas comparadas`} />
         <Dato t="Igual / parecida / distinta" v={`${e.igual ?? 0} / ${e.parecida ?? 0} / ${e.distinta ?? 0}`} />
         <Dato t="Se habría equivocado" v={String(data.errores)} alerta={data.errores > 0} />
-        <Dato t="Tú no alcanzaste a contestar" v={String(e.sin_respuesta ?? 0)} sub="ahí Angela sí habría respondido" />
-        <Dato t="Esperando tu respuesta" v={String(e.esperando ?? 0)} />
+        <Dato t="Nadie alcanzó a contestar" v={String(e.sin_respuesta ?? 0)} sub="ahí el agente sí habría respondido" />
+        <Dato t="Esperando la respuesta real" v={String(e.esperando ?? 0)} />
       </div>
       {data.por_dia.length > 0 && (
         <div className="rounded-2xl bg-white shadow-sm p-4">
-          <p className="text-sm font-semibold text-[#0d4a45]">Cuánto se parece a ti, día a día</p>
+          <p className="text-sm font-semibold text-[#0d4a45]">Cuánto se parece a la Angela real, día a día</p>
           <p className="text-xs text-gray-500 mb-2">Reglas que aprendió sola y ya aplica: <b>{data.reglas_solas}</b></p>
           <div className="flex items-end gap-1.5 h-24">
             {data.por_dia.map((d) => (
@@ -1265,7 +1265,7 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
         </div>
       )}
       <p className="text-xs text-gray-500">
-        Mejor respuesta según la comparación: tú {data.mejor.diego ?? 0} · Angela {data.mejor.angela ?? 0} · empate {data.mejor.empate ?? 0}.
+        Mejor respuesta según la comparación: la Angela real {data.mejor.diego ?? 0} · el agente {data.mejor.angela ?? 0} · empate {data.mejor.empate ?? 0}.
         Tus calificaciones: bien {data.calificaciones.bien ?? 0} · mal {data.calificaciones.mal ?? 0}.
       </p>
 
@@ -1288,20 +1288,20 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
               <div className="flex flex-wrap items-center gap-2">
                 <p className="font-semibold text-gray-800">{x.nombre}</p>
                 <span className={`rounded-full text-[10px] font-bold px-2 py-0.5 ${v.cls}`}>{v.t}</span>
-                {x.mejor && x.veredicto !== 'sin_respuesta' && <span className="text-[11px] text-gray-500">mejor: {x.mejor === 'diego' ? 'tú' : x.mejor === 'angela' ? 'Angela' : 'empate'}</span>}
+                {x.mejor && x.veredicto !== 'sin_respuesta' && <span className="text-[11px] text-gray-500">mejor: {x.mejor === 'diego' ? 'la Angela real' : x.mejor === 'angela' ? 'el agente' : 'empate'}</span>}
                 <span className="ml-auto text-[11px] text-gray-400">{hora(x.at_cliente)}</span>
               </div>
               {x.cliente_dijo && <p className="mt-2 text-sm text-gray-600">🗨️ <i>“{x.cliente_dijo}”</i></p>}
               <div className="mt-2 grid grid-cols-1 md:grid-cols-2 gap-2">
                 <div className="rounded-xl border-2 border-dashed border-[#187f77]/40 p-2.5">
-                  <p className="text-[10px] font-bold uppercase text-[#187f77]">👥 Angela habría dicho</p>
+                  <p className="text-[10px] font-bold uppercase text-[#187f77]">👥 El agente habría dicho</p>
                   <p className="text-sm text-gray-700 whitespace-pre-wrap">{x.borrador}</p>
                   {!!x.herramientas?.fotos?.length && <p className="text-[11px] text-gray-400 mt-1">+ {x.herramientas.fotos.length} foto(s) de productos</p>}
                   {x.herramientas?.paso_a_diego && <p className="text-[11px] text-gray-400 mt-1">+ te habría pasado el chat: {x.herramientas.paso_a_diego}</p>}
                 </div>
                 <div className="rounded-xl bg-sky-50 p-2.5">
-                  <p className="text-[10px] font-bold uppercase text-sky-800">🧑 Tú contestaste</p>
-                  <p className="text-sm text-gray-700 whitespace-pre-wrap">{x.respuesta_real || (x.veredicto === 'sin_respuesta' ? 'No contestaste en 24 horas.' : '…')}</p>
+                  <p className="text-[10px] font-bold uppercase text-sky-800">🧑 La Angela real contestó</p>
+                  <p className="text-sm text-gray-700 whitespace-pre-wrap">{x.respuesta_real || (x.veredicto === 'sin_respuesta' ? 'Nadie contestó en 24 horas.' : '…')}</p>
                 </div>
               </div>
               {x.error_angela && <p className="mt-2 text-xs text-red-700">⚠️ Se habría equivocado: {x.error_angela}</p>}
