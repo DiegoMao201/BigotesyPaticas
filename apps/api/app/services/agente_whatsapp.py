@@ -1527,6 +1527,8 @@ Qué buscar:
 Reglas para escribir las reglas:
 - Cada regla en una frase o dos, en imperativo, como se la dirías a una empleada nueva. Ej: "Cuando pidan arena, ofrece primero la Fresh Step de 14 lb".
 - NUNCA incluyas datos personales: nombres de clientes, teléfonos, direcciones, cédulas.
+- NO pongas existencias ni disponibilidad en las reglas ("hoy no hay X", "solo queda uno"): cambian cada día y el agente las consulta en el catálogo.
+- NUNCA propongas que el agente dé horas, tiempos de llegada o estimados ("llega hoy en la tarde"): eso solo lo confirma el equipo. Una regla que empuje a inventar es peor que ninguna.
 - NO pongas precios en las reglas: cambian y el agente siempre los toma del catálogo. Escribe "ofrece la Fresh Step de 14 lb", no "a $66.000".
 - No inventes: solo lo que se ve en las conversaciones. No repitas lo que ya está en las reglas actuales.
 - Máximo 15 reglas, las más útiles primero. Si no hay nada nuevo que valga la pena, devuelve {"reglas": []}: mejor ninguna que una repetida o inventada.
