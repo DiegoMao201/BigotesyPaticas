@@ -454,7 +454,7 @@ async def revisar(db, conv: WaConversacion, forzar: bool = False) -> dict | None
             "pospuesto": previo.get("pospuesto"),
             "por_que": (j.get("por_que") or "")[:300],
         }
-        if datos["pendiente"]["quien"] == "tienda" and datos["pendiente"]["tipo"] in ("disponibilidad", "encargo", "despacho"):
+        if datos["pendiente"]["quien"] == "tienda" and datos["pendiente"]["tipo"] in ("disponibilidad", "encargo"):
             prods = await buscar_productos(db, j.get("productos") or [], jer)
             datos["pendiente"]["productos_ids"] = prods
             datos["pendiente"]["listo"] = any(x["hay"] for x in prods)
