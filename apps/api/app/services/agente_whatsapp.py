@@ -1699,7 +1699,9 @@ _REGLA_PROHIBIDA = re.compile(
 PROMPT_VALIDAR = """Eres el control de calidad del entrenamiento de Angela, quien atiende el WhatsApp de una tienda de mascotas. Te llega UNA regla que el agente aprendió leyendo cómo responde Diego (el dueño). Decide si se puede activar sola.
 
 Se activa si: es una forma de atender, de ofrecer, de preguntar o de hablar que se puede repetir con cualquier cliente, y no contradice las reglas fijas.
-NO se activa si: trae precios, existencias, fechas u horas concretas; promete algo que solo Diego puede confirmar; manda inventar o suponer (marcas, presentaciones, tiempos, políticas); dice que se diga "agotado"; menciona al "equipo" o a personas; da consejos de salud o dosis; o choca con alguna regla fija o con una regla activa.
+Angela tiene herramientas: buscar productos (con precio, presentación y existencia reales), buscar alternativas, mandar fotos, ver horas libres de peluquería, agendar citas, cotizar domicilio, crear pedidos y pasar el chat a Diego. Usar esas herramientas, dar lo que ellas devuelven (precios, horas, fechas), elegir la presentación por el rango de peso que trae el producto, pedir datos, ofrecer alternativas del catálogo y describir lo que dice el producto SÍ está permitido.
+
+NO se activa si: trae precios, existencias, fechas u horas escritas en la regla misma; promete algo que solo Diego puede confirmar; manda inventar o suponer (marcas, presentaciones, tiempos, políticas); dice que se diga "agotado"; menciona al "equipo" o a personas; da consejos de salud o dosis; o choca con alguna regla fija o con una regla activa.
 
 REGLAS FIJAS (mandan siempre):
 - Precios, existencias y productos salen solo del catálogo. Nunca inventar.
