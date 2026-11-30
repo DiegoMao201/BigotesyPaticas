@@ -1288,7 +1288,7 @@ _PROMETE_EQUIPO = re.compile(r"(ya )?(le |te )?pas[eé] (tu|la|el|esto)|el equip
 # Lo que delata que escribe un programa (Diego: "que los clientes ojalá nunca detecten que les escribe un agente").
 _SUENA_A_AGENTE = re.compile(r"\bel equipo\b|nuestro equipo|mis compa[ñn]er|le pregunto (a|al)\b|le consulto|consult(o|ar[ée]?) con|"
                              r"pas[eé]? (tu|la|el) (conversaci|chat|consulta|caso)|le pas[eé] (tu|la|el)|el sistema\b|"
-                             r"no tengo acceso|como (ia|inteligencia artificial|modelo)|\bdiego\b|"
+                             r"no tengo acceso|como (ia|inteligencia artificial|modelo)|\b(con|a) diego\b|\bdiego (te|le|lo)\b|"
                              r"le ped[ií] a (la tienda|alguien)|dej[eé] tu (consulta|caso|solicitud)|tu caso\b|tu solicitud|"
                              r"qued[oó] anotad[oa] tu (caso|consulta|solicitud)|\bticket\b|\bescal", re.I)
 
