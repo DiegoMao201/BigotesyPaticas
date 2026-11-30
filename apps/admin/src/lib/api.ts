@@ -2736,6 +2736,18 @@ export interface WaPendiente {
   pospuesto: string | null;
   manual?: boolean;
 }
+export interface WaControl {
+  dias: number;
+  gasto: { tarea: string; llamadas: number; entrada: number; salida: number; usd: number; usd_hoy: number | null; llamadas_hoy: number }[];
+  usd_total: number;
+  usd_hoy: number;
+  por_dia: { dia: string; usd: number; llamadas: number }[];
+  precios: string;
+  pendientes: {
+    eventos: Record<string, number>; detectados: number; errores: number; acierto: number | null;
+    chats_leidos: number; lecturas_con_ia: number; chats_sin_leer: number; audios_transcritos: number; audios: number;
+  };
+}
 export interface WaPorCumplir {
   prometidos: (WaConversacion & { pendiente: WaPendiente; vencido: boolean })[];
   seguimiento: (WaConversacion & { pendiente: WaPendiente; vencido: boolean })[];
@@ -2789,8 +2801,9 @@ export const whatsapp = {
   }>('/v1/admin/whatsapp/resumen'),
   porCumplir: () => api<WaPorCumplir>('/v1/admin/whatsapp/pendientes'),
   revisarPendientes: () => api<{ ok: boolean }>('/v1/admin/whatsapp/pendientes/revisar', { method: 'POST' }),
-  pendiente: (id: string, accion: 'cumplido' | 'manana' | 'anotar', que?: string) =>
-    api<{ ok: boolean }>(`/v1/admin/whatsapp/conversaciones/${id}/pendiente`, { method: 'POST', body: JSON.stringify({ accion, que }) }),
+  pendiente: (id: string, accion: 'cumplido' | 'manana' | 'anotar' | 'no_era', que?: string, motivo?: string) =>
+    api<{ ok: boolean }>(`/v1/admin/whatsapp/conversaciones/${id}/pendiente`, { method: 'POST', body: JSON.stringify({ accion, que, motivo }) }),
+  control: (dias = 30) => api<WaControl>(`/v1/admin/whatsapp/control?dias=${dias}`),
   calendario: () => api<WaCalendario>('/v1/admin/whatsapp/calendario'),
   cerrarDia: (fecha: string, motivo: string) =>
     api<WaCalendario>('/v1/admin/whatsapp/calendario', { method: 'POST', body: JSON.stringify({ fecha, motivo }) }),

@@ -62,6 +62,8 @@ async def correr(nombre, turnos, sem):
     cli = ag._cliente_claude()
     r = await cli.messages.create(model="claude-sonnet-5-5", max_tokens=3000, output_config={"effort": "medium"},
         system=RUBRICA, messages=[{"role": "user", "content": texto + f"\n\n(Pasó el chat al equipo: {c.necesita_humano})"}])
+    from app.services import uso_ia
+    await uso_ia.anotar("examen", "claude-sonnet-5-5", r.usage)
     from app.services.claude import a_json
     nota = a_json("".join(b.text for b in r.content if b.type == "text"))
     return {"caso": nombre, "transcripcion": trans, "paso_al_equipo": c.necesita_humano, "nota": nota, "uso": uso}

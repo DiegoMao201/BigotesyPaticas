@@ -38,6 +38,7 @@ from app.models.inventory import Stock
 from app.models.portal import Pet, PortalOrder, PortalOrderItem
 from app.models.sales import Order, OrderItem
 from app.models.whatsapp import WaConversacion, WaMensaje, WaRegla
+from app.services import uso_ia
 from app.services import whatsapp_cloud as wa
 from app.services.busqueda import filtro_busqueda
 
@@ -1149,6 +1150,8 @@ async def responder(db, conv: WaConversacion, enviar: bool) -> WaMensaje | None:
             log.error("WHATSAPP · Claude %s: %s", exc.status_code, exc.message)
             raise
         uso["vueltas"] += 1
+        await uso_ia.anotar("simulador" if conv.telefono.startswith("sim") else ("don_bigotes" if web else "agente"),
+                            MODELO, r.usage, conv.id)
         uso["input"] += r.usage.input_tokens
         uso["output"] += r.usage.output_tokens
         uso["cache_read"] += r.usage.cache_read_input_tokens or 0
@@ -1325,6 +1328,7 @@ async def aprender(db, texto: str, creada_por: str) -> list[str]:
         system=PROMPT_APRENDER,
         messages=[{"role": "user", "content": f"Reglas actuales:\n{actuales}\n\nConversaciones:\n{texto[:300000]}"}],
     )
+    await uso_ia.anotar("aprender", MODELO, r.usage)
     crudo = "".join(b.text for b in r.content if b.type == "text")
     from app.services.claude import a_json
 

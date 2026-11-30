@@ -749,34 +749,94 @@ async def por_cumplir(db: DBSession) -> dict:
 
 
 class PendienteIn(BaseModel):
-    accion: str = Field(pattern="^(cumplido|manana|anotar)$")
+    accion: str = Field(pattern="^(cumplido|manana|anotar|no_era)$")
     que: str | None = Field(default=None, max_length=300)
+    motivo: str | None = Field(default=None, max_length=300)
 
 
 @router.post("/conversaciones/{conv_id}/pendiente")
-async def marcar_pendiente(conv_id: uuid.UUID, payload: PendienteIn, db: DBSession) -> dict:
+async def marcar_pendiente(conv_id: uuid.UUID, payload: PendienteIn, db: DBSession, user: CurrentUser) -> dict:
+    """Cumplido · Mañana · No era (la IA leyó mal) · Anotar (a la IA se le pasó).
+    Todo queda en la bitácora; "no era" y "anotar" se vuelven ejemplos para la IA."""
     from sqlalchemy.orm.attributes import flag_modified
 
     c = await _conv_o_404(db, conv_id)
     datos = dict(c.datos or {})
     ahora = datetime.now(TZ)
     p = datos.get("pendiente")
+    ctx = await pend.contexto_del_chat(db, c.id)
     if payload.accion == "anotar":
         if not (payload.que or "").strip():
             raise HTTPException(422, "Escribe qué quedó pendiente.")
         datos["pendiente"] = {"quien": "tienda", "que": payload.que.strip(), "para": None, "tipo": "otro",
                               "desde": ahora.isoformat(), "pospuesto": None, "manual": True}
+        await pend.evento(db, c.id, "anotado", payload.que.strip(), contexto=ctx, por=user.email)
     elif not p:
         raise HTTPException(409, "Este chat no tiene nada pendiente.")
-    elif payload.accion == "cumplido":
-        datos["pendiente_cerrado"] = {"que": p.get("que"), "at": ahora.isoformat()}
+    elif payload.accion in ("cumplido", "no_era"):
+        datos["pendiente_cerrado"] = {"que": p.get("que"), "at": ahora.isoformat(), "como": payload.accion}
         datos.pop("pendiente", None)
+        await pend.evento(db, c.id, payload.accion, p.get("que"), motivo=payload.motivo,
+                          contexto=ctx if payload.accion == "no_era" else None, por=user.email)
     else:
         datos["pendiente"] = {**p, "pospuesto": (ahora.date() + timedelta(days=1)).isoformat()}
+        await pend.evento(db, c.id, "manana", p.get("que"), por=user.email)
     c.datos = datos
     flag_modified(c, "datos")
     await db.commit()
     return {"ok": True, "pendiente": datos.get("pendiente")}
+
+
+@router.get("/control")
+async def control(db: DBSession, dias: int = 30) -> dict:
+    """Cuánto gasta la IA (medido con los tokens que devuelve Anthropic) y qué tan bien
+    lee los pendientes (con lo que Diego corrige)."""
+    dias = max(1, min(dias, 365))
+    gasto = (await db.execute(text("""
+        SELECT tarea, count(*) AS llamadas, sum(entrada + cache_lee + cache_escribe) AS entrada, sum(salida) AS salida,
+               sum(usd) AS usd,
+               sum(usd) FILTER (WHERE at >= date_trunc('day', now() AT TIME ZONE 'America/Bogota') AT TIME ZONE 'America/Bogota') AS usd_hoy,
+               count(*) FILTER (WHERE at >= date_trunc('day', now() AT TIME ZONE 'America/Bogota') AT TIME ZONE 'America/Bogota') AS llamadas_hoy
+        FROM wa.uso_ia WHERE at >= now() - make_interval(days => :d) GROUP BY tarea ORDER BY usd DESC"""),
+        {"d": dias})).mappings().all()
+    por_dia = (await db.execute(text("""
+        SELECT to_char(at AT TIME ZONE 'America/Bogota', 'YYYY-MM-DD') AS dia, sum(usd) AS usd, count(*) AS llamadas
+        FROM wa.uso_ia WHERE at >= now() - make_interval(days => :d) GROUP BY 1 ORDER BY 1"""), {"d": dias})).mappings().all()
+    ev = dict((await db.execute(text("""
+        SELECT evento, count(*) FROM wa.pendientes_eventos WHERE at >= now() - make_interval(days => :d) GROUP BY 1"""),
+        {"d": dias})).all())
+    leidos = (await db.execute(text("""
+        SELECT count(*) FROM wa.conversaciones WHERE canal = 'whatsapp' AND datos ? 'pendiente_revisado'
+          AND ultimo_mensaje_at >= now() - make_interval(days => :d)"""), {"d": dias})).scalar_one()
+    con_ia = next((g["llamadas"] for g in gasto if g["tarea"] == "pendientes"), 0)
+    sin_leer = (await db.execute(text("""
+        SELECT count(*) FROM wa.conversaciones c
+        WHERE c.canal = 'whatsapp' AND c.telefono NOT LIKE 'sim%'
+          AND coalesce(c.datos->>'tipo', 'cliente') IN ('cliente', 'proveedor')
+          AND c.ultimo_mensaje_at < now() - interval '15 minutes'
+          AND c.ultimo_mensaje_at > now() - interval '3 days'
+          AND (c.datos->>'pendiente_revisado' IS NULL OR c.ultimo_mensaje_at > (c.datos->>'pendiente_revisado')::timestamptz
+               + interval '1 second')"""))).scalar_one()
+    audios = (await db.execute(text("""
+        SELECT count(*) FILTER (WHERE texto IS NOT NULL), count(*) FROM wa.mensajes
+        WHERE tipo = 'audio' AND created_at >= now() - make_interval(days => :d)"""), {"d": dias})).one()
+    detectados = ev.get("detectado", 0) + ev.get("anotado", 0)
+    malos = ev.get("no_era", 0) + ev.get("anotado", 0)
+    return {
+        "dias": dias,
+        "gasto": [{k: (float(v) if k.startswith("usd") and v is not None else v) for k, v in g.items()} for g in gasto],
+        "usd_total": float(sum(g["usd"] or 0 for g in gasto)),
+        "usd_hoy": float(sum(g["usd_hoy"] or 0 for g in gasto)),
+        "por_dia": [{"dia": d["dia"], "usd": float(d["usd"]), "llamadas": d["llamadas"]} for d in por_dia],
+        "precios": "Haiku 5.5: US$0,10 entrada / US$0,50 salida por millón de tokens (hasta 100.000 de prompt). "
+                   "Sonnet 5.5 (solo el examen): US$2 / US$10. Tabla oficial de Anthropic, 30-nov-2026.",
+        "pendientes": {
+            "eventos": ev, "detectados": detectados, "errores": malos,
+            "acierto": round(100 * (1 - malos / detectados), 1) if detectados else None,
+            "chats_leidos": leidos, "lecturas_con_ia": con_ia, "chats_sin_leer": sin_leer,
+            "audios_transcritos": audios[0], "audios": audios[1],
+        },
+    }
 
 
 @router.post("/pendientes/revisar")

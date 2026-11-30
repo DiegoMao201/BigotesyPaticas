@@ -36,6 +36,7 @@ const FILTROS = [
   { v: 'simulador', t: 'Simulador' },
   { v: 'reglas', t: 'Lo que aprendió' },
   { v: 'calendario', t: 'Días cerrados' },
+  { v: 'control', t: '📊 Control y costos' },
 ] as const;
 
 type Filtro = (typeof FILTROS)[number]['v'];
@@ -62,7 +63,7 @@ export default function WhatsAppPage() {
   const lista = useQuery({
     queryKey: ['wa-convs', filtro, q],
     queryFn: () => whatsapp.conversaciones(filtro, q),
-    enabled: filtro !== 'reglas' && filtro !== 'calendario' && filtro !== 'porcumplir',
+    enabled: !['reglas', 'calendario', 'porcumplir', 'control'].includes(filtro),
     refetchInterval: 15_000,
   });
 
@@ -98,6 +99,8 @@ export default function WhatsAppPage() {
         <PorCumplir onAbrir={(id) => setSel(id)} />
       ) : filtro === 'porcumplir' && sel ? (
         <Chat id={sel} onVolver={() => setSel(null)} volverTexto="← Por cumplir" />
+      ) : filtro === 'control' ? (
+        <Control />
       ) : filtro === 'reglas' ? (
         <Reglas />
       ) : filtro === 'calendario' ? (
@@ -243,7 +246,7 @@ function Chat({ id, onVolver, volverTexto }: { id: string; onVolver: () => void;
           {data.canal === 'whatsapp' && !data.pendiente && (
             <button
               onClick={async () => {
-                const que = window.prompt('¿Qué quedó pendiente con este chat? (ej: avisarle cuando llegue el Gran Plus 20 kg)');
+                const que = window.prompt('¿Qué quedó pendiente con este chat? (ej: avisarle cuando llegue el Gran Plus 20 kg). La IA aprende que se le pasó.');
                 if (!que?.trim()) return;
                 await whatsapp.pendiente(id, 'anotar', que.trim());
                 toast.success('Anotado en Por cumplir 📌');
@@ -760,9 +763,15 @@ function PorCumplir({ onAbrir }: { onAbrir: (id: string) => void }) {
   const { data, isLoading, refetch } = useQuery({ queryKey: ['wa-pendientes'], queryFn: whatsapp.porCumplir, refetchInterval: 30_000 });
   const [revisando, setRevisando] = useState(false);
 
-  async function marcar(id: string, accion: 'cumplido' | 'manana') {
-    await whatsapp.pendiente(id, accion);
-    toast.success(accion === 'cumplido' ? 'Cumplido ✓' : 'Te lo recuerdo mañana');
+  async function marcar(id: string, accion: 'cumplido' | 'manana' | 'no_era') {
+    let motivo: string | undefined;
+    if (accion === 'no_era') {
+      const r = window.prompt('¿Por qué no era pendiente? (opcional, la IA aprende de esto)');
+      if (r === null) return;
+      motivo = r.trim() || undefined;
+    }
+    await whatsapp.pendiente(id, accion, undefined, motivo);
+    toast.success(accion === 'cumplido' ? 'Cumplido ✓' : accion === 'no_era' ? 'Corregido: la IA aprende de esto' : 'Te lo recuerdo mañana');
     refetch();
     qc.invalidateQueries({ queryKey: ['wa-resumen'] });
   }
@@ -849,7 +858,7 @@ function Acciones({ c, onAbrir }: { c: WaConversacion; onAbrir: (id: string) => 
 
 function TarjetaPendiente({ c, p, vencido, onAbrir, onMarcar }: {
   c: WaConversacion; p: WaPendiente; vencido: boolean;
-  onAbrir: (id: string) => void; onMarcar: (id: string, a: 'cumplido' | 'manana') => void;
+  onAbrir: (id: string) => void; onMarcar: (id: string, a: 'cumplido' | 'manana' | 'no_era') => void;
 }) {
   const cuando = cuandoToca(p, vencido);
   return (
@@ -863,6 +872,9 @@ function TarjetaPendiente({ c, p, vencido, onAbrir, onMarcar }: {
       <p className="mt-2 text-sm text-gray-700">{TIPO_PEND[p.tipo] ?? '📌'} {p.que}</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Acciones c={c} onAbrir={onAbrir} />
+        <button onClick={() => onMarcar(c.id, 'no_era')} title="La IA lo leyó mal: aprende de esto" className="rounded-xl border border-gray-200 text-xs font-semibold px-3 py-2 text-gray-500">
+          No era
+        </button>
         <button onClick={() => onMarcar(c.id, 'manana')} className="flex items-center gap-1 rounded-xl border border-gray-200 text-xs font-semibold px-3 py-2">
           <Clock className="h-3.5 w-3.5" /> Mañana
         </button>
@@ -875,17 +887,127 @@ function TarjetaPendiente({ c, p, vencido, onAbrir, onMarcar }: {
 }
 
 function BannerPendiente({ id, p, onCambio }: { id: string; p: WaPendiente; onCambio: () => void }) {
-  async function marcar(a: 'cumplido' | 'manana') {
-    await whatsapp.pendiente(id, a);
-    toast.success(a === 'cumplido' ? 'Cumplido ✓' : 'Te lo recuerdo mañana');
+  async function marcar(a: 'cumplido' | 'manana' | 'no_era') {
+    let motivo: string | undefined;
+    if (a === 'no_era') {
+      const r = window.prompt('¿Por qué no era pendiente? (opcional, la IA aprende de esto)');
+      if (r === null) return;
+      motivo = r.trim() || undefined;
+    }
+    await whatsapp.pendiente(id, a, undefined, motivo);
+    toast.success(a === 'cumplido' ? 'Cumplido ✓' : a === 'no_era' ? 'Corregido: la IA aprende de esto' : 'Te lo recuerdo mañana');
     onCambio();
   }
   return (
     <div className="mx-4 mt-3 rounded-xl bg-sky-50 border border-sky-200 p-3 text-sm text-sky-900 flex flex-wrap items-center gap-2">
       <Pin className="h-4 w-4 shrink-0" />
       <span className="flex-1 min-w-[200px]"><b>{p.quien === 'cliente' ? 'Quedó en confirmarte:' : 'Pendiente:'}</b> {p.que}</span>
+      <button onClick={() => marcar('no_era')} className="rounded-lg border border-sky-200 bg-white text-xs font-semibold px-2.5 py-1.5 text-gray-500">No era</button>
       <button onClick={() => marcar('manana')} className="rounded-lg border border-sky-200 bg-white text-xs font-semibold px-2.5 py-1.5">Mañana</button>
       <button onClick={() => marcar('cumplido')} className="rounded-lg bg-emerald-600 text-white text-xs font-semibold px-2.5 py-1.5">Cumplido</button>
+    </div>
+  );
+}
+
+
+// ── Control y costos ────────────────────────────────────────────────────────
+const TAREA: Record<string, string> = {
+  agente: 'Angela respondiendo WhatsApp', don_bigotes: 'Don Bigotes (web y portal)', simulador: 'Simulador y pruebas',
+  pendientes: 'Leer pendientes', aprender: 'Esponja (aprender de tus chats)', examen: 'Examen del agente (Sonnet)',
+};
+
+function usd(n: number | null | undefined) {
+  const v = n ?? 0;
+  return `US$${v < 0.01 && v > 0 ? v.toFixed(4) : v.toFixed(2)}`;
+}
+
+function Control() {
+  const [dias, setDias] = useState(30);
+  const { data } = useQuery({ queryKey: ['wa-control', dias], queryFn: () => whatsapp.control(dias), refetchInterval: 60_000 });
+  if (!data) return <div className="bg-white rounded-2xl shadow-sm p-6 text-sm text-gray-400">Cargando…</div>;
+  const p = data.pendientes;
+  const ev = p.eventos;
+  const max = Math.max(...data.por_dia.map((d) => d.usd), 0.0001);
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-2">
+        {[1, 7, 30].map((d) => (
+          <button key={d} onClick={() => setDias(d)} className={`rounded-full px-3 py-1 text-xs font-semibold ${dias === d ? 'bg-[#0d4a45] text-white' : 'bg-white border border-gray-200 text-gray-600'}`}>
+            {d === 1 ? 'Últimas 24 h' : `Últimos ${d} días`}
+          </button>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <Dato t="Gasto de IA hoy" v={usd(data.usd_hoy)} />
+        <Dato t={`Gasto de IA (${dias} d)`} v={usd(data.usd_total)} />
+        <Dato t="Acierto leyendo pendientes" v={p.acierto == null ? 'Aún sin correcciones' : `${p.acierto}%`}
+          sub={`${p.errores} error(es) de ${p.detectados}`} />
+        <Dato t="Chats sin leer" v={String(p.chats_sin_leer)} sub={p.chats_sin_leer ? 'el barrido de 10 min los lee' : 'todo al día'} alerta={p.chats_sin_leer > 0} />
+      </div>
+
+      <section className="bg-white rounded-2xl shadow-sm p-4">
+        <h2 className="font-bold text-[#0d4a45]">En qué se va la IA</h2>
+        <p className="text-xs text-gray-500 mb-3">Medido llamada por llamada con los tokens que devuelve Anthropic. {data.precios} WhatsApp no cobra nada de esto: los mensajes se cuentan aparte (1.000 gratis al mes).</p>
+        <table className="w-full text-sm">
+          <thead><tr className="text-left text-xs text-gray-500"><th className="py-1">Tarea</th><th>Llamadas</th><th>Tokens entrada / salida</th><th>Hoy</th><th className="text-right">Total</th></tr></thead>
+          <tbody className="divide-y divide-gray-50">
+            {data.gasto.map((g) => (
+              <tr key={g.tarea}>
+                <td className="py-1.5">{TAREA[g.tarea] ?? g.tarea}</td>
+                <td>{g.llamadas}</td>
+                <td className="text-gray-500">{Number(g.entrada).toLocaleString('es-CO')} / {Number(g.salida).toLocaleString('es-CO')}</td>
+                <td>{usd(g.usd_hoy)}</td>
+                <td className="text-right font-semibold">{usd(g.usd)}</td>
+              </tr>
+            ))}
+            {!data.gasto.length && <tr><td colSpan={5} className="py-3 text-gray-400">Sin llamadas en este periodo.</td></tr>}
+          </tbody>
+        </table>
+        {data.por_dia.length > 1 && (
+          <div className="mt-4 flex items-end gap-1 h-20" aria-label="Gasto por día">
+            {data.por_dia.map((d) => (
+              <div key={d.dia} className="flex-1 bg-[#187f77]/70 rounded-t" style={{ height: `${Math.max(4, (d.usd / max) * 100)}%` }}
+                title={`${d.dia}: ${usd(d.usd)} · ${d.llamadas} llamadas`} />
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="bg-white rounded-2xl shadow-sm p-4">
+        <h2 className="font-bold text-[#0d4a45]">Cómo va leyendo los pendientes</h2>
+        <p className="text-xs text-gray-500 mb-3">Cada vez que marcas “No era” o anotas uno que se le pasó, queda como ejemplo y la IA lo tiene en cuenta en la siguiente lectura.</p>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+          <Mini t="Detectó" v={ev.detectado ?? 0} />
+          <Mini t="Se cerraron solos (cumpliste en el chat)" v={ev.cerrado_solo ?? 0} />
+          <Mini t="Marcaste cumplidos" v={ev.cumplido ?? 0} />
+          <Mini t="Pospuestos a mañana" v={ev.manana ?? 0} />
+          <Mini t="No eran (leyó mal)" v={ev.no_era ?? 0} malo />
+          <Mini t="Se le pasaron (los anotaste tú)" v={ev.anotado ?? 0} malo />
+          <Mini t="Chats leídos" v={p.chats_leidos} sub={`${p.lecturas_con_ia} lecturas con IA, el resto pasó el filtro gratis`} />
+          <Mini t="Notas de voz pasadas a texto" v={p.audios_transcritos} sub={`de ${p.audios}`} malo={p.audios_transcritos < p.audios} />
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function Dato({ t, v, sub, alerta }: { t: string; v: string; sub?: string; alerta?: boolean }) {
+  return (
+    <div className={`rounded-2xl shadow-sm p-4 ${alerta ? 'bg-amber-50' : 'bg-white'}`}>
+      <p className="text-xs text-gray-500">{t}</p>
+      <p className="text-xl font-bold text-[#0d4a45] mt-1">{v}</p>
+      {sub && <p className="text-[11px] text-gray-400 mt-0.5">{sub}</p>}
+    </div>
+  );
+}
+
+function Mini({ t, v, sub, malo }: { t: string; v: number; sub?: string; malo?: boolean }) {
+  return (
+    <div className="rounded-xl bg-gray-50 p-3">
+      <p className={`text-lg font-bold ${malo && v > 0 ? 'text-red-700' : 'text-gray-800'}`}>{v}</p>
+      <p className="text-[11px] text-gray-500">{t}</p>
+      {sub && <p className="text-[10px] text-gray-400">{sub}</p>}
     </div>
   );
 }

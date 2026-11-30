@@ -95,6 +95,11 @@ def create_app() -> FastAPI:
         from app.services import bold
         from app.services.conciliacion_bold import bucle_conciliacion
 
+        # Por cumplir de WhatsApp: relee los chats que quedaron sin leer (30-nov-2026).
+        from app.services import pendientes
+
+        app.state.tarea_pendientes = asyncio.create_task(pendientes.bucle())
+
         if bold.esta_configurado():
             app.state.tarea_conciliacion = asyncio.create_task(bucle_conciliacion())
         else:
@@ -102,9 +107,10 @@ def create_app() -> FastAPI:
 
     @app.on_event("shutdown")
     async def _shutdown() -> None:
-        tarea = getattr(app.state, "tarea_conciliacion", None)
-        if tarea is not None:
-            tarea.cancel()
+        for nombre in ("tarea_conciliacion", "tarea_pendientes"):
+            tarea = getattr(app.state, nombre, None)
+            if tarea is not None:
+                tarea.cancel()
 
     @app.get("/", include_in_schema=False)
     async def root() -> dict:

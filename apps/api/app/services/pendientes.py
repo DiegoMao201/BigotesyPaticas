@@ -23,7 +23,7 @@ import re
 import uuid
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.db import AsyncSessionLocal
@@ -31,6 +31,8 @@ from app.models.whatsapp import WaConversacion, WaMensaje
 
 log = logging.getLogger(__name__)
 
+MODELO = "claude-haiku-5-5"
+FILTRO_GRATIS = True  # sin frase de promesa no se gasta IA (ver la medición del 30-nov)
 ESPERA = 120  # s: Diego suele mandar varios mensajes seguidos; se lee cuando termina
 _tareas: set[asyncio.Task] = set()
 
@@ -108,53 +110,102 @@ def _tz():
     return TZ
 
 
+async def evento(db, conv_id, evento: str, que: str | None = None, motivo: str | None = None,
+                 contexto: str | None = None, por: str | None = None) -> None:
+    """Bitácora de cada pendiente: de aquí sale el acierto y los ejemplos para corregirse."""
+    await db.execute(text(
+        "INSERT INTO wa.pendientes_eventos (conversacion_id, evento, que, motivo, contexto, por) "
+        "VALUES (:c, :e, :q, :m, :x, :p)"),
+        {"c": conv_id, "e": evento, "q": (que or "")[:500] or None, "m": (motivo or "")[:500] or None,
+         "x": (contexto or "")[:4000] or None, "p": por})
+
+
+async def contexto_del_chat(db, conv_id, n: int = 12) -> str:
+    msjs = list(reversed((await db.execute(select(WaMensaje).where(
+        WaMensaje.conversacion_id == conv_id, WaMensaje.tipo != "reaction")
+        .order_by(WaMensaje.created_at.desc()).limit(n))).scalars().all()))
+    return "\n".join(_linea(m) for m in msjs)
+
+
+async def _correcciones(db) -> str:
+    """Lo que Diego le corrigió a esta lectura (no era / se te pasó): la IA aprende de eso."""
+    filas = (await db.execute(text(
+        "SELECT evento, que, motivo, contexto FROM wa.pendientes_eventos "
+        "WHERE evento IN ('no_era', 'anotado') AND contexto IS NOT NULL ORDER BY at DESC LIMIT 12"))).all()
+    if not filas:
+        return ""
+    partes = ["\n# Correcciones de Diego (aprende de ellas: no repitas el error)"]
+    for ev, que, motivo, ctx in filas:
+        cola = "\n".join(ctx.splitlines()[-6:])
+        if ev == "no_era":
+            partes.append(f"--- Leíste «{que}» como pendiente y NO lo era" + (f" ({motivo})" if motivo else "")
+                          + f". Final del chat:\n{cola}")
+        else:
+            partes.append(f"--- Se te PASÓ este pendiente: «{que}». Final del chat:\n{cola}")
+    return "\n".join(partes) + "\n"
+
+
 async def revisar(db, conv: WaConversacion, forzar: bool = False) -> dict | None:
     """Lee el chat y deja en conv.datos["pendiente"] lo que quedó por hacer (o lo quita)."""
     datos = dict(conv.datos or {})
     tipo = datos.get("tipo", "cliente")
     if conv.canal != "whatsapp" or tipo not in ("cliente", "proveedor") or conv.telefono.startswith("sim"):
         return None
+    if (datos.get("pendiente") or {}).get("manual"):
+        return datos["pendiente"]  # lo anotó Diego a mano: solo él lo cierra
+    # Un chat a la vez aunque la API corra con varios workers.
+    if not (await db.execute(text("SELECT pg_try_advisory_xact_lock(hashtext(:k))"), {"k": f"pend:{conv.id}"})).scalar():
+        return datos.get("pendiente")
     msjs = list(reversed((await db.execute(select(WaMensaje).where(WaMensaje.conversacion_id == conv.id)
                                            .order_by(WaMensaje.created_at.desc()).limit(30))).scalars().all()))
     msjs = [m for m in msjs if m.tipo != "reaction"]
     if not msjs:
         return None
     hasta = msjs[-1].created_at.isoformat()
-    if (datos.get("pendiente") or {}).get("manual"):
-        return datos["pendiente"]  # lo anotó Diego a mano: solo él lo cierra
     if not forzar and datos.get("pendiente_revisado") == hasta:
         return datos.get("pendiente")
+
+    # Sin huecos: las notas de voz (del cliente y las tuyas desde el celular) se pasan a
+    # texto antes de leer. Whisper corre en el servidor, no cuesta.
+    from app.services.agente_whatsapp import transcribir
+    for m in msjs[-10:]:
+        if m.tipo == "audio" and not m.texto:
+            await transcribir(db, m)
+
     recientes = " ".join(m.texto or "" for m in msjs[-8:])
-    if not datos.get("pendiente") and not PISTAS.search(recientes):
+    if FILTRO_GRATIS and not datos.get("pendiente") and not PISTAS.search(recientes):
         datos["pendiente_revisado"] = hasta
         conv.datos = datos
         flag_modified(conv, "datos")
         return None  # nada que suene a promesa: no se gasta IA
 
+    from app.services import uso_ia
     from app.services.agente_whatsapp import _cliente_claude
     from app.services.claude import a_json
 
     cerrado = datos.get("pendiente_cerrado")
-    nota = (f"\nOJO: Diego ya marcó como cumplido esto: «{cerrado['que']}» ({cerrado['at'][:10]}). "
+    nota = (f"\nOJO: Diego ya cerró esto: «{cerrado['que']}» ({cerrado['at'][:10]}). "
             "No lo vuelvas a abrir salvo que después haya una promesa NUEVA.\n") if cerrado else ""
+    nota += await _correcciones(db)
     hoy = datetime.now(_tz())
     texto = "\n".join(_linea(m) for m in msjs)
     if tipo == "proveedor":
         texto = "(Este chat es con un PROVEEDOR: 'OTRO' es el proveedor; un pendiente es lo que la tienda o el proveedor quedaron en hacer.)\n" + texto
     r = await _cliente_claude().messages.create(
-        model="claude-haiku-5-5", max_tokens=3000, thinking={"type": "adaptive"}, output_config={"effort": "low"},
+        model=MODELO, max_tokens=3000, thinking={"type": "adaptive"}, output_config={"effort": "low"},
         system=PROMPT.format(hoy=f"{hoy:%A %d/%m/%Y %H:%M}", cerrado=nota),
         messages=[{"role": "user", "content": texto}],
     )
+    await uso_ia.anotar("pendientes", MODELO, r.usage, conv.id)
     crudo = "".join(b.text for b in r.content if b.type == "text")
     try:
         j = a_json(crudo)
     except Exception:  # noqa: BLE001
         log.error("PENDIENTES · respuesta no es JSON: %s", crudo[:300])
-        return datos.get("pendiente")
+        return datos.get("pendiente")  # no se marca como revisado: el barrido lo reintenta
     datos["pendiente_revisado"] = hasta
+    previo = datos.get("pendiente") or {}
     if j.get("pendiente") and (j.get("que") or "").strip():
-        previo = datos.get("pendiente") or {}
         para = j.get("para")
         try:
             para = date.fromisoformat(para).isoformat() if para else None
@@ -168,13 +219,58 @@ async def revisar(db, conv: WaConversacion, forzar: bool = False) -> dict | None
             "desde": previo.get("desde") or ult_tienda.created_at.isoformat(),
             "pospuesto": previo.get("pospuesto"),
         }
+        if not previo:
+            await evento(db, conv.id, "detectado", datos["pendiente"]["que"], por="ia")
+        elif previo.get("que") != datos["pendiente"]["que"]:
+            await evento(db, conv.id, "cambio", datos["pendiente"]["que"], motivo=f"antes: {previo.get('que')}", por="ia")
     else:
         datos.pop("pendiente", None)
+        if previo:
+            await evento(db, conv.id, "cerrado_solo", previo.get("que"), por="ia",
+                         contexto="\n".join(_linea(m) for m in msjs[-6:]))
     conv.datos = datos
     flag_modified(conv, "datos")
-    log.info("PENDIENTES · %s → %s · uso in %s out %s", conv.telefono, datos.get("pendiente"),
-             r.usage.input_tokens, r.usage.output_tokens)
+    log.info("PENDIENTES · %s → %s", conv.telefono, datos.get("pendiente"))
     return datos.get("pendiente")
+
+
+async def bucle() -> None:
+    """Red de seguridad: cada 10 min relee los chats con mensajes nuevos sin leer (por si
+    la API se reinició y se perdió la tarea de 2 min). Un solo worker a la vez."""
+    await asyncio.sleep(90)
+    while True:
+        try:
+            async with AsyncSessionLocal() as db:
+                # candado de SESIÓN (no de transacción): dura todo el barrido
+                if (await db.execute(text("SELECT pg_try_advisory_lock(hashtext('pend:barrido'))"))).scalar():
+                    ids = (await db.execute(text("""
+                        SELECT c.id FROM wa.conversaciones c
+                        WHERE c.canal = 'whatsapp' AND c.telefono NOT LIKE 'sim%'
+                          AND coalesce(c.datos->>'tipo', 'cliente') IN ('cliente', 'proveedor')
+                          AND c.ultimo_mensaje_at > now() - interval '3 days'
+                          AND c.ultimo_mensaje_at < now() - interval '3 minutes'
+                          AND (c.datos->>'pendiente_revisado' IS NULL
+                               OR (SELECT max(m.created_at) FROM wa.mensajes m
+                                   WHERE m.conversacion_id = c.id AND m.tipo <> 'reaction')
+                                  > (c.datos->>'pendiente_revisado')::timestamptz)
+                        LIMIT 40"""))).scalars().all()
+                    await db.commit()
+                    for cid in ids:
+                        async with AsyncSessionLocal() as db2:
+                            conv = await db2.get(WaConversacion, cid)
+                            try:
+                                await revisar(db2, conv)
+                                await db2.commit()
+                            except Exception:  # noqa: BLE001
+                                log.exception("PENDIENTES · barrido falló en %s", cid)
+                                await db2.rollback()
+                    await db.execute(text("SELECT pg_advisory_unlock(hashtext('pend:barrido'))"))
+                    await db.commit()
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            log.exception("PENDIENTES · barrido")
+        await asyncio.sleep(600)
 
 
 async def revisar_todos(dias: int = 7, forzar: bool = False) -> dict:
