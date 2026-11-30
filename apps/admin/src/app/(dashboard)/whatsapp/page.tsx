@@ -811,7 +811,7 @@ function PorCumplir({ onAbrir }: { onAbrir: (id: string) => void }) {
   }
 
   if (isLoading || !data) return <div className="bg-white rounded-2xl shadow-sm p-6 text-sm text-gray-400">Cargando…</div>;
-  const nada = !data.prometidos.length && !data.seguimiento.length && !data.sin_responder.length;
+  const nada = !data.prometidos.length && !data.seguimiento.length && !data.sin_responder.length && !data.ventas_sin_cliente.length;
 
   return (
     <div className="space-y-5">
@@ -833,6 +833,31 @@ function PorCumplir({ onAbrir }: { onAbrir: (id: string) => void }) {
       <Seccion titulo="Le prometiste algo" sub="Lo que quedaste de confirmar, enviar o averiguar. Lo vencido, arriba." n={data.prometidos.length}>
         {data.prometidos.map((c) => (
           <TarjetaPendiente key={c.id} c={c} p={c.pendiente} vencido={c.vencido} onAbrir={onAbrir} onMarcar={marcar} />
+        ))}
+      </Seccion>
+
+      <Seccion titulo="Ventas que quedaron sin cliente" sub="El recibo se mandó por WhatsApp, pero en el POS no se escogió el cliente. Un clic y queda a su nombre (no se anula nada)." n={data.ventas_sin_cliente.length}>
+        {data.ventas_sin_cliente.map((c) => (
+          <div key={c.id} className="rounded-2xl bg-white shadow-sm p-4 border-l-4 border-violet-300">
+            <p className="font-semibold text-gray-800">{c.nombre || telefono(c.telefono)}</p>
+            {c.ventas_sin_cliente?.map((v) => (
+              <div key={v.id} className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                <span className="text-gray-700">🧾 {v.numero} · {v.fecha} · {formatoPesos(v.total)}</span>
+                <button
+                  onClick={async () => {
+                    try {
+                      const r = await whatsapp.asignarVenta(c.id, v.id);
+                      toast.success(`${r.order_number} quedó a nombre de ${r.cliente ?? 'el cliente'}`);
+                      refetch();
+                    } catch (e) { toast.error(e instanceof Error ? e.message : 'No se pudo'); }
+                  }}
+                  className="rounded-xl bg-violet-600 text-white text-xs font-semibold px-3 py-1.5"
+                >
+                  Asignar a {c.nombre?.split(' ')[0] || 'este cliente'}
+                </button>
+              </div>
+            ))}
+          </div>
         ))}
       </Seccion>
 
@@ -1282,4 +1307,9 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
       </div>
     </div>
   );
+}
+
+
+function formatoPesos(n: number) {
+  return `$${Math.round(n).toLocaleString('es-CO')}`;
 }

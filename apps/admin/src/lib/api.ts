@@ -385,6 +385,11 @@ export const sales = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  /** Corrige a quién pertenece una venta ya registrada, sin anularla. */
+  asignarCliente: (id: string, customer_id: string | null, motivo?: string) =>
+    api<{ ok: boolean; order_number: string; cliente: string | null }>(`/v1/sales/orders/${id}/cliente`, {
+      method: 'POST', body: JSON.stringify({ customer_id, motivo }),
+    }),
   cancel: (id: string, reason?: string) =>
     api<{ ok: boolean; order_number: string }>(`/v1/sales/orders/${id}/cancel`, {
       method: 'POST',
@@ -2726,6 +2731,7 @@ export interface WaConversacion {
   canal: 'whatsapp' | 'web' | 'portal';
   tipo: 'cliente' | 'proveedor' | 'equipo' | 'personal';
   pendiente: WaPendiente | null;
+  ventas_sin_cliente?: { id: string; numero: string; fecha: string; total: number }[];
 }
 export interface WaPendiente {
   quien: 'tienda' | 'cliente';
@@ -2780,6 +2786,7 @@ export interface WaPorCumplir {
   prometidos: (WaConversacion & { pendiente: WaPendiente; vencido: boolean })[];
   seguimiento: (WaConversacion & { pendiente: WaPendiente; vencido: boolean })[];
   sin_responder: (WaConversacion & { espera_desde: string; texto: string })[];
+  ventas_sin_cliente: WaConversacion[];
 }
 export interface WaMensaje {
   id: string;
@@ -2829,6 +2836,8 @@ export const whatsapp = {
     ultimo_evento: { tipo: string; titulo: string; cuerpo: string; at: string; conversacion_id: string | null } | null;
   }>('/v1/admin/whatsapp/resumen'),
   porCumplir: () => api<WaPorCumplir>('/v1/admin/whatsapp/pendientes'),
+  asignarVenta: (convId: string, orderId: string) =>
+    api<{ ok: boolean; order_number: string; cliente: string | null }>(`/v1/admin/whatsapp/conversaciones/${convId}/asignar-venta`, { method: 'POST', body: JSON.stringify({ order_id: orderId }) }),
   revisarPendientes: () => api<{ ok: boolean; ya_estaba?: boolean }>('/v1/admin/whatsapp/pendientes/revisar', { method: 'POST' }),
   revision: () => api<WaRevision>('/v1/admin/whatsapp/pendientes/revision'),
   pendiente: (id: string, accion: 'cumplido' | 'manana' | 'anotar' | 'no_era', que?: string, motivo?: string) =>

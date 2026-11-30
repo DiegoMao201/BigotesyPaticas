@@ -294,6 +294,7 @@ def _conv_out(c: WaConversacion, cliente: str | None = None, ultimo: WaMensaje |
         "canal": c.canal,
         "tipo": (c.datos or {}).get("tipo", "cliente"),
         "pendiente": (c.datos or {}).get("pendiente"),
+        "ventas_sin_cliente": (c.datos or {}).get("ventas_sin_cliente") or [],
     }
 
 
@@ -766,7 +767,12 @@ async def por_cumplir(db: DBSession) -> dict:
             continue
         sin_responder.append({**_conv_out(c, nombre), "espera_desde": at.isoformat(),
                               "texto": (texto or f"[{tipo}]")[:200]})
-    return {"prometidos": prometidos, "seguimiento": seguimiento, "sin_responder": sin_responder}
+    ventas = [{**_conv_out(c, n)} for c, n in (await db.execute(
+        select(WaConversacion, Customer.full_name).outerjoin(Customer, Customer.id == WaConversacion.customer_id)
+        .where(WaConversacion.datos.has_key("ventas_sin_cliente")))).all()  # noqa: W601
+        if (c.datos or {}).get("ventas_sin_cliente")]
+    return {"prometidos": prometidos, "seguimiento": seguimiento, "sin_responder": sin_responder,
+            "ventas_sin_cliente": ventas}
 
 
 class PendienteIn(BaseModel):
@@ -1005,3 +1011,32 @@ async def calificar_sombra(sid: int, payload: CalificarIn, db: DBSession, user: 
         db.add(WaRegla(texto=payload.nota.strip()[:1000], activa=False, creada_por=f"modo sombra · {user.email}"))
     await db.commit()
     return {"ok": True}
+
+
+class AsignarVentaIn(BaseModel):
+    order_id: uuid.UUID
+
+
+@router.post("/conversaciones/{conv_id}/asignar-venta")
+async def asignar_venta(conv_id: uuid.UUID, payload: AsignarVentaIn, db: DBSession, user: CurrentUser) -> dict:
+    """Un clic: la venta cuyo recibo se mandó por este chat queda a nombre de este cliente."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from app.api.v1.sales import ClienteVentaIn, asignar_cliente
+
+    c = await _conv_o_404(db, conv_id)
+    if not c.customer_id:
+        raise HTTPException(409, "Este chat no está unido a un cliente del sistema.")
+    r = await asignar_cliente(payload.order_id, ClienteVentaIn(
+        customer_id=c.customer_id, motivo="Asignada desde el chat de WhatsApp (el recibo se mandó por ahí)"), db, user)
+    c = await _conv_o_404(db, conv_id)
+    datos = dict(c.datos or {})
+    quedan = [v for v in datos.get("ventas_sin_cliente") or [] if v["id"] != str(payload.order_id)]
+    if quedan:
+        datos["ventas_sin_cliente"] = quedan
+    else:
+        datos.pop("ventas_sin_cliente", None)
+    c.datos = datos
+    flag_modified(c, "datos")
+    await db.commit()
+    return r

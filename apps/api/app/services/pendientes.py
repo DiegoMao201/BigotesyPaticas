@@ -75,6 +75,7 @@ Debajo del chat viene "LO QUE DICE EL SISTEMA" (ventas en tienda, pedidos, citas
 - Si la cita quedó cancelada → no hay pendiente de esa cita (salvo que se haya prometido reagendar: entonces el pendiente es reagendar).
 - Si la cita está confirmada para una fecha → el pendiente es atenderla ese día ("para" = esa fecha), no confirmarla otra vez.
 - Si un pedido está creado pero no entregado → el pendiente es entregarlo.
+- Si se vendió MENOS de lo que el cliente pidió (faltó una unidad o un producto) y el cliente dijo que después pide, el pendiente es de quien "cliente": "ofrecerle lo que faltó (producto y cantidad) cuando vuelva a pedir", sin fecha.
 - No inventes nada que no esté en el chat o en el sistema.
 Si hay varias cosas, júntalas en una sola frase. Lo que pasó DESPUÉS manda: si la tienda prometió y luego cumplió, no hay pendiente.
 {cerrado}
@@ -245,6 +246,11 @@ async def lo_que_dice_el_sistema(db, conv: WaConversacion) -> str:
             lineas.append(f"- Compra a este proveedor {_f(f.purchased_at)} · {f.status} · {f.items}")
         if not lineas:
             lineas.append("- No hay compras recibidas de este proveedor en los últimos 10 días (o su número no está en Proveedores).")
+    # Recibos que se mandaron por este chat ("Orden: BP-…"): se cruzan aunque la venta no
+    # tenga el cliente puesto (pasa cuando en el POS no se escogió el cliente).
+    for f in await ventas_del_chat(db, conv):
+        lineas.append(f"- Venta {f['numero']} ({f['fecha']}) cuyo recibo se mandó por este chat · ${f['total']:,} · "
+                      f"{f['items']}".replace(",", ".") + ("" if f["customer_id"] else " · OJO: la venta quedó SIN cliente en el sistema"))
     p = (conv.datos or {}).get("pendiente") or {}
     for prod in p.get("productos_ids") or []:
         lineas.append(f"- Existencia hoy de {prod['nombre']}: {prod.get('existencia', '?')}")
@@ -291,6 +297,28 @@ def _norma(t: str) -> str:
     t = unicodedata.normalize("NFD", (t or "").lower())
     t = "".join(c for c in t if unicodedata.category(c) != "Mn")
     return re.sub(r"(\d)\s+(kg|k|g|gr|lb)\b", r"\1\2", t)
+
+
+_ORDEN = re.compile(r"\bBP-\d{8}-\d{3,5}\b")
+
+
+async def ventas_del_chat(db, conv: WaConversacion) -> list[dict]:
+    """Las ventas cuyo recibo (con su número de orden) se mandó por este chat en 15 días."""
+    textos = (await db.execute(text("""
+        SELECT texto FROM wa.mensajes WHERE conversacion_id = :c AND direccion = 'out'
+          AND texto LIKE '%BP-%' AND created_at > now() - interval '15 days'"""), {"c": conv.id})).scalars().all()
+    numeros = sorted({n for t in textos for n in _ORDEN.findall(t or "")})
+    if not numeros:
+        return []
+    filas = (await db.execute(text("""
+        SELECT o.id, o.order_number, o.occurred_at, o.grand_total, o.status, o.customer_id,
+               string_agg(coalesce(p.name, '?') || ' x' || oi.quantity::int, ', ') AS items
+        FROM sales.orders o LEFT JOIN sales.order_items oi ON oi.order_id = o.id
+        LEFT JOIN catalog.products p ON p.id = oi.product_id
+        WHERE o.order_number = ANY(:n) GROUP BY o.id ORDER BY o.occurred_at"""), {"n": numeros})).all()
+    return [{"id": str(f.id), "numero": f.order_number, "fecha": _f(f.occurred_at), "total": int(f.grand_total or 0),
+             "estado": f.status, "customer_id": str(f.customer_id) if f.customer_id else None, "items": f.items}
+            for f in filas]
 
 
 async def buscar_productos(db, nombres: list[str], jer: list[dict] | None = None) -> list[dict]:
@@ -439,6 +467,12 @@ async def revisar(db, conv: WaConversacion, forzar: bool = False) -> dict | None
         if previo:
             await evento(db, conv.id, "cerrado_solo", previo.get("que"), por="ia", motivo=(j.get("por_que") or "")[:300],
                          contexto="\n".join(_linea(m) for m in msjs[-6:]))
+    # Venta del chat que quedó sin cliente: se propone asignarla (un clic en el admin).
+    sin = [v for v in await ventas_del_chat(db, conv) if not v["customer_id"] and v["estado"] != "cancelled"]
+    if sin and conv.customer_id:
+        datos["ventas_sin_cliente"] = [{"id": v["id"], "numero": v["numero"], "fecha": v["fecha"], "total": v["total"]} for v in sin]
+    else:
+        datos.pop("ventas_sin_cliente", None)
     conv.datos = datos
     flag_modified(conv, "datos")
     log.info("PENDIENTES · %s → %s", conv.telefono, datos.get("pendiente"))

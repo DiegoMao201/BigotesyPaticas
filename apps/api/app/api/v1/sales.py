@@ -729,3 +729,45 @@ async def get_invoice_pdf(
             "Content-Disposition": f'attachment; filename="factura-{o.order_number}.pdf"',
         },
     )
+
+
+# ── Corregir el cliente de una venta ya registrada (30-nov-2026) ─────────────
+# Diego: "a Tania ya le facturamos, solo que no seleccioné el cliente en la venta y se
+# fue sin cliente… crear la forma de ponerle el cliente en ventas ya registradas, sin
+# necesidad de anular la venta". Solo cambia a quién pertenece la venta: no toca
+# inventario, pagos, totales ni la numeración. Cada cambio queda en el historial.
+class ClienteVentaIn(BaseModel):
+    customer_id: uuid.UUID | None = None
+    motivo: str | None = Field(default=None, max_length=300)
+
+
+@router.post("/orders/{order_id}/cliente", dependencies=[Depends(require_permission("sales:write"))])
+async def asignar_cliente(order_id: uuid.UUID, payload: ClienteVentaIn, db: DBSession, user: CurrentUser) -> dict:
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from app.models.crm import Customer
+
+    o = await db.get(Order, order_id)
+    if o is None:
+        raise HTTPException(status_code=404, detail="Orden no encontrada")
+    nombre = None
+    if payload.customer_id is not None:
+        c = await db.get(Customer, payload.customer_id)
+        if c is None or c.deleted_at is not None:
+            raise HTTPException(status_code=404, detail="Ese cliente no existe")
+        nombre = c.full_name
+    if o.customer_id == payload.customer_id:
+        return {"ok": True, "order_number": o.order_number, "customer_id": str(o.customer_id) if o.customer_id else None,
+                "cliente": nombre, "sin_cambios": True}
+    meta = dict(o.metadata_ or {})
+    meta["cambios_cliente"] = [*meta.get("cambios_cliente", []), {
+        "de": str(o.customer_id) if o.customer_id else None,
+        "a": str(payload.customer_id) if payload.customer_id else None,
+        "por": user.email, "at": datetime.now(UTC).isoformat(), "motivo": payload.motivo,
+    }]
+    o.customer_id = payload.customer_id
+    o.metadata_ = meta
+    flag_modified(o, "metadata_")
+    await db.commit()
+    return {"ok": True, "order_number": o.order_number, "customer_id": str(o.customer_id) if o.customer_id else None,
+            "cliente": nombre}

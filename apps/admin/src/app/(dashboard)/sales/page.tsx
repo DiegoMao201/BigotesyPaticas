@@ -9,7 +9,7 @@ import {
   Package, User,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { sales, adminEtl, ApiError, type Order, type OrdersListResponse } from '@/lib/api';
+import { sales, adminEtl, customers, ApiError, type Order, type OrdersListResponse } from '@/lib/api';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -152,6 +152,7 @@ function OrderDetailModal({ order, onClose, onCancelDone, onPaymentDone }: { ord
             <Badge variant={order.status === 'cancelled' ? 'danger' : 'success'} className="ml-1">{order.status}</Badge>
           </div>
           {order.notes && <div className="col-span-2 text-muted-foreground">📝 {order.notes}</div>}
+          <ClienteDeVenta order={order} onCambio={onPaymentDone} />
         </div>
 
         <table className="w-full text-sm rounded-xl border border-border overflow-hidden">
@@ -533,3 +534,63 @@ export default function SalesPage() {
   );
 }
 
+
+
+/**
+ * Corregir el cliente de una venta ya registrada, sin anularla (30-nov-2026).
+ * Diego: "se fue sin cliente… crear la forma de ponerle el cliente en ventas ya
+ * registradas sin necesidad de anular la venta". No toca inventario ni pagos.
+ */
+function ClienteDeVenta({ order, onCambio }: { order: Order; onCambio: () => void }) {
+  const qc = useQueryClient();
+  const [abierto, setAbierto] = useState(false);
+  const [q, setQ] = useState('');
+  const [nombre, setNombre] = useState<string | null>(order.customer_name ?? null);
+  const { data } = useQuery({
+    queryKey: ['clientes-venta', q],
+    queryFn: () => customers.list({ q, page_size: 8 }),
+    enabled: abierto && q.trim().length >= 2,
+  });
+  async function elegir(id: string | null, n: string | null) {
+    try {
+      const r = await sales.asignarCliente(order.id, id, 'Corrección desde Ventas');
+      setNombre(n);
+      setAbierto(false);
+      setQ('');
+      toast.success(id ? `${r.order_number} quedó a nombre de ${n}` : `${r.order_number} quedó sin cliente`);
+      qc.invalidateQueries({ queryKey: ['orders'] });
+      onCambio();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se pudo cambiar el cliente');
+    }
+  }
+  return (
+    <div className="col-span-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-muted-foreground">Cliente:</span>
+        <span className="font-medium">{nombre ?? <span className="text-amber-700">Sin cliente</span>}</span>
+        {order.status !== 'cancelled' && (
+          <button onClick={() => setAbierto((v) => !v)} className="text-xs font-semibold text-primary underline">
+            {nombre ? 'Cambiar cliente' : 'Asignar cliente'}
+          </button>
+        )}
+      </div>
+      {abierto && (
+        <div className="mt-2 rounded-xl border border-border p-2 space-y-1">
+          <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nombre, cédula o celular…" />
+          {data?.items.map((c) => (
+            <button key={c.id} onClick={() => elegir(c.id, c.full_name)} className="w-full text-left rounded-lg px-2 py-1.5 text-sm hover:bg-muted">
+              <b>{c.full_name}</b>
+              <span className="text-xs text-muted-foreground"> {c.document_id ? `· ${c.document_id}` : ''} {c.phone ? `· ${c.phone}` : ''}</span>
+            </button>
+          ))}
+          {q.trim().length >= 2 && data && !data.items.length && <p className="text-xs text-muted-foreground px-2">Ningún cliente con eso.</p>}
+          {nombre && (
+            <button onClick={() => elegir(null, null)} className="text-xs text-muted-foreground underline px-2">Dejar sin cliente</button>
+          )}
+          <p className="text-[11px] text-muted-foreground px-2">Solo cambia a quién pertenece la venta: no se anula ni se toca el inventario ni los pagos. Queda en el historial quién lo cambió.</p>
+        </div>
+      )}
+    </div>
+  );
+}
