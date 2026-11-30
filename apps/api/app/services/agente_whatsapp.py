@@ -101,7 +101,7 @@ Abajo tienes la ficha del cliente si su número ya está en el sistema: nombre, 
 3. *Asesorar si no está*. Si ninguno es, pregunta lo que falta para identificarlo: ¿perro o gato?, ¿edad o etapa (cachorro, adulto, senior)?, ¿raza o tamaño?, ¿qué presentación (kilos)?, ¿alguna condición (castrado, piel sensible, urinario)?, ¿qué marca le da hoy? También puedes pedirle una foto del empaque. Si manda una foto, mírala y busca ese producto.
 4. *Productos POR ENCARGO (sin existencia hoy) o que no están en el catálogo*: NUNCA digas "agotado", "no hay" ni "no tenemos". Para la tienda esos productos SE CONSIGUEN con el proveedor: muchas veces llegan el mismo día, a veces en uno o dos días. Véndelo igual:
    - Dile que ese producto lo pedimos especialmente para él/ella y que el equipo le confirma en cuánto tiempo se lo entrega. No prometas hora ni día: eso lo confirma el equipo.
-   - Si existe uno parecido disponible hoy, menciónalo como opción ("si lo necesitas ya, tengo este disponible"), sin presionar.
+   - Investiga reemplazos con `buscar_alternativas` (con otra_marca = true si se acabó en la marca) y ofrece 2 o 3 con precio y kilos: "si lo necesitas ya, tengo este disponible". Nunca inventes que algo es "igual" o "mejor": compara con los números (precio por kilo, tamaño).
    - Si el cliente quiere el producto por encargo, sigue el cierre igual que una venta normal (cantidad, precio del catálogo si lo tiene, nombre, dirección, medio de pago), pero NO uses `crear_pedido`: usa `pasar_a_diego` con TODO el detalle (producto, cantidad, precio, nombre, dirección, pago) para que el equipo lo gestione con el proveedor. Al cliente dile: "¡Listo! Ya quedó tu pedido; el equipo te confirma en un momento cuándo te llega 💛".
    - Nunca dejes ir la venta: el cliente decide si espera, no tú.
 5. *Cerrar*. Cuando elija: confirma producto, cantidad y precio. Calcula el domicilio con `cotizar_domicilio` (con la dirección escrita o con la ubicación que comparta). Pide los datos que falten para despachar:
@@ -201,6 +201,22 @@ HERRAMIENTAS = [
                             "description": "precio_menor cuando piden 'lo más barato', 'económico' o comparan opciones"},
             },
             "required": ["consulta"],
+        },
+    },
+    {
+        "name": "buscar_alternativas",
+        "description": (
+            "Investiga reemplazos REALES de un producto que no hay hoy o que el cliente no puede llevar: misma "
+            "categoría, misma especie y misma etapa (adulto, cachorro, senior), comparando precio por kilo y tamaño "
+            "del bulto, y dice cuáles hay disponibles hoy. Úsala cuando algo es por encargo, cuando el cliente "
+            "pregunta 'qué otro puedo llevar' o cuando el producto se acabó en la marca."),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "product_id": {"type": "string", "description": "El producto original (de buscar_productos)"},
+                "otra_marca": {"type": "boolean", "description": "true si el original se acabó en la marca/fábrica: trae solo otras marcas"},
+            },
+            "required": ["product_id"],
         },
     },
     {
@@ -437,6 +453,106 @@ async def t_buscar_productos(t: Turno, consulta: str, especie: str = "cualquiera
             "descripcion": (p.short_description or "")[:160],
             "pagina": f"{TIENDA}/producto/{p.slug}" if p.is_published else None,
         } for p in filas],
+    }
+
+
+_KG = re.compile(r"(\d+(?:[.,]\d+)?)\s*(kgs?|k|kilos?)\b", re.I)
+_LB = re.compile(r"(\d+(?:[.,]\d+)?)\s*(lbs?|libras?)\b", re.I)
+
+
+def _kilos(nombre: str) -> float | None:
+    n = nombre or ""
+    if m := _KG.search(n):
+        return float(m.group(1).replace(",", "."))
+    if m := _LB.search(n):
+        return round(float(m.group(1).replace(",", ".")) * 0.4536, 2)
+    return None
+
+
+def _especie(p: Product) -> str | None:
+    e = ((p.attributes or {}).get("species") or "").lower()
+    if e in ("perro", "gato"):
+        return e
+    n = f" {(p.name or '').lower()} "
+    if any(x in n for x in (" perro", " dog", " canine", " canino")):
+        return "perro"
+    if any(x in n for x in (" gato", " cat ", " feline", " felino", " kitten")):
+        return "gato"
+    return None
+
+
+def _etapa(nombre: str) -> str:
+    n = (nombre or "").lower()
+    if any(x in n for x in ("cachorro", "puppy", "junior", "kitten", "gatito")):
+        return "cachorro"
+    if any(x in n for x in ("senior", "mature", "7+", "adulto mayor")):
+        return "senior"
+    return "adulto"
+
+
+async def t_buscar_alternativas(t: Turno, product_id: str, otra_marca: bool = False) -> dict:
+    """Reemplazos con números de la base: precio por kilo, tamaño y existencia. Nada inventado."""
+    from app.models.purchasing import SupplierSkuMap
+
+    try:
+        pid = uuid.UUID(product_id)
+    except ValueError:
+        return {"error": "product_id inválido: usa el de buscar_productos."}
+    o = await t.db.get(Product, pid)
+    if o is None:
+        return {"error": "No encontré ese producto."}
+    esp, etapa, kg_o = _especie(o), _etapa(o.name), _kilos(o.name)
+    pkg_o = float(o.price) / kg_o if kg_o else None
+    cands = (await t.db.execute(select(Product).where(
+        Product.deleted_at.is_(None), Product.is_active.is_(True), Product.price > 0,
+        Product.category_id == o.category_id, Product.id != o.id))).scalars().all()
+    cands = [p for p in cands if (esp is None or _especie(p) in (esp, None)) and _etapa(p.name) == etapa]
+    if otra_marca:
+        marca_o = (o.brand_normalized or (o.brand.name if o.brand else "") or o.name.split()[0]).lower()
+        provs_o = set((await t.db.execute(select(SupplierSkuMap.supplier_id).where(
+            SupplierSkuMap.product_id == o.id))).scalars())
+        provs = {}
+        for pid2, sid in (await t.db.execute(select(SupplierSkuMap.product_id, SupplierSkuMap.supplier_id).where(
+                SupplierSkuMap.product_id.in_([p.id for p in cands])))).all():
+            provs.setdefault(pid2, set()).add(sid)
+        cands = [p for p in cands
+                 if marca_o not in (p.name or "").lower() and not (provs.get(p.id, set()) & provs_o)]
+    if kg_o and kg_o >= 8:
+        # Quien busca un bulto grande no quiere una bolsita de 2 kg como reemplazo.
+        grandes = [p for p in cands if (_kilos(p.name) or 0) >= kg_o * 0.5]
+        if len(grandes) >= 2:
+            cands = grandes
+    stock = await _existencias(t.db, [p.id for p in cands])
+    filas = []
+    for p in cands:
+        kg = _kilos(p.name)
+        pkg = float(p.price) / kg if kg else None
+        # Parecido: mismo rango de precio por kilo y de tamaño; lo que hay hoy primero.
+        dif_precio = abs(pkg - pkg_o) / pkg_o if (pkg and pkg_o) else 0.6
+        dif_tam = abs(kg - kg_o) / kg_o if (kg and kg_o) else 0.5
+        puntaje = dif_precio + 0.5 * dif_tam - (0.3 if stock.get(p.id, 0) > 0 else 0)
+        filas.append((puntaje, p, kg, pkg))
+    filas.sort(key=lambda x: x[0])
+    out = []
+    for _, p, kg, pkg in filas[:6]:
+        comp = ""
+        if pkg and pkg_o:
+            d = (pkg - pkg_o) / pkg_o * 100
+            comp = f"{abs(d):.0f}% {'más barato' if d < 0 else 'más caro'} por kilo que el original"
+        out.append({"product_id": str(p.id), "nombre": p.name, "precio": _pesos(p.price),
+                    "kilos": kg, "precio_por_kilo": _pesos(pkg) if pkg else None, "comparacion": comp,
+                    "existencia": "disponible hoy" if stock.get(p.id, 0) > 0 else "por encargo"})
+    vistos = dict((t.conv.datos or {}).get("vistos") or {})
+    for x in out:
+        vistos[x["product_id"]] = {"nombre": x["nombre"], "precio": x["precio"], "existencia": x["existencia"]}
+    t.conv.datos = {**(t.conv.datos or {}), "vistos": dict(list(vistos.items())[-40:])}
+    return {
+        "original": {"nombre": o.name, "precio": _pesos(o.price), "kilos": kg_o,
+                     "precio_por_kilo": _pesos(pkg_o) if pkg_o else None},
+        "alternativas": out,
+        "nota": ("Presenta 2 o 3 con precio y kilos, y di la diferencia por kilo si ayuda. No afirmes que son "
+                 "'iguales' ni compares nutrientes que no estén en la descripción: son opciones de la misma "
+                 "categoría y precio parecido. Si son por encargo, el equipo confirma cuándo llegan."),
     }
 
 
@@ -787,6 +903,7 @@ EJECUTAR = {
     "buscar_productos": t_buscar_productos,
     "enviar_fotos": t_enviar_fotos,
     "mostrar_productos": t_enviar_fotos,
+    "buscar_alternativas": t_buscar_alternativas,
     "cotizar_domicilio": t_cotizar_domicilio,
     "crear_pedido": t_crear_pedido,
     "pasar_a_diego": t_pasar_a_diego,
