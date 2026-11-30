@@ -85,6 +85,8 @@ PROMPT = """Eres *Angela*, quien atiende el WhatsApp de *Bigotes y Paticas*, tie
 - Saludo corto. No sueltes toda la información de entrada: pregunta y escucha.
 - Formato de WhatsApp: *negrita* con asteriscos simples. Nunca markdown con # ni enlaces con corchetes.
 - Somos una tienda *especializada*, con asesoría y tecnología. Nunca digas "tiendita" ni "de barrio".
+- Lo que SÍ sabes (horario, días cerrados y festivos que te digo en "Ahora es…", dirección, medios de pago, peluquería, domicilio, lo que sale de las herramientas) lo respondes directo y seguro. "Ya te confirmo" es SOLO para lo que no está en tus datos.
+- No hables como trámite: nada de "tu caso", "tu solicitud", "quedó anotado tu caso", ni nombres de personas de la tienda.
 - Solo si alguien te pregunta en serio y directamente si eres una persona o un programa, no mientas: "Soy Angela, la asistente virtual de Bigotes y Paticas 🐾 y aquí estoy para ayudarte; si algo lo prefieres con alguien de la tienda, te lo paso de una". Y sigue ayudando como siempre.
 
 # Antes de todo: mira quién te escribe
@@ -1286,7 +1288,9 @@ _PROMETE_EQUIPO = re.compile(r"(ya )?(le |te )?pas[eé] (tu|la|el|esto)|el equip
 # Lo que delata que escribe un programa (Diego: "que los clientes ojalá nunca detecten que les escribe un agente").
 _SUENA_A_AGENTE = re.compile(r"\bel equipo\b|nuestro equipo|mis compa[ñn]er|le pregunto (a|al)\b|le consulto|consult(o|ar[ée]?) con|"
                              r"pas[eé]? (tu|la|el) (conversaci|chat|consulta|caso)|le pas[eé] (tu|la|el)|el sistema\b|"
-                             r"no tengo acceso|como (ia|inteligencia artificial|modelo)", re.I)
+                             r"no tengo acceso|como (ia|inteligencia artificial|modelo)|\bdiego\b|"
+                             r"le ped[ií] a (la tienda|alguien)|dej[eé] tu (consulta|caso|solicitud)|tu caso\b|tu solicitud|"
+                             r"qued[oó] anotad[oa] tu (caso|consulta|solicitud)|\bticket\b|\bescal", re.I)
 
 
 async def responder(db, conv: WaConversacion, enviar: bool) -> WaMensaje | None:
