@@ -18,12 +18,13 @@ Tres listas en el admin:
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import uuid
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import select, text
+from sqlalchemy import or_, select, text
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.db import AsyncSessionLocal
@@ -68,10 +69,16 @@ Tu trabajo: decir si quedó algo PENDIENTE que se pueda olvidar.
 3. Nada pendiente: se cumplió (ya dio el precio, ya confirmó, ya llegó, el pedido se entregó), el cliente desistió ("no gracias, lo pedí en otra parte"), o es solo saludo/cortesía.
 
 Un mensaje de la tienda que empieza "¡Gracias por visitarnos…" y dice "compra registrada" es el RECIBO de una venta ya hecha y pagada: lo de esa venta ya se cumplió (el pedido se entregó o se cobró).
+Debajo del chat viene "LO QUE DICE EL SISTEMA" (ventas en tienda, pedidos, citas, compras al proveedor, existencias). Crúzalo con el chat, el sistema manda:
+- Si después de la promesa hay una venta o un pedido ENTREGADO con eso → ya se cumplió.
+- Si la cita quedó cancelada → no hay pendiente de esa cita (salvo que se haya prometido reagendar: entonces el pendiente es reagendar).
+- Si la cita está confirmada para una fecha → el pendiente es atenderla ese día ("para" = esa fecha), no confirmarla otra vez.
+- Si un pedido está creado pero no entregado → el pendiente es entregarlo.
+- No inventes nada que no esté en el chat o en el sistema.
 Si hay varias cosas, júntalas en una sola frase. Lo que pasó DESPUÉS manda: si la tienda prometió y luego cumplió, no hay pendiente.
 {cerrado}
 Responde SOLO con JSON:
-{{"pendiente": true|false, "quien": "tienda"|"cliente", "que": "frase corta y concreta de qué hay que hacer (producto, cantidad, para qué)", "para": "AAAA-MM-DD si se dijo un día (mañana, el miércoles), si no null", "tipo": "disponibilidad"|"precio"|"despacho"|"encargo"|"cita"|"cobro"|"otro"}}"""
+{{"pendiente": true|false, "quien": "tienda"|"cliente", "que": "frase corta y concreta de qué hay que hacer (producto, cantidad, para qué)", "para": "AAAA-MM-DD si se dijo un día (mañana, el miércoles), si no null", "tipo": "disponibilidad"|"precio"|"despacho"|"encargo"|"cita"|"cobro"|"otro", "productos": ["nombre de cada producto que está esperando el cliente, como se diría en la tienda (marca, tipo, peso)"], "por_que": "en pocas palabras, qué te hizo decidir (o por qué se cerró)"}}"""
 
 
 def _lanzar(coro) -> None:
@@ -148,6 +155,80 @@ async def _correcciones(db) -> str:
     return "\n".join(partes) + "\n"
 
 
+def _f(d) -> str:
+    return d.astimezone(_tz()).strftime("%d/%m %H:%M") if d else "?"
+
+
+async def lo_que_dice_el_sistema(db, conv: WaConversacion) -> str:
+    """Lo que el admin ya sabe de este contacto: ventas, pedidos, citas, compras. Así la
+    lectura del chat se cruza con la realidad y no se queda en lo que se habló."""
+    lineas: list[str] = []
+    cid = conv.customer_id
+    tipo = (conv.datos or {}).get("tipo", "cliente")
+    if tipo == "cliente" and cid:
+        for f in (await db.execute(text("""
+            SELECT o.occurred_at, o.grand_total, o.status,
+                   string_agg(coalesce(p.name, '?') || ' x' || oi.quantity::int, ', ') AS items
+            FROM sales.orders o LEFT JOIN sales.order_items oi ON oi.order_id = o.id
+            LEFT JOIN catalog.products p ON p.id = oi.product_id
+            WHERE o.customer_id = :c AND o.occurred_at > now() - interval '15 days'
+            GROUP BY o.id ORDER BY o.occurred_at DESC LIMIT 6"""), {"c": cid})).all():
+            lineas.append(f"- Venta en tienda {_f(f.occurred_at)} · ${int(f.grand_total or 0):,} · {f.status} · {f.items}".replace(",", "."))
+        for f in (await db.execute(text("""
+            SELECT created_at, product_name, workflow_status, status, total_amount, delivered_at, payment_status, origen
+            FROM portal.portal_orders WHERE customer_id = :c AND created_at > now() - interval '20 days'
+            ORDER BY created_at DESC LIMIT 6"""), {"c": cid})).all():
+            lineas.append(f"- Pedido ({f.origen or 'web'}) {_f(f.created_at)} · {f.product_name} · estado {f.workflow_status or f.status}"
+                          + (f" · entregado {_f(f.delivered_at)}" if f.delivered_at else " · NO entregado")
+                          + (f" · pago {f.payment_status}" if f.payment_status else ""))
+        for f in (await db.execute(text("""
+            SELECT a.scheduled_at, a.service_type, a.status, a.workflow_status, a.cancel_reason, pt.name AS mascota
+            FROM portal.appointments a LEFT JOIN portal.pets pt ON pt.id = a.pet_id
+            WHERE a.customer_id = :c AND a.scheduled_at > now() - interval '5 days'
+            ORDER BY a.scheduled_at LIMIT 6"""), {"c": cid})).all():
+            lineas.append(f"- Cita {f.service_type} para {f.mascota or 'la mascota'} el {_f(f.scheduled_at)} · estado {f.status}"
+                          + (f" ({f.cancel_reason})" if f.cancel_reason else ""))
+    elif tipo == "cliente":
+        lineas.append("- Este número no está unido a un cliente del sistema: no hay ventas ni citas para cruzar.")
+    if tipo == "proveedor":
+        tel10 = conv.telefono[2:] if conv.telefono.startswith("57") else conv.telefono
+        for f in (await db.execute(text("""
+            SELECT pu.purchased_at, pu.status, pu.total, string_agg(pi.product_name || ' x' || pi.quantity::int, ', ') AS items
+            FROM purchasing.purchases pu
+            JOIN purchasing.suppliers s ON s.id = pu.supplier_id
+            LEFT JOIN purchasing.purchase_items pi ON pi.purchase_id = pu.id
+            WHERE regexp_replace(coalesce(s.phone, ''), '\\D', '', 'g') IN (:a, :b)
+              AND pu.purchased_at > now() - interval '10 days'
+            GROUP BY pu.id ORDER BY pu.purchased_at DESC LIMIT 5"""), {"a": tel10, "b": conv.telefono})).all():
+            lineas.append(f"- Compra a este proveedor {_f(f.purchased_at)} · {f.status} · {f.items}")
+        if not lineas:
+            lineas.append("- No hay compras recibidas de este proveedor en los últimos 10 días (o su número no está en Proveedores).")
+    p = (conv.datos or {}).get("pendiente") or {}
+    for prod in p.get("productos_ids") or []:
+        lineas.append(f"- Existencia hoy de {prod['nombre']}: {prod.get('existencia', '?')}")
+    return "\n".join(lineas) or "- Nada registrado para este contacto en los últimos días."
+
+
+async def buscar_productos(db, nombres: list[str]) -> list[dict]:
+    """Lo que el cliente espera, ubicado en el catálogo, con existencia de hoy."""
+    from app.models.catalog import Product
+    from app.services.agente_whatsapp import _existencias
+    from app.services.busqueda import filtro_busqueda
+
+    out: list[dict] = []
+    for q in [n for n in nombres if isinstance(n, str) and n.strip()][:4]:
+        base = [Product.deleted_at.is_(None), Product.is_active.is_(True)]
+        cond, puntaje, aproximado = await filtro_busqueda(db, q, base)
+        if cond is None or aproximado:
+            continue  # sin coincidencia clara no se adivina
+        p = (await db.execute(select(Product).where(*base, cond).order_by(puntaje.desc()).limit(1))).scalar_one_or_none()
+        if p and all(x["id"] != str(p.id) for x in out):
+            stock = (await _existencias(db, [p.id])).get(p.id, 0)
+            out.append({"id": str(p.id), "nombre": p.name, "pedido": q.strip()[:120],
+                        "hay": float(stock) > 0, "existencia": f"{int(stock)} en tienda" if stock > 0 else "agotado en tienda"})
+    return out
+
+
 async def revisar(db, conv: WaConversacion, forzar: bool = False) -> dict | None:
     """Lee el chat y deja en conv.datos["pendiente"] lo que quedó por hacer (o lo quita)."""
     datos = dict(conv.datos or {})
@@ -191,7 +272,7 @@ async def revisar(db, conv: WaConversacion, forzar: bool = False) -> dict | None
             "No lo vuelvas a abrir salvo que después haya una promesa NUEVA.\n") if cerrado else ""
     nota += await _correcciones(db)
     hoy = datetime.now(_tz())
-    texto = "\n".join(_linea(m) for m in msjs)
+    texto = "\n".join(_linea(m) for m in msjs) + "\n\nLO QUE DICE EL SISTEMA:\n" + await lo_que_dice_el_sistema(db, conv)
     if tipo == "proveedor":
         texto = "(Este chat es con un PROVEEDOR: 'OTRO' es el proveedor; un pendiente es lo que la tienda o el proveedor quedaron en hacer.)\n" + texto
     r = await _cliente_claude().messages.create(
@@ -221,7 +302,12 @@ async def revisar(db, conv: WaConversacion, forzar: bool = False) -> dict | None
             "que": j["que"].strip()[:300], "para": para, "tipo": j.get("tipo") or "otro",
             "desde": previo.get("desde") or ult_tienda.created_at.isoformat(),
             "pospuesto": previo.get("pospuesto"),
+            "por_que": (j.get("por_que") or "")[:300],
         }
+        if datos["pendiente"]["quien"] == "tienda" and datos["pendiente"]["tipo"] in ("disponibilidad", "encargo", "despacho"):
+            prods = await buscar_productos(db, j.get("productos") or [])
+            datos["pendiente"]["productos_ids"] = prods
+            datos["pendiente"]["listo"] = any(x["hay"] for x in prods)
         if not previo:
             await evento(db, conv.id, "detectado", datos["pendiente"]["que"], por="ia")
         elif previo.get("que") != datos["pendiente"]["que"]:
@@ -229,12 +315,102 @@ async def revisar(db, conv: WaConversacion, forzar: bool = False) -> dict | None
     else:
         datos.pop("pendiente", None)
         if previo:
-            await evento(db, conv.id, "cerrado_solo", previo.get("que"), por="ia",
+            await evento(db, conv.id, "cerrado_solo", previo.get("que"), por="ia", motivo=(j.get("por_que") or "")[:300],
                          contexto="\n".join(_linea(m) for m in msjs[-6:]))
     conv.datos = datos
     flag_modified(conv, "datos")
     log.info("PENDIENTES · %s → %s", conv.telefono, datos.get("pendiente"))
     return datos.get("pendiente")
+
+
+async def revisar_todos(dias: int = 7, forzar: bool = False, por: str | None = None) -> dict:
+    """"Revisar chats ahora": relee TODO (aunque no haya mensajes nuevos), lo cruza con el
+    admin (ventas, pedidos, citas, compras, existencias) y deja un resumen de qué cambió."""
+    from app.services import agente_whatsapp as ag
+
+    inicio = datetime.now(_tz())
+    desde = inicio - timedelta(days=dias)
+    async with AsyncSessionLocal() as db:
+        await db.execute(text("""INSERT INTO wa.ajustes (clave, valor) VALUES ('pendientes_revision', CAST(:v AS jsonb))
+            ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor"""),
+            {"v": json.dumps({"estado": "leyendo", "inicio": inicio.isoformat(), "por": por})})
+        await db.commit()
+        ids = (await db.execute(select(WaConversacion.id).where(
+            WaConversacion.canal == "whatsapp",
+            or_(WaConversacion.ultimo_mensaje_at >= desde, WaConversacion.datos.has_key("pendiente")),  # noqa: W601
+            ~WaConversacion.telefono.startswith("sim")))).scalars().all()
+    r = {"revisados": 0, "nuevos": [], "resueltos": [], "cambiaron": [], "listos": [], "abiertos": 0, "errores": 0}
+    for cid in ids:
+        async with AsyncSessionLocal() as db:
+            conv = await db.get(WaConversacion, cid)
+            nombre = (conv.datos or {}).get("contacto") or conv.nombre_perfil or conv.telefono
+            antes = dict((conv.datos or {}).get("pendiente") or {})
+            try:
+                # notas de voz de todo el chat, no solo las recientes
+                for m in (await db.execute(select(WaMensaje).where(
+                        WaMensaje.conversacion_id == cid, WaMensaje.tipo == "audio", WaMensaje.texto.is_(None)))).scalars().all():
+                    await ag.transcribir(db, m)
+                p = await revisar(db, conv, forzar)
+                await db.commit()
+            except Exception:  # noqa: BLE001
+                log.exception("PENDIENTES · falló %s", conv.telefono)
+                await db.rollback()
+                r["errores"] += 1
+                continue
+            r["revisados"] += 1
+            if p:
+                r["abiertos"] += 1
+                if not antes:
+                    r["nuevos"].append({"nombre": nombre, "que": p["que"]})
+                elif antes.get("que") != p.get("que"):
+                    r["cambiaron"].append({"nombre": nombre, "que": p["que"]})
+                if p.get("listo"):
+                    r["listos"].append({"nombre": nombre, "que": p["que"]})
+            elif antes:
+                r["resueltos"].append({"nombre": nombre, "que": antes.get("que"), "por_que": None})
+    r.update({"estado": "listo", "inicio": inicio.isoformat(), "fin": datetime.now(_tz()).isoformat(), "por": por})
+    async with AsyncSessionLocal() as db:
+        await db.execute(text("UPDATE wa.ajustes SET valor = CAST(:v AS jsonb) WHERE clave = 'pendientes_revision'"),
+                         {"v": json.dumps(r, ensure_ascii=False)})
+        await db.commit()
+    return r
+
+
+async def vigilar_llegadas(db) -> int:
+    """Sin IA: los pendientes que esperan un producto se cotejan con la existencia de hoy.
+    Si ya llegó, se marca "listo" y suena el admin: "¡llegó lo de Edwin, avísale!"."""
+    from app.api.v1.portal_notifications import notify_admins
+    from app.services.agente_whatsapp import _existencias
+
+    avisos = 0
+    convs = (await db.execute(select(WaConversacion).where(
+        WaConversacion.datos["pendiente"].has_key("productos_ids")))).scalars().all()  # noqa: W601
+    for c in convs:
+        p = dict(c.datos["pendiente"])
+        prods = p.get("productos_ids") or []
+        if not prods:
+            continue
+        stock = await _existencias(db, [uuid.UUID(x["id"]) for x in prods])
+        cambio = False
+        for x in prods:
+            n = stock.get(uuid.UUID(x["id"]), 0)
+            hay = float(n) > 0
+            if hay != x.get("hay"):
+                cambio = True
+                x["hay"], x["existencia"] = hay, (f"{int(n)} en tienda" if hay else "agotado en tienda")
+        listo = any(x["hay"] for x in prods)
+        if listo and not p.get("listo"):
+            nombre = c.datos.get("contacto") or c.nombre_perfil or c.telefono
+            await notify_admins(db, notif_type="whatsapp_handoff", title=f"📦 Ya llegó lo que espera {nombre}",
+                                body=f"{p['que']} — avísale por WhatsApp.", data={"conversacion_id": str(c.id)})
+            await evento(db, c.id, "cambio", p["que"], motivo="llegó a la tienda", por="sistema")
+            avisos += 1
+        if cambio or listo != bool(p.get("listo")):
+            p["productos_ids"], p["listo"] = prods, listo
+            c.datos = {**c.datos, "pendiente": p}
+            flag_modified(c, "datos")
+    await db.commit()
+    return avisos
 
 
 async def bucle() -> None:
@@ -267,6 +443,11 @@ async def bucle() -> None:
                             except Exception:  # noqa: BLE001
                                 log.exception("PENDIENTES · barrido falló en %s", cid)
                                 await db2.rollback()
+                    try:  # dentro del candado: un solo aviso "ya llegó" aunque haya 4 workers
+                        async with AsyncSessionLocal() as db3:
+                            await vigilar_llegadas(db3)
+                    except Exception:  # noqa: BLE001
+                        log.exception("PENDIENTES · vigilar llegadas")
                     await db.execute(text("SELECT pg_advisory_unlock(hashtext('pend:barrido'))"))
                     await db.commit()
         except asyncio.CancelledError:
@@ -274,25 +455,3 @@ async def bucle() -> None:
         except Exception:  # noqa: BLE001
             log.exception("PENDIENTES · barrido")
         await asyncio.sleep(600)
-
-
-async def revisar_todos(dias: int = 7, forzar: bool = False) -> dict:
-    """Lee de una vez todos los chats con movimiento en los últimos días (botón del admin)."""
-    desde = datetime.now(_tz()) - timedelta(days=dias)
-    async with AsyncSessionLocal() as db:
-        ids = (await db.execute(select(WaConversacion.id).where(
-            WaConversacion.canal == "whatsapp", WaConversacion.ultimo_mensaje_at >= desde,
-            ~WaConversacion.telefono.startswith("sim")))).scalars().all()
-    hechos = abiertos = 0
-    for cid in ids:
-        async with AsyncSessionLocal() as db:
-            conv = await db.get(WaConversacion, cid)
-            try:
-                p = await revisar(db, conv, forzar)
-                await db.commit()
-                hechos += 1
-                abiertos += bool(p)
-            except Exception:  # noqa: BLE001
-                log.exception("PENDIENTES · falló %s", conv.telefono)
-                await db.rollback()
-    return {"revisados": hechos, "pendientes": abiertos}

@@ -853,7 +853,18 @@ async def control(db: DBSession, dias: int = 30) -> dict:
 
 
 @router.post("/pendientes/revisar")
-async def revisar_pendientes() -> dict:
-    """Lee de nuevo los chats de la última semana. Corre por detrás: tarda un par de minutos."""
-    _lanzar(pend.revisar_todos(7))
+async def revisar_pendientes(user: CurrentUser, db: DBSession) -> dict:
+    """Relee TODOS los chats de la semana y los que tienen algo abierto, transcribe las
+    notas de voz y lo cruza con ventas, pedidos, citas, compras y existencias. Corre por
+    detrás; el resumen queda en /pendientes/revision."""
+    actual = (await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'pendientes_revision'"))).scalar()
+    if actual and actual.get("estado") == "leyendo" and \
+            datetime.now(TZ) - datetime.fromisoformat(actual["inicio"]) < timedelta(minutes=15):
+        return {"ok": True, "ya_estaba": True}
+    _lanzar(pend.revisar_todos(7, forzar=True, por=user.email))
     return {"ok": True}
+
+
+@router.get("/pendientes/revision")
+async def ultima_revision(db: DBSession) -> dict:
+    return (await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'pendientes_revision'"))).scalar() or {}

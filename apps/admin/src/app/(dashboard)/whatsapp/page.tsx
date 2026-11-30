@@ -23,7 +23,7 @@ import {
   RotateCcw, Search, Send, Sparkles, Trash2, User, UserCheck,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { whatsapp, type WaCalendario, type WaConversacion, type WaMensaje, type WaPendiente, type WaRegla } from '@/lib/api';
+import { whatsapp, type WaCalendario, type WaConversacion, type WaMensaje, type WaPendiente, type WaRegla, type WaRevision } from '@/lib/api';
 
 const FILTROS = [
   { v: 'porcumplir', t: '📌 Por cumplir' },
@@ -761,7 +761,18 @@ function waLink(tel: string) {
 function PorCumplir({ onAbrir }: { onAbrir: (id: string) => void }) {
   const qc = useQueryClient();
   const { data, isLoading, refetch } = useQuery({ queryKey: ['wa-pendientes'], queryFn: whatsapp.porCumplir, refetchInterval: 30_000 });
-  const [revisando, setRevisando] = useState(false);
+  const rev = useQuery({
+    queryKey: ['wa-revision'],
+    queryFn: whatsapp.revision,
+    refetchInterval: (q) => (q.state.data?.estado === 'leyendo' ? 4000 : 60_000),
+  });
+  const revisando = rev.data?.estado === 'leyendo';
+  const antes = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    // cuando termina una revisión, se refresca la lista
+    if (rev.data?.estado === 'listo' && antes.current === 'leyendo') { refetch(); qc.invalidateQueries({ queryKey: ['wa-resumen'] }); }
+    antes.current = rev.data?.estado;
+  }, [rev.data?.estado, refetch, qc]);
 
   async function marcar(id: string, accion: 'cumplido' | 'manana' | 'no_era') {
     let motivo: string | undefined;
@@ -777,15 +788,12 @@ function PorCumplir({ onAbrir }: { onAbrir: (id: string) => void }) {
   }
 
   async function revisar() {
-    setRevisando(true);
     try {
-      await whatsapp.revisarPendientes();
-      toast.success('Leyendo los chats de la semana… en un par de minutos se actualiza la lista.');
-      setTimeout(() => refetch(), 60_000);
-      setTimeout(() => { refetch(); setRevisando(false); }, 150_000);
+      const r = await whatsapp.revisarPendientes();
+      toast.success(r.ya_estaba ? 'Ya estoy revisando, espera un momento.' : 'Revisando todos los chats y cruzándolos con el admin…');
+      rev.refetch();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'No se pudo');
-      setRevisando(false);
     }
   }
 
@@ -797,12 +805,15 @@ function PorCumplir({ onAbrir }: { onAbrir: (id: string) => void }) {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white shadow-sm p-4">
         <p className="text-sm text-gray-600 max-w-2xl">
           Leo tus chats y te junto aquí lo que quedó en <i>“ya te confirmo”</i>, <i>“apenas me llegue te escribo”</i> o <i>“mañana te lo envío”</i>.
-          Solo lee: <b>no gasta de los 1.000 mensajes</b>. Cuando le respondes al cliente desde el celular, se cierra solo en unos minutos.
+          Cruzo cada chat con lo que ya está en el admin: ventas, pedidos, citas, compras al proveedor y existencias. Si ya cumpliste, se cierra solo; si llega lo que un cliente espera, te aviso.
+          Solo lee: <b>no gasta de los 1.000 mensajes</b>.
         </p>
         <button onClick={revisar} disabled={revisando} className="flex items-center gap-1.5 rounded-xl border border-gray-200 text-xs font-semibold px-3 py-2 disabled:opacity-50">
-          {revisando ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />} Revisar chats ahora
+          {revisando ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />} {revisando ? 'Revisando…' : 'Revisar chats ahora'}
         </button>
       </div>
+
+      {rev.data?.estado && <ResumenRevision r={rev.data} />}
 
       {nada && <div className="bg-white rounded-2xl shadow-sm p-8 text-center text-sm text-gray-400">No quedó nada pendiente. 🐾</div>}
 
@@ -869,7 +880,22 @@ function TarjetaPendiente({ c, p, vencido, onAbrir, onMarcar }: {
         {cuando && <span className={`rounded-full text-[10px] font-bold px-2 py-0.5 ${cuando.cls}`}>{cuando.t}</span>}
         <span className="ml-auto text-[11px] text-gray-400">{haceCuanto(p.desde)}</span>
       </div>
+      {p.listo && (
+        <p className="mt-2 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 text-xs font-semibold text-emerald-800">
+          📦 Ya llegó a la tienda: avísale.
+        </p>
+      )}
       <p className="mt-2 text-sm text-gray-700">{TIPO_PEND[p.tipo] ?? '📌'} {p.que}</p>
+      {!!p.productos_ids?.length && (
+        <ul className="mt-1.5 space-y-0.5">
+          {p.productos_ids.map((x) => (
+            <li key={x.id} className="text-xs text-gray-500">
+              {x.hay ? '🟢' : '⚪'} {x.nombre} · {x.existencia}
+            </li>
+          ))}
+        </ul>
+      )}
+      {p.por_que && <p className="mt-1 text-[11px] text-gray-400">Por qué: {p.por_que}</p>}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Acciones c={c} onAbrir={onAbrir} />
         <button onClick={() => onMarcar(c.id, 'no_era')} title="La IA lo leyó mal: aprende de esto" className="rounded-xl border border-gray-200 text-xs font-semibold px-3 py-2 text-gray-500">
@@ -1009,5 +1035,42 @@ function Mini({ t, v, sub, malo }: { t: string; v: number; sub?: string; malo?: 
       <p className="text-[11px] text-gray-500">{t}</p>
       {sub && <p className="text-[10px] text-gray-400">{sub}</p>}
     </div>
+  );
+}
+
+
+function ResumenRevision({ r }: { r: WaRevision }) {
+  if (r.estado === 'leyendo') {
+    return (
+      <div className="rounded-2xl bg-sky-50 border border-sky-200 p-4 text-sm text-sky-900 flex items-center gap-2">
+        <Loader2 className="h-4 w-4 animate-spin" /> Leyendo cada chat (también las notas de voz) y cruzándolo con ventas, pedidos, citas, compras y existencias…
+      </div>
+    );
+  }
+  const bloques: [string, { nombre: string; que: string }[] | undefined, string][] = [
+    ['Nuevos pendientes', r.nuevos, 'text-amber-800'],
+    ['Se resolvieron', r.resueltos, 'text-emerald-700'],
+    ['Cambiaron', r.cambiaron, 'text-sky-800'],
+    ['📦 Ya llegó: avísales', r.listos, 'text-emerald-800'],
+  ];
+  return (
+    <details className="rounded-2xl bg-white shadow-sm p-4 text-sm">
+      <summary className="cursor-pointer text-gray-700">
+        <b>Última revisión</b> {r.fin ? hora(r.fin) : ''}: {r.revisados ?? 0} chats leídos · {r.nuevos?.length ?? 0} nuevos ·{' '}
+        {r.resueltos?.length ?? 0} resueltos · {r.listos?.length ?? 0} listos para avisar
+        {r.errores ? <span className="text-red-700"> · {r.errores} no se pudieron leer</span> : null}
+      </summary>
+      <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3">
+        {bloques.filter(([, l]) => l?.length).map(([t, l, cls]) => (
+          <div key={t}>
+            <p className={`font-semibold ${cls}`}>{t}</p>
+            <ul className="mt-1 space-y-1">
+              {l!.map((x, i) => <li key={i} className="text-xs text-gray-600"><b>{x.nombre}:</b> {x.que}</li>)}
+            </ul>
+          </div>
+        ))}
+        {!bloques.some(([, l]) => l?.length) && <p className="text-xs text-gray-500">Nada cambió desde la revisión anterior.</p>}
+      </div>
+    </details>
   );
 }

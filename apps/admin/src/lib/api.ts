@@ -2735,6 +2735,22 @@ export interface WaPendiente {
   desde: string;
   pospuesto: string | null;
   manual?: boolean;
+  por_que?: string;
+  listo?: boolean;
+  productos_ids?: { id: string; nombre: string; pedido: string; hay: boolean; existencia: string }[];
+}
+export interface WaRevision {
+  estado?: 'leyendo' | 'listo';
+  inicio?: string;
+  fin?: string;
+  por?: string | null;
+  revisados?: number;
+  abiertos?: number;
+  errores?: number;
+  nuevos?: { nombre: string; que: string }[];
+  resueltos?: { nombre: string; que: string }[];
+  cambiaron?: { nombre: string; que: string }[];
+  listos?: { nombre: string; que: string }[];
 }
 export interface WaControl {
   dias: number;
@@ -2800,7 +2816,8 @@ export const whatsapp = {
     ultimo_evento: { tipo: string; titulo: string; cuerpo: string; at: string; conversacion_id: string | null } | null;
   }>('/v1/admin/whatsapp/resumen'),
   porCumplir: () => api<WaPorCumplir>('/v1/admin/whatsapp/pendientes'),
-  revisarPendientes: () => api<{ ok: boolean }>('/v1/admin/whatsapp/pendientes/revisar', { method: 'POST' }),
+  revisarPendientes: () => api<{ ok: boolean; ya_estaba?: boolean }>('/v1/admin/whatsapp/pendientes/revisar', { method: 'POST' }),
+  revision: () => api<WaRevision>('/v1/admin/whatsapp/pendientes/revision'),
   pendiente: (id: string, accion: 'cumplido' | 'manana' | 'anotar' | 'no_era', que?: string, motivo?: string) =>
     api<{ ok: boolean }>(`/v1/admin/whatsapp/conversaciones/${id}/pendiente`, { method: 'POST', body: JSON.stringify({ accion, que, motivo }) }),
   control: (dias = 30) => api<WaControl>(`/v1/admin/whatsapp/control?dias=${dias}`),

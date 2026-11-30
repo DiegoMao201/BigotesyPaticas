@@ -62,7 +62,7 @@ export function WhatsAppAlert() {
     if (!visto) { localStorage.setItem(CLAVE_EVENTO, ev.at); return; } // primera vez: no sonar por lo viejo
     if (visto >= ev.at) return;
     localStorage.setItem(CLAVE_EVENTO, ev.at);
-    if (ev.tipo === 'whatsapp_handoff') return; // de ese avisa el efecto de abajo
+    if (ev.tipo === 'whatsapp_handoff' && !ev.titulo.startsWith('📦')) return; // de ese avisa el efecto de abajo
     sonar();
     toast.success(ev.titulo, {
       description: ev.cuerpo,

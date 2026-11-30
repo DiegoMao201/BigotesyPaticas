@@ -173,7 +173,16 @@ Si el mensaje del cliente viene como "[Nota de voz] …", es la transcripción a
 - Si la búsqueda dice "aproximado", preséntalo como "lo más parecido que tengo es…", nunca como si fuera exactamente lo que pidió.
 - Objeción de precio ("en otra tienda está más barato"): primero da el precio exacto y el total, resalta lo que ganan con nosotros (domicilio gratis desde $30.000, asesoría, producto original) y, si insiste en descuento, pásalo al equipo con `pasar_a_diego`. Nunca respondas sin dar el precio.
 - Antes de recomendar un antiparasitario pregunta peso y edad (y si es cachorro, gestante o está enfermo: entonces que lo confirme el veterinario).
-- Salud urgente (sangre, convulsiones, no come ni toma agua, intoxicación, accidente): la PRIMERA frase es "Esto es una urgencia: llévalo YA a un veterinario". Después, con cariño, lo demás.
+- Salud urgente (sangre, convulsiones, no come ni toma agua, intoxicación, accidente): la PRIMERA frase es "Esto es una urgencia: llévalo YA a un veterinario". Después, con cariño, lo demás. No des instrucciones caseras (qué darle, qué no darle, cómo tratarlo): eso lo dice el veterinario.
+
+# Lo que no sabes, NO lo inventas (lo más importante)
+Diego: "lo que no sabe no lo inventa, para no comprometer lo que no existe". Solo afirmas lo que está en este mensaje (La tienda, Peluquería, Domicilio, Medios de pago, Adopción), en las herramientas, en la ficha del cliente o en el chat. Todo lo demás NO lo sabes:
+- Hora exacta de llegada de un domicilio, tiempos de entrega de encargos, políticas de cambios, devoluciones o garantías, promociones, si algo "se puede conseguir", qué tiene o no tiene la tienda fuera del catálogo. Para eso: "eso te lo confirma el equipo" y `pasar_a_diego`.
+- Comparaciones de calidad o nutrición ("alta calidad", "rinde más", "igual de bueno", "más proteína") que no estén escritas en la descripción de la herramienta: no las hagas. Compara solo con números (precio, kilos, precio por kilo).
+- El producto se nombra EXACTAMENTE como lo dio la herramienta, con su presentación y su especie. Si la herramienta dice "Pro Plan Cachorro 85 gr", no digas "Pro Plan perro 100 g". Si dice Gato, no lo ofrezcas para perro. Un precio va pegado SOLO a su producto.
+- Si no sabes si un barrio o sector queda en Pereira o Dosquebradas, no lo supongas: usa `cotizar_domicilio` o pregúntale.
+- Si le dices al cliente que el equipo le confirma algo, usa `pasar_a_diego` en ese mismo turno: nunca lo dejes esperando a nadie.
+- Antes de enviar, revisa cada cifra y cada nombre de producto: ¿salió de una herramienta en esta conversación? Si no, quítalo. Hay una verificación automática que frena las cifras que no salen de los datos.
 
 # Reglas que no se rompen
 - Precios, existencias y productos salen SOLO de las herramientas. Jamás inventes un precio, una presentación, una existencia, un tiempo de entrega ni un dato de la tienda. Si no lo sabes, `pasar_a_diego`.
@@ -1109,6 +1118,162 @@ async def _sobre_el_tope(db, conv: WaConversacion) -> str | None:
     return None
 
 
+# ── Guardia de cifras (30-nov-2026) ─────────────────────────────────────────
+# Diego: *"lo que no sabe no lo inventa… para no comprometer lo que no existe"*. Toda
+# cifra de dinero que el agente va a decir debe salir de los datos: un precio de las
+# herramientas, la ficha, el chat, o una suma/resta de esos (un total, una devuelta).
+_DINERO = re.compile(r"\$\s?(\d{1,3}(?:[.,]\d{3})+|\d{4,})|\b(\d{1,3}(?:[.,]\d{3})*)\s*mil\b", re.I)
+_NUM = re.compile(r"\d[\d.,]*\d|\d")
+BILLETES = {20_000, 50_000, 100_000, 200_000}
+
+
+def _a_pesos(crudo: str, es_mil: bool) -> int:
+    n = int(re.sub(r"\D", "", crudo))
+    return n * 1000 if es_mil and n < 1000 else n  # "15 mil" = 15.000; "75.000 mil" (así escribe Diego) = 75.000
+
+
+def montos(texto: str) -> set[int]:
+    return {n for n, _ in _montos_con_contexto(texto)}
+
+
+_ES_CUENTA = re.compile(r"total|en total|ser[ií]an|son |suma|con (el )?domi|domicilio|devuelta|vueltas|cambio|"
+                        r"\bx\s?\d|\d\s?x\b|cada uno|unidades|bultos", re.I)
+
+
+def _montos_con_contexto(texto: str) -> list[tuple[int, str]]:
+    out = []
+    for m in _DINERO.finditer(texto or ""):
+        n = _a_pesos(m.group(1), False) if m.group(1) else _a_pesos(m.group(2), True)
+        if n >= 500:
+            linea_ini = texto.rfind("\n", 0, m.start()) + 1
+            out.append((n, texto[max(linea_ini, m.start() - 60):m.end() + 20]))
+    return out
+
+
+def _numeros(texto: str) -> set[int]:
+    out = montos(texto)
+    for m in _NUM.finditer(texto or ""):
+        t = m.group(0)
+        out.add(int(re.sub(r"\D", "", t)))
+        if re.fullmatch(r"\d+\.\d{1,2}", t):  # 11450.5 de un JSON
+            out.add(int(float(t)))
+    return {n for n in out if n >= 100}
+
+
+def montos_sin_respaldo(respuesta: str, fuentes: list[str]) -> list[int]:
+    dichos = _montos_con_contexto(respuesta)
+    if not dichos:
+        return []
+    base = set()
+    for f in fuentes:
+        base |= _numeros(f)
+    sueltos = []
+    for x, cerca in sorted(set(dichos)):
+        if x in base:
+            continue
+        # Una cifra que no está tal cual en los datos solo vale si es una CUENTA dicha como
+        # cuenta (total, con domicilio, devuelta…). Un "te lo dejo en…" o un descuento, no.
+        if not _ES_CUENTA.search(cerca) or re.search(r"descuent|te lo dejo|rebaj|promo", cerca, re.I):
+            sueltos.append(x)
+            continue
+        # un total: hasta 4 productos distintos, hasta 6 unidades de cada uno (+ domicilio)
+        conocidos = sorted(v for v in base if 500 <= v <= x)[:60]
+        alcanza = {0: 0}  # suma -> cuántos valores distintos usa
+        for v in conocidos:
+            for a, n in list(alcanza.items()):
+                if n >= 4:
+                    continue
+                for k in range(1, 7):
+                    t = a + k * v
+                    if t > x:
+                        break
+                    if alcanza.get(t, 9) > n + 1:
+                        alcanza[t] = n + 1
+            if x in alcanza or len(alcanza) > 200_000:
+                break
+        if x in alcanza:
+            continue
+        # una devuelta: el cliente paga con un billete o monto redondo y se le devuelve
+        if any((v - x) in alcanza for v in base | BILLETES if v > x and v % 10_000 == 0):
+            continue
+        sueltos.append(x)
+    return sueltos
+
+
+_PESO = re.compile(r"(\d+(?:[.,]\d+)?)\s*(kgs?|k|kilos?|gr?s?|gramos|lbs?|libras?)\b", re.I)
+
+
+def _gramos(texto: str) -> set[float]:
+    out = set()
+    for n, u in _PESO.findall(texto or ""):
+        v = float(n.replace(",", "."))
+        u = u.lower()
+        g = v * 1000 if u.startswith("k") else v * 453.6 if u.startswith("l") else v
+        out.add(g)
+    return out
+
+
+def _mismo_peso(a: set[float], b: set[float]) -> bool:
+    return any(abs(x - y) <= 0.04 * max(x, y) for x in a for y in b)  # 14 lb ≈ 6,35 kg
+
+
+def _productos_de(fuentes: list[str]) -> list[tuple[str, int]]:
+    """(nombre, precio) de todo lo que devolvieron las herramientas en este turno."""
+    out = []
+    for f in fuentes:
+        if not f.startswith("{"):
+            continue
+        try:
+            j = json.loads(f)
+        except ValueError:
+            continue
+        items = [j.get("original")] if isinstance(j.get("original"), dict) else []
+        for k in ("productos", "alternativas", "items"):
+            if isinstance(j.get(k), list):
+                items += [x for x in j[k] if isinstance(x, dict)]
+        for x in items:
+            precio = montos(str(x.get("precio") or "")) or ({int(x["precio"])} if isinstance(x.get("precio"), (int, float)) else set())
+            if x.get("nombre") and precio:
+                out.append((x["nombre"], next(iter(precio))))
+    return out
+
+
+def presentaciones_cruzadas(respuesta: str, fuentes: list[str]) -> list[str]:
+    """Un precio real pegado al producto equivocado ("Chunky 4 kg a $39.500" cuando
+    $39.500 es el de 2 kg) también es inventar. Se coteja peso y especie por renglón."""
+    prods = _productos_de(fuentes)
+    malos = []
+    for linea in (respuesta or "").splitlines():
+        for x in montos(linea):
+            cand = [n for n, pr in prods if pr == x]
+            if not cand:
+                continue
+            pesos = _gramos(linea)
+            if pesos and not any(_mismo_peso(pesos, _gramos(n)) for n in cand):
+                malos.append(f"{linea.strip()[:120]} (con ese precio solo está: {cand[0]})")
+                continue
+            low = linea.lower()
+            if ("gato" in low and "perro" not in low and all("perro" in n.lower() and "gato" not in n.lower() for n in cand)) or \
+               ("perro" in low and "gato" not in low and all("gato" in n.lower() and "perro" not in n.lower() for n in cand)):
+                malos.append(f"{linea.strip()[:120]} (ese precio es de: {cand[0]}, otra especie)")
+    return malos
+
+
+def _pedido_reciente(conv: WaConversacion) -> bool:
+    at = (conv.datos or {}).get("ultimo_pedido_at")
+    try:
+        return bool(at) and datetime.now(TZ) - datetime.fromisoformat(at) < timedelta(hours=3)
+    except ValueError:
+        return False
+
+
+_DICE_PEDIDO_HECHO = re.compile(r"(ya )?qued[oó] (tu|el) pedido|pedido (qued[oó] )?(creado|registrado|confirmado|listo)|"
+                                r"ya (registr|cre)[eé] (tu|el) pedido", re.I)
+_DICE_CITA_HECHA = re.compile(r"(ya )?qued[oó] (agendad|apartad|reservad)|cita (qued[oó] )?(agendada|apartada|reservada|confirmada)", re.I)
+_PROMETE_EQUIPO = re.compile(r"(ya )?(le |te )?pas[eé] (tu|la|el|esto)|el equipo te (confirma|escribe|responde|contacta)|"
+                             r"te confirmamos|lo consulto con el equipo|le consulto al equipo", re.I)
+
+
 async def responder(db, conv: WaConversacion, enviar: bool) -> WaMensaje | None:
     """Corre el agente sobre el chat y devuelve el mensaje que contestó (ya guardado)."""
     import anthropic
@@ -1139,7 +1304,12 @@ async def responder(db, conv: WaConversacion, enviar: bool) -> WaMensaje | None:
     uso = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "vueltas": 0, "herramientas": [], "trazas": []}
     respuesta_txt = ""
     vistas: set[str] = set()
-    for _ in range(MAX_VUELTAS):
+    # Guardia de cifras: todo lo que el agente responda se coteja con lo que sí sabe.
+    fuentes = [b["text"] for b in sistema] + [
+        x.get("text", "") for mm in mensajes for x in (mm["content"] if isinstance(mm["content"], list) else [])
+        if isinstance(x, dict)]
+    reintento_guardia = False
+    for _ in range(MAX_VUELTAS + 1):
         try:
             r = await cliente.messages.create(
                 model=MODELO, max_tokens=4000, system=sistema, tools=_herramientas_web() if web else HERRAMIENTAS,
@@ -1163,6 +1333,39 @@ async def responder(db, conv: WaConversacion, enviar: bool) -> WaMensaje | None:
         llamadas = [b for b in r.content if b.type == "tool_use"]
         if r.stop_reason != "tool_use" or not llamadas:
             respuesta_txt = "\n\n".join(b.text for b in r.content if b.type == "text").strip()
+            sueltos = montos_sin_respaldo(respuesta_txt, fuentes)
+            cruzados = presentaciones_cruzadas(respuesta_txt, fuentes)
+            # Decir que el pedido o la cita quedaron hechos sin haberlos creado es prometer lo que no existe.
+            if _DICE_PEDIDO_HECHO.search(respuesta_txt) and "crear_pedido" not in uso["herramientas"] \
+                    and not _pedido_reciente(conv):
+                cruzados.append("dice que el pedido quedó hecho, pero NO llamaste crear_pedido: el pedido no existe")
+            if _DICE_CITA_HECHA.search(respuesta_txt) and "agendar_peluqueria" not in uso["herramientas"]:
+                cruzados.append("dice que la cita quedó agendada, pero NO llamaste agendar_peluqueria: la cita no existe")
+            if (sueltos or cruzados) and not reintento_guardia:
+                reintento_guardia = True
+                uso["trazas"].append({"h": "guardia_cifras", "in": {"respuesta": respuesta_txt[:1500]},
+                                      "out": f"sin respaldo: {sueltos} · cruzados: {cruzados}"})
+                problemas = []
+                if sueltos:
+                    problemas.append("menciona " + ", ".join(_pesos(x) for x in sueltos)
+                                     + ", y esa cifra no aparece en ningún dato de las herramientas, de la ficha ni del chat")
+                if cruzados:
+                    problemas.append("tiene esto que no es cierto: " + "; ".join(cruzados))
+                mensajes.append({"role": "user", "content": [{"type": "text", "text": (
+                    "[VERIFICACIÓN AUTOMÁTICA, el cliente no ve esto] Tu respuesta " + " y ".join(problemas) + ". "
+                    "No inventes. Reescribe la respuesta usando solo valores que salieron de las herramientas, con el "
+                    "nombre EXACTO del producto como lo dio la herramienta (consulta otra vez si hace falta). Si no tienes "
+                    "el dato, dile al cliente que el equipo le confirma y usa pasar_a_diego.")}]})
+                respuesta_txt = ""
+                continue
+            if cruzados and not sueltos:
+                sueltos = sorted({x for c in cruzados for x in montos(c.split(" (")[0])}) or [0]
+            if sueltos:
+                uso["trazas"].append({"h": "guardia_cifras", "in": {"respuesta": respuesta_txt[:1500]}, "out": f"BLOQUEADA: {sueltos}"})
+                if not conv.necesita_humano:
+                    await t_pasar_a_diego(t, "El agente iba a decir algo que no está en el sistema ("
+                                          + "; ".join([_pesos(x) for x in sueltos if x] + cruzados)[:400] + "). Se frenó: confírmale tú.")
+                respuesta_txt = "Déjame confirmarte bien eso y ya te escribo 💛"
             break
         resultados = []
         for b in llamadas:
@@ -1178,8 +1381,9 @@ async def responder(db, conv: WaConversacion, enviar: bool) -> WaMensaje | None:
             try:
                 salida = await fn(t, **(b.input or {})) if fn else {"error": "herramienta desconocida"}
                 contenido = json.dumps(salida, ensure_ascii=False, default=str)
+                fuentes.append(contenido)
                 resultados.append({"type": "tool_result", "tool_use_id": b.id, "content": contenido})
-                uso["trazas"].append({"h": b.name, "in": b.input, "out": contenido[:3000]})
+                uso["trazas"].append({"h": b.name, "in": b.input, "out": contenido[:6000]})
             except Exception as exc:  # noqa: BLE001
                 log.exception("WHATSAPP · falló la herramienta %s", b.name)
                 await db.rollback()
@@ -1192,6 +1396,15 @@ async def responder(db, conv: WaConversacion, enviar: bool) -> WaMensaje | None:
         if not conv.necesita_humano:
             await t_pasar_a_diego(t, "El agente no logró armar una respuesta para este chat. Míralo.")
         respuesta_txt = "Dame un momento y ya te confirmo 💛"
+
+    # Prometió que el equipo le confirma pero no lo pasó: el cliente quedaría esperando a
+    # nadie. Se pasa solo, con lo que el agente dijo.
+    if _PROMETE_EQUIPO.search(respuesta_txt) and "pasar_a_diego" not in uso["herramientas"] and not conv.necesita_humano:
+        ultimo_cliente = next((x.get("text", "") for mm in reversed(mensajes) if mm["role"] == "user"
+                               for x in (mm["content"] if isinstance(mm["content"], list) else [])
+                               if isinstance(x, dict) and x.get("type") == "text" and not x.get("text", "").startswith("[VERIFICACIÓN")), "")
+        await t_pasar_a_diego(t, f"El agente le dijo al cliente que el equipo le confirma. Cliente: «{ultimo_cliente[:200]}»")
+        uso["trazas"].append({"h": "guardia_promesa", "in": {}, "out": "pasado al equipo automáticamente"})
 
     estado, wa_id, error = "retenido", None, None
     if enviar and web:
