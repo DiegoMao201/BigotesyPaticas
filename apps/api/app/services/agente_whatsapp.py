@@ -1678,7 +1678,7 @@ async def aprender(db, texto: str, creada_por: str) -> list[str]:
         ok, motivo = await validar_regla(db, t)
         activas += ok
         db.add(WaRegla(texto=t[:1000], activa=ok,
-                       creada_por=(f"{creada_por} · aprendida sola" if ok else f"{creada_por} · frenada: {motivo}")[:200]))
+                       creada_por=(f"{creada_por} · aprendida sola" if ok else f"{creada_por} · frenada: {motivo}")[:160]))
     await db.commit()
     log.info("APRENDER · %s reglas, %s activadas solas · uso %s", len(reglas), activas, r.usage)
     return reglas
@@ -1735,7 +1735,7 @@ async def consolidar_reglas(db, minimo: int = 40) -> int:
     hoy = datetime.now(TZ).strftime("%d/%m")
     for x in filas:
         x.activa = False
-        x.creada_por = f"{(x.creada_por or '')[:150]} · fusionada {hoy}"
+        x.creada_por = f"{(x.creada_por or '')[:130]} · fusionada {hoy}"[:160]
     for t in nuevas[:30]:
         db.add(WaRegla(texto=t[:1000], activa=True, creada_por=f"fusión de reglas {hoy} · aprendida sola"))
     await db.commit()
@@ -1756,7 +1756,7 @@ async def validar_regla(db, regla: str) -> tuple[bool, str]:
             messages=[{"role": "user", "content": regla}])
         await uso_ia.anotar("validar_regla", MODELO, r.usage)
         j = a_json("".join(b.text for b in r.content if b.type == "text"))
-        return bool(j.get("activar")), (j.get("motivo") or "")[:120]
+        return bool(j.get("activar")), (j.get("motivo") or "")[:80]
     except Exception:  # noqa: BLE001
         log.exception("APRENDER · no se pudo validar una regla")
         return False, "no se pudo validar"
