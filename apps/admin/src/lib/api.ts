@@ -2724,6 +2724,7 @@ export interface WaConversacion {
   ultimo: { texto: string; autor: string } | null;
   simulador: boolean;
   canal: 'whatsapp' | 'web' | 'portal';
+  tipo: 'cliente' | 'proveedor' | 'equipo' | 'personal';
 }
 export interface WaMensaje {
   id: string;
@@ -2786,6 +2787,21 @@ export const whatsapp = {
       method: 'POST', body: JSON.stringify({ correccion, regla }),
     }),
   reglas: () => api<WaRegla[]>('/v1/admin/whatsapp/reglas'),
+  tipo: (id: string, tipo: WaConversacion['tipo']) =>
+    api<WaConversacion>(`/v1/admin/whatsapp/conversaciones/${id}/tipo`, { method: 'POST', body: JSON.stringify({ tipo }) }),
+  // leer chats y proponer reglas tarda (lee mucho texto): hasta 3 minutos
+  aprender: (dias: number) =>
+    api<{ propuestas: string[] }>('/v1/admin/whatsapp/aprender', { method: 'POST', body: JSON.stringify({ dias }), timeoutMs: 180_000 }),
+  aprenderArchivo: async (archivos: FileList) => {
+    const fd = new FormData();
+    Array.from(archivos).forEach((f, i) => fd.append(`archivo${i}`, f));
+    const r = await fetch(`${API_BASE}/v1/admin/whatsapp/aprender/archivo`, {
+      method: 'POST', body: fd, headers: { Authorization: `Bearer ${getToken() ?? ''}` },
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'No se pudo leer el archivo');
+    return j as { propuestas: string[] };
+  },
   crearRegla: (texto: string) => api<{ id: string }>('/v1/admin/whatsapp/reglas', { method: 'POST', body: JSON.stringify({ texto, activa: true }) }),
   editarRegla: (id: string, texto: string, activa: boolean) =>
     api<{ ok: boolean }>(`/v1/admin/whatsapp/reglas/${id}`, { method: 'PUT', body: JSON.stringify({ texto, activa }) }),

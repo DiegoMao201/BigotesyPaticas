@@ -111,11 +111,23 @@ async def _cliente_de(db, telefono: str):
     return filas[0] if len(filas) == 1 else None
 
 
+async def _es_proveedor(db, telefono: str) -> bool:
+    """El número está en Compras → Proveedores: el agente no le contesta."""
+    if not telefono or telefono.startswith(("sim", "web-", "portal-")):
+        return False
+    tel10 = telefono[2:] if telefono.startswith("57") and len(telefono) == 12 else telefono
+    return bool((await db.execute(text(
+        "SELECT 1 FROM purchasing.suppliers WHERE regexp_replace(coalesce(phone,''), '\\D', '', 'g') IN (:a, :b) LIMIT 1"),
+        {"a": tel10, "b": telefono})).first())
+
+
 async def _conversacion(db, telefono: str, nombre: str | None = None) -> WaConversacion:
     conv = (await db.execute(select(WaConversacion).where(WaConversacion.telefono == telefono))).scalar_one_or_none()
     if conv is None:
         conv = WaConversacion(telefono=telefono, nombre_perfil=nombre, datos={},
                               customer_id=await _cliente_de(db, telefono))
+        if await _es_proveedor(db, telefono):
+            conv.datos = {"tipo": "proveedor"}
         db.add(conv)
         await db.flush()
     else:
@@ -260,6 +272,7 @@ def _conv_out(c: WaConversacion, cliente: str | None = None, ultimo: WaMensaje |
         "ultimo": ({"texto": (ultimo.texto or f"[{ultimo.tipo}]")[:140], "autor": ultimo.autor} if ultimo else None),
         "simulador": c.telefono.startswith("sim"),
         "canal": c.canal,
+        "tipo": (c.datos or {}).get("tipo", "cliente"),
     }
 
 
@@ -323,6 +336,8 @@ async def conversaciones(db: DBSession, filtro: str = "todas", q: str = "", limi
         st = st.where(or_(WaConversacion.modo == "humano", WaConversacion.pausado_hasta > datetime.now(TZ)))
     elif filtro == "simulador":
         st = st.where(WaConversacion.telefono.startswith("sim"))
+    elif filtro == "contactos":
+        st = st.where(WaConversacion.datos["tipo"].astext.in_(("proveedor", "equipo", "personal")))
     elif filtro == "web":
         st = st.where(WaConversacion.canal.in_(("web", "portal")))
     elif filtro == "whatsapp":
@@ -430,6 +445,21 @@ async def cambiar_modo(conv_id: uuid.UUID, payload: ModoIn, db: DBSession) -> di
     return _conv_out(c)
 
 
+class TipoIn(BaseModel):
+    tipo: str = Field(pattern="^(cliente|proveedor|equipo|personal)$")
+
+
+@router.post("/conversaciones/{conv_id}/tipo")
+async def cambiar_tipo(conv_id: uuid.UUID, payload: TipoIn, db: DBSession) -> dict:
+    """Cliente = lo atiende el agente. Proveedor, equipo o personal = nunca le contesta."""
+    c = await _conv_o_404(db, conv_id)
+    c.datos = {**(c.datos or {}), "tipo": payload.tipo}
+    if payload.tipo != "cliente":
+        c.necesita_humano = False
+    await db.commit()
+    return _conv_out(c)
+
+
 class CorreccionIn(BaseModel):
     correccion: str = Field(min_length=2, max_length=2000)
     regla: str | None = Field(default=None, max_length=1000)
@@ -490,6 +520,50 @@ async def borrar_regla(regla_id: uuid.UUID, db: DBSession) -> dict:
         await db.delete(r)
         await db.commit()
     return {"ok": True}
+
+
+# ── La esponja ──────────────────────────────────────────────────────────────
+class AprenderIn(BaseModel):
+    dias: int = Field(default=7, ge=1, le=60)
+
+
+@router.post("/aprender")
+async def aprender_de_la_bandeja(payload: AprenderIn, db: DBSession, user: CurrentUser) -> dict:
+    texto = await agente.texto_de_la_bandeja(db, payload.dias)
+    if len(texto) < 200:
+        raise HTTPException(409, "Todavía no hay suficientes chats donde hayas contestado tú en esos días.")
+    reglas = await agente.aprender(db, texto, f"aprendizaje (bandeja {payload.dias} días) · {user.email}")
+    return {"propuestas": reglas}
+
+
+@router.post("/aprender/archivo")
+async def aprender_de_archivo(request: Request, db: DBSession, user: CurrentUser) -> dict:
+    """Un chat exportado desde la app (Más → Exportar chat → Sin archivos): .txt."""
+    from fastapi import UploadFile
+
+    form = await request.form()
+    archivos = [v for v in form.values() if isinstance(v, UploadFile) or hasattr(v, "read")]
+    if not archivos:
+        raise HTTPException(422, "Sube el .txt que exporta WhatsApp.")
+    texto = ""
+    for f in archivos[:20]:
+        crudo = await f.read()
+        if len(crudo) > 5_000_000:
+            raise HTTPException(413, "Archivo muy grande: exporta el chat sin archivos multimedia.")
+        if (f.filename or "").lower().endswith(".zip"):
+            import io
+            import zipfile
+
+            with zipfile.ZipFile(io.BytesIO(crudo)) as z:
+                for n in z.namelist():
+                    if n.lower().endswith(".txt"):
+                        texto += "\n--- chat ---\n" + z.read(n).decode("utf-8", "ignore")
+        else:
+            texto += "\n--- chat ---\n" + crudo.decode("utf-8", "ignore")
+    if len(texto) < 200:
+        raise HTTPException(422, "El archivo casi no trae conversación.")
+    reglas = await agente.aprender(db, texto, f"aprendizaje (chat exportado) · {user.email}")
+    return {"propuestas": reglas}
 
 
 # ── Interruptor ─────────────────────────────────────────────────────────────

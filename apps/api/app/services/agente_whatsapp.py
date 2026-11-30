@@ -1094,6 +1094,8 @@ async def atender(conv_id: uuid.UUID, mensaje_id: uuid.UUID) -> None:
         ahora = datetime.now(TZ)
         if conv.modo == "humano" or (conv.pausado_hasta and conv.pausado_hasta > ahora):
             return
+        if (conv.datos or {}).get("tipo", "cliente") != "cliente":
+            return  # proveedor, equipo o personal: eso lo maneja Diego
         try:
             # Las notas de voz de este turno se transcriben antes de pensar la respuesta.
             for audio in (await db.execute(select(WaMensaje).where(
@@ -1119,3 +1121,72 @@ async def atender(conv_id: uuid.UUID, mensaje_id: uuid.UUID) -> None:
 
 def normalizar_telefono(raw: str) -> str:
     return re.sub(r"\D", "", raw or "")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# La esponja: aprender de cómo responde Diego (30-nov-2026)
+# ─────────────────────────────────────────────────────────────────────────────
+# Diego: *"que el agente vea todas las conversaciones… una esponja leyendo lo que
+# preguntan y cómo respondo"*. Lee chats (los de la bandeja donde contestó Diego, o un
+# chat exportado desde la app) y PROPONE reglas. Entran pausadas: Diego las activa en
+# "Lo que aprendió". Aprender solo, sin revisión, también aprendería los errores.
+
+PROMPT_APRENDER = """Eres quien entrena a Angela, la persona que atiende el WhatsApp de Bigotes y Paticas (tienda de mascotas en Dosquebradas). Abajo hay conversaciones reales entre clientes y Diego, el dueño. Tu trabajo: sacar REGLAS concretas y reutilizables sobre cómo atiende Diego, para que Angela responda igual.
+
+Qué buscar:
+- Cómo saluda, el tono, las palabras y emojis que usa, cómo cierra una venta.
+- Respuestas a preguntas que se repiten (domicilio, horarios, pagos, productos, peluquería, encargos).
+- Qué ofrece cuando algo no está, cómo maneja precios, tiempos y promesas.
+- Productos o marcas que recomienda para casos concretos.
+
+Reglas para escribir las reglas:
+- Cada regla en una frase o dos, en imperativo, como se la dirías a una empleada nueva. Ej: "Cuando pidan arena, ofrece primero la Fresh Step de 14 lb".
+- NUNCA incluyas datos personales: nombres de clientes, teléfonos, direcciones, cédulas.
+- NO pongas precios en las reglas: cambian y el agente siempre los toma del catálogo. Escribe "ofrece la Fresh Step de 14 lb", no "a $66.000".
+- No inventes: solo lo que se ve en las conversaciones. No repitas lo que ya está en las reglas actuales.
+- Máximo 15 reglas, las más útiles primero.
+
+Responde SOLO con JSON: {"reglas": ["...", "..."]}"""
+
+
+async def aprender(db, texto: str, creada_por: str) -> list[str]:
+    """Propone reglas a partir de conversaciones. Las guarda PAUSADAS (Diego las aprueba)."""
+    actuales = await _reglas(db)
+    cliente = _cliente_claude()
+    r = await cliente.messages.create(
+        model=MODELO, max_tokens=8000, thinking={"type": "adaptive"}, output_config={"effort": "high"},
+        system=PROMPT_APRENDER,
+        messages=[{"role": "user", "content": f"Reglas actuales:\n{actuales}\n\nConversaciones:\n{texto[:300000]}"}],
+    )
+    crudo = "".join(b.text for b in r.content if b.type == "text")
+    from app.services.claude import a_json
+
+    try:
+        reglas = [x.strip() for x in a_json(crudo).get("reglas", []) if isinstance(x, str) and len(x.strip()) > 8][:15]
+    except Exception:  # noqa: BLE001
+        log.error("APRENDER · respuesta no es JSON: %s", crudo[:300])
+        return []
+    for t in reglas:
+        db.add(WaRegla(texto=t[:1000], activa=False, creada_por=creada_por))
+    await db.commit()
+    log.info("APRENDER · %s reglas propuestas · uso %s", len(reglas), r.usage)
+    return reglas
+
+
+async def texto_de_la_bandeja(db, dias: int = 7) -> str:
+    """Los chats de WhatsApp de los últimos días donde Diego contestó (celular o admin)."""
+    desde = datetime.now(TZ) - timedelta(days=dias)
+    ids = (await db.execute(select(WaMensaje.conversacion_id).where(
+        WaMensaje.autor.in_(("diego", "admin")), WaMensaje.created_at >= desde).distinct())).scalars().all()
+    partes = []
+    for cid in ids:
+        conv = await db.get(WaConversacion, cid)
+        if conv is None or (conv.datos or {}).get("tipo", "cliente") != "cliente":
+            continue  # proveedores y equipo no enseñan a vender
+        msjs = (await db.execute(select(WaMensaje).where(
+            WaMensaje.conversacion_id == cid, WaMensaje.created_at >= desde)
+            .order_by(WaMensaje.created_at))).scalars().all()
+        lineas = [f"{'CLIENTE' if m.direccion == 'in' else ('DIEGO' if m.autor in ('diego', 'admin') else 'ANGELA')}: "
+                  f"{m.texto or '[' + m.tipo + ']'}" for m in msjs]
+        partes.append("--- chat ---\n" + "\n".join(lineas))
+    return "\n\n".join(partes)

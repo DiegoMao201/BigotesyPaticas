@@ -27,6 +27,7 @@ const FILTROS = [
   { v: 'todas', t: 'Todos' },
   { v: 'whatsapp', t: 'WhatsApp' },
   { v: 'web', t: 'Don Bigotes (web y portal)' },
+  { v: 'contactos', t: 'Proveedores y equipo' },
   { v: 'diego', t: 'Atiendes tú' },
   { v: 'simulador', t: 'Simulador' },
   { v: 'reglas', t: 'Lo que aprendió' },
@@ -148,7 +149,10 @@ function FilaChat({ c, activa, onClick }: { c: WaConversacion; activa: boolean; 
         {c.necesita_humano && (
           <span className="shrink-0 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold px-2 py-0.5">Te necesita</span>
         )}
-        {c.atiende === 'diego' && (
+        {c.tipo !== 'cliente' && (
+          <span className="shrink-0 rounded-full bg-gray-200 text-gray-700 text-[10px] font-bold px-2 py-0.5 capitalize">{c.tipo}</span>
+        )}
+        {c.atiende === 'diego' && c.tipo === 'cliente' && (
           <span className="shrink-0 rounded-full bg-sky-100 text-sky-800 text-[10px] font-bold px-2 py-0.5">Tú</span>
         )}
         <span className="text-xs text-gray-500 truncate">
@@ -211,6 +215,23 @@ function Chat({ id, onVolver }: { id: string; onVolver: () => void }) {
           </p>
         </div>
         <div className="ml-auto flex flex-wrap gap-2">
+          {data.canal === 'whatsapp' && (
+            <select
+              value={data.tipo}
+              onChange={async (e) => {
+                await whatsapp.tipo(id, e.target.value as WaConversacion['tipo']);
+                toast.success(e.target.value === 'cliente' ? 'Cliente: lo atiende el agente' : 'Marcado: el agente nunca le contesta a este número');
+                refetch(); qc.invalidateQueries({ queryKey: ['wa-convs'] });
+              }}
+              className="rounded-xl border border-gray-200 text-xs font-semibold px-2 py-2 bg-white"
+              title="A proveedores, equipo y personal el agente no les contesta"
+            >
+              <option value="cliente">Cliente</option>
+              <option value="proveedor">Proveedor</option>
+              <option value="equipo">Equipo</option>
+              <option value="personal">Personal</option>
+            </select>
+          )}
           {data.necesita_humano && (
             <button onClick={() => accion('resuelto')} className="flex items-center gap-1 rounded-xl bg-emerald-600 text-white text-xs font-semibold px-3 py-2">
               <Check className="h-3.5 w-3.5" /> Resuelto
@@ -526,6 +547,19 @@ function Simulador() {
 function Reglas() {
   const { data, refetch } = useQuery({ queryKey: ['wa-reglas'], queryFn: whatsapp.reglas });
   const [nueva, setNueva] = useState('');
+  const [aprendiendo, setAprendiendo] = useState(false);
+  async function esponja(fn: () => Promise<{ propuestas: string[] }>) {
+    setAprendiendo(true);
+    try {
+      const r = await fn();
+      toast.success(r.propuestas.length ? `${r.propuestas.length} reglas propuestas: revísalas y activa las buenas` : 'No encontró reglas nuevas');
+      refetch();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se pudo aprender');
+    } finally {
+      setAprendiendo(false);
+    }
+  }
   async function crear() {
     if (nueva.trim().length < 3) return;
     await whatsapp.crearRegla(nueva.trim());
@@ -550,6 +584,24 @@ function Reglas() {
           Cada regla entra a la cabeza del agente desde su próximo mensaje. Escríbelas como se las dirías a un empleado nuevo.
         </p>
       </div>
+      <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-2">
+        <p className="text-sm font-semibold text-amber-900">🧽 Que aprenda de cómo respondes tú</p>
+        <p className="text-xs text-amber-900/80">
+          Lee tus chats y propone reglas. Entran <b>pausadas</b>: activa solo las que estén bien. Para chats viejos:
+          en la app del celular abre el chat → Más → Exportar chat → Sin archivos, y súbelo aquí (.txt o .zip).
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button disabled={aprendiendo} onClick={() => esponja(() => whatsapp.aprender(7))}
+            className="rounded-lg bg-[#0d4a45] text-white text-xs font-semibold px-3 py-2 disabled:opacity-40">
+            {aprendiendo ? 'Leyendo…' : 'Aprender de mis chats de la última semana'}
+          </button>
+          <label className={`rounded-lg border border-[#0d4a45] text-[#0d4a45] text-xs font-semibold px-3 py-2 cursor-pointer ${aprendiendo ? 'opacity-40 pointer-events-none' : ''}`}>
+            Subir chats exportados
+            <input type="file" accept=".txt,.zip" multiple className="hidden"
+              onChange={(e) => e.target.files?.length && esponja(() => whatsapp.aprenderArchivo(e.target.files!))} />
+          </label>
+        </div>
+      </div>
       <div className="flex gap-2">
         <input value={nueva} onChange={(e) => setNueva(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && crear()}
           placeholder="Ej: Si preguntan por Chunky, recuerda que el de 4 kg rinde más."
@@ -562,7 +614,7 @@ function Reglas() {
           <div key={r.id} className="py-3 flex items-start gap-3">
             <button onClick={() => alternar(r)}
               className={`mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${r.activa ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-500'}`}>
-              {r.activa ? 'Activa' : 'Pausada'}
+              {r.activa ? 'Activa' : (r.creada_por || '').startsWith('aprendizaje') ? 'Propuesta · activar' : 'Pausada'}
             </button>
             <p className={`flex-1 text-sm ${r.activa ? 'text-gray-800' : 'text-gray-400 line-through'}`}>{r.texto}</p>
             <button onClick={() => borrar(r)} className="text-gray-300 hover:text-red-500" aria-label="Borrar"><Trash2 className="h-4 w-4" /></button>
