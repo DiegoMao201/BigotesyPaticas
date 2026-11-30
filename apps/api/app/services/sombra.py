@@ -1,0 +1,224 @@
+"""Modo sombra (30-nov-2026).
+
+Diego: *"podríamos ver lo que el agente contestaría y compararlo con lo que vamos
+respondiendo realmente, y así el agente aprendería de forma única… lo verá todo y
+aprenderá todo como debe ser, cliente por cliente, y hasta los que no son clientes"*.
+
+1. Un cliente escribe y Angela NO contesta (modo prueba, o el chat es de Diego):
+   espera 25 s a que el cliente termine de escribir y redacta en silencio lo que habría
+   respondido, viendo el chat tal como estaba en ese momento. No se guarda en el chat,
+   no se envía, no avisa a nadie: queda en wa.sombra.
+2. Cuando Diego contesta de verdad (celular o admin), Haiku compara las dos respuestas:
+   igual, parecida o distinta; quién lo hizo mejor; si Angela se habría equivocado; y la
+   lección. Si Diego nunca contestó, queda "sin respuesta": Angela sí habría contestado.
+3. Las diferencias entran a la esponja de cada hora como ejemplos para proponer reglas.
+
+Nada sale por WhatsApp: no gasta de los 1.000 mensajes. Cada borrador y cada comparación
+quedan anotados en wa.uso_ia (tareas "sombra" y "sombra_comparar").
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import uuid
+from datetime import datetime, timedelta
+
+from sqlalchemy import select, text
+
+from app.db import AsyncSessionLocal
+from app.models.whatsapp import WaConversacion, WaMensaje
+
+log = logging.getLogger(__name__)
+
+ESPERA = 25           # s: que el cliente termine de escribir
+MAX_POR_DIA = 500     # tope de borradores al día (costo medido ≈ US$0,0005 cada uno)
+MODELO = "claude-haiku-5-5"
+_tareas: set[asyncio.Task] = set()
+
+
+def _tz():
+    from app.services.agente_whatsapp import TZ
+    return TZ
+
+
+async def activa(db) -> bool:
+    v = (await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'sombra'"))).scalar()
+    return v is not False
+
+
+def programar(conv_id: uuid.UUID, msj_id: uuid.UUID) -> None:
+    t = asyncio.create_task(_borrador_luego(conv_id, msj_id))
+    _tareas.add(t)
+    t.add_done_callback(_tareas.discard)
+
+
+async def _borrador_luego(conv_id: uuid.UUID, msj_id: uuid.UUID) -> None:
+    from app.services import agente_whatsapp as ag
+
+    await asyncio.sleep(ESPERA)
+    async with AsyncSessionLocal() as db:
+        try:
+            ultimo = (await db.execute(select(WaMensaje).where(
+                WaMensaje.conversacion_id == conv_id, WaMensaje.direccion == "in")
+                .order_by(WaMensaje.created_at.desc()).limit(1))).scalar_one_or_none()
+            if ultimo is None or ultimo.id != msj_id:
+                return  # el cliente siguió escribiendo: lo redacta la tarea del último mensaje
+            if not (await db.execute(text("SELECT pg_try_advisory_xact_lock(hashtext(:k))"),
+                                     {"k": f"sombra:{conv_id}"})).scalar():
+                return
+            if not await activa(db):
+                return
+            hoy = (await db.execute(text(
+                "SELECT count(*) FROM wa.sombra WHERE created_at > now() - interval '24 hours'"))).scalar_one()
+            if hoy >= MAX_POR_DIA:
+                log.warning("SOMBRA · tope diario alcanzado")
+                return
+            conv = await db.get(WaConversacion, conv_id)
+            if conv is None or conv.canal != "whatsapp" or (conv.datos or {}).get("tipo", "cliente") != "cliente":
+                return
+            # Notas de voz recientes: que Angela las "oiga" igual que lo haría de verdad.
+            for a in (await db.execute(select(WaMensaje).where(
+                    WaMensaje.conversacion_id == conv_id, WaMensaje.tipo == "audio", WaMensaje.texto.is_(None),
+                    WaMensaje.direccion == "in").order_by(WaMensaje.created_at.desc()).limit(3))).scalars().all():
+                await ag.transcribir(db, a)
+            at_cliente = ultimo.created_at
+            m = await ag.responder(db, conv, enviar=False, sombra=True, hasta=at_cliente)
+            if m is None or not (m.texto or "").strip():
+                return
+            u = m.uso or {}
+            herramientas = {"usadas": u.get("herramientas", []), "fotos": u.get("fotos", []),
+                            "paso_a_diego": u.get("paso_a_diego"),
+                            "guardias": [x for x in u.get("trazas", []) if str(x.get("h", "")).startswith("guardia")]}
+        except Exception:  # noqa: BLE001
+            log.exception("SOMBRA · no se pudo redactar el borrador de %s", conv_id)
+            await db.rollback()
+            return
+    async with AsyncSessionLocal() as db:
+        await db.execute(text("""
+            INSERT INTO wa.sombra (conversacion_id, mensaje_id, at_cliente, borrador, herramientas)
+            VALUES (:c, :m, :a, :b, CAST(:h AS jsonb))"""),
+            {"c": conv_id, "m": msj_id, "a": at_cliente, "b": m.texto[:4000],
+             "h": json.dumps(herramientas, ensure_ascii=False, default=str)})
+        await db.commit()
+    log.info("SOMBRA · borrador para %s", conv_id)
+
+
+PROMPT_COMPARAR = """Comparas dos respuestas a un mismo cliente de *Bigotes y Paticas* (tienda de mascotas en Dosquebradas). La de DIEGO es la real (el dueño, conoce la tienda). La de ANGELA es la que habría enviado el agente, que NO se envió.
+Hoy es {hoy}.
+
+Decide:
+- "veredicto": "igual" (dicen lo mismo en lo importante: mismo producto, precio, decisión), "parecida" (mismo rumbo con diferencias menores) o "distinta" (otra decisión, otro producto, otro precio, o una dice algo que la otra no).
+- "mejor": "diego", "angela" o "empate", pensando en vender y atender bien SIN inventar.
+- "error_angela": si Angela se habría equivocado (precio o producto distinto al de Diego, prometer algo que Diego no prometió, decir algo falso, sonar a robot, no responder lo que preguntaron), dilo concreto. Si no, "".
+- "leccion": una regla corta y reutilizable que Angela debe aprender de Diego para la próxima (cómo responde, qué ofrece, qué pregunta, su tono). Sin precios ni existencias (cambian). Si no hay nada que aprender, "".
+Diego a veces responde con acciones fuera del chat (manda el domicilio, llama): júzgalo por lo que se ve.
+
+Responde SOLO con JSON: {{"veredicto": "...", "mejor": "...", "error_angela": "...", "leccion": "..."}}"""
+
+
+def _txt(m: WaMensaje) -> str:
+    desc = (m.media or {}).get("descripcion")
+    if m.tipo in ("image", "sticker"):
+        return f"[{'foto' if m.tipo == 'image' else 'sticker'}: {desc or 'sin leer'}]" + (f" {m.texto}" if m.texto else "")
+    if m.tipo == "audio":
+        return f"[nota de voz] {m.texto or ''}"
+    return m.texto or f"[{m.tipo}]"
+
+
+async def comparar_pendientes(limite: int = 30) -> dict:
+    """Compara los borradores cuyo momento ya pasó. Lo llama el barrido cada 10 min."""
+    from app.services import uso_ia
+    from app.services.agente_whatsapp import _cliente_claude
+    from app.services.claude import a_json
+
+    r = {"comparados": 0, "sin_respuesta": 0, "reemplazados": 0}
+    ahora = datetime.now(_tz())
+    async with AsyncSessionLocal() as db:
+        filas = (await db.execute(text("""
+            SELECT id, conversacion_id, at_cliente, borrador, herramientas FROM wa.sombra
+            WHERE veredicto IS NULL ORDER BY at_cliente LIMIT :l"""), {"l": limite})).mappings().all()
+    for f in filas:
+        async with AsyncSessionLocal() as db:
+            try:
+                despues = (await db.execute(select(WaMensaje).where(
+                    WaMensaje.conversacion_id == f["conversacion_id"], WaMensaje.created_at > f["at_cliente"],
+                    WaMensaje.tipo != "reaction").order_by(WaMensaje.created_at).limit(40))).scalars().all()
+                reales, cerrado = [], False
+                for m in despues:
+                    if m.direccion == "in":
+                        if reales:
+                            cerrado = True
+                            break
+                        continue  # el cliente siguió escribiendo antes de que Diego contestara
+                    if m.autor in ("diego", "admin"):
+                        reales.append(m)
+                # ¿hay un borrador más nuevo para el mismo momento (el cliente escribió más antes de Diego)?
+                primero_real = reales[0].created_at if reales else ahora
+                mas_nuevo = (await db.execute(text("""
+                    SELECT 1 FROM wa.sombra WHERE conversacion_id = :c AND at_cliente > :a AND at_cliente < :p LIMIT 1"""),
+                    {"c": f["conversacion_id"], "a": f["at_cliente"], "p": primero_real})).first()
+                if mas_nuevo:
+                    await db.execute(text("UPDATE wa.sombra SET veredicto = 'reemplazado', comparado_at = now() WHERE id = :i"),
+                                     {"i": f["id"]})
+                    await db.commit()
+                    r["reemplazados"] += 1
+                    continue
+                if not reales:
+                    if ahora - f["at_cliente"] > timedelta(hours=24):
+                        await db.execute(text("""UPDATE wa.sombra SET veredicto = 'sin_respuesta', mejor = 'angela',
+                            comparado_at = now() WHERE id = :i"""), {"i": f["id"]})
+                        await db.commit()
+                        r["sin_respuesta"] += 1
+                    continue
+                if not cerrado and ahora - reales[-1].created_at < timedelta(minutes=15):
+                    continue  # Diego sigue contestando: se espera a que termine
+                antes = list(reversed((await db.execute(select(WaMensaje).where(
+                    WaMensaje.conversacion_id == f["conversacion_id"], WaMensaje.created_at <= f["at_cliente"],
+                    WaMensaje.tipo != "reaction").order_by(WaMensaje.created_at.desc()).limit(12))).scalars().all()))
+                contexto = "\n".join(("CLIENTE: " if m.direccion == "in" else "TIENDA: ") + _txt(m) for m in antes)
+                h = f["herramientas"] or {}
+                extra = []
+                if h.get("fotos"):
+                    extra.append(f"(Angela también habría mandado {len(h['fotos'])} foto(s) de productos)")
+                if h.get("paso_a_diego"):
+                    extra.append(f"(Angela habría pasado el chat a Diego: {h['paso_a_diego']})")
+                real = "\n".join(_txt(m) for m in reales)
+                entrada = (f"CHAT HASTA ESE MOMENTO:\n{contexto}\n\nRESPUESTA REAL DE DIEGO:\n{real}\n\n"
+                           f"RESPUESTA QUE HABRÍA DADO ANGELA:\n{f['borrador']}\n" + "\n".join(extra))
+                resp = await _cliente_claude().messages.create(
+                    model=MODELO, max_tokens=3000, thinking={"type": "adaptive"}, output_config={"effort": "low"},
+                    system=PROMPT_COMPARAR.format(hoy=f"{ahora:%A %d/%m/%Y}"),
+                    messages=[{"role": "user", "content": entrada}])
+                await uso_ia.anotar("sombra_comparar", MODELO, resp.usage, f["conversacion_id"])
+                j = a_json("".join(b.text for b in resp.content if b.type == "text"))
+                await db.execute(text("""
+                    UPDATE wa.sombra SET respuesta_real = :r, at_real = :ar, veredicto = :v, mejor = :m,
+                        error_angela = :e, leccion = :l, comparado_at = now() WHERE id = :i"""),
+                    {"r": real[:4000], "ar": reales[0].created_at,
+                     "v": j.get("veredicto") if j.get("veredicto") in ("igual", "parecida", "distinta") else "distinta",
+                     "m": j.get("mejor") if j.get("mejor") in ("angela", "diego", "empate") else "diego",
+                     "e": (j.get("error_angela") or "")[:600] or None, "l": (j.get("leccion") or "")[:600] or None,
+                     "i": f["id"]})
+                await db.commit()
+                r["comparados"] += 1
+            except Exception:  # noqa: BLE001
+                log.exception("SOMBRA · no se pudo comparar %s", f["id"])
+                await db.rollback()
+    return r
+
+
+async def para_la_esponja(db, desde: datetime) -> str:
+    """Las diferencias de la última hora, como ejemplos para que la esponja proponga reglas."""
+    filas = (await db.execute(text("""
+        SELECT borrador, respuesta_real, error_angela, leccion FROM wa.sombra
+        WHERE comparado_at > :d AND veredicto IN ('parecida', 'distinta') AND respuesta_real IS NOT NULL
+        ORDER BY comparado_at LIMIT 25"""), {"d": desde})).all()
+    if not filas:
+        return ""
+    partes = ["\n\n--- COMPARACIONES DEL MODO SOMBRA (lo que Angela habría dicho vs. lo que contestó Diego) ---"]
+    for b, real, err, lec in filas:
+        partes.append(f"ANGELA HABRÍA DICHO: {b[:600]}\nDIEGO CONTESTÓ: {real[:600]}"
+                      + (f"\nERROR DE ANGELA: {err}" if err else "") + (f"\nLECCIÓN: {lec}" if lec else ""))
+    return "\n\n".join(partes)

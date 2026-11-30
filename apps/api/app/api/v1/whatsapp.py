@@ -31,6 +31,7 @@ from app.models.crm import Customer
 from app.models.whatsapp import WaConversacion, WaMensaje, WaRegla
 from app.services import agente_whatsapp as agente
 from app.services import pendientes as pend
+from app.services import sombra
 from app.services import whatsapp_cloud as wa
 
 log = logging.getLogger(__name__)
@@ -181,8 +182,11 @@ async def _entrantes(db, v: dict) -> None:
         conv.ultimo_entrante_at = conv.ultimo_mensaje_at = ahora
         conv.no_leidos = (conv.no_leidos or 0) + 1
         await db.flush()
-        if agente.puede_contestar(aj, tel):
+        pausado = conv.modo == "humano" or bool(conv.pausado_hasta and conv.pausado_hasta > ahora)
+        if agente.puede_contestar(aj, tel) and not pausado:
             _lanzar(agente.atender(conv.id, msj.id))
+        elif (conv.datos or {}).get("tipo", "cliente") == "cliente":
+            sombra.programar(conv.id, msj.id)  # Angela redacta en silencio lo que habría dicho
         elif tipo == "audio":
             _lanzar(_transcribir_luego(msj.id))  # aunque el agente no conteste: la bandeja y los pendientes la leen
         pend.revisar_luego(conv.id)
@@ -403,7 +407,11 @@ async def conversacion(conv_id: uuid.UUID, db: DBSession) -> dict:
             "cliente": ({"id": str(cliente.id), "nombre": cliente.full_name, "cedula": cliente.document_id,
                          "correo": cliente.email, "direccion": cliente.address} if cliente else None),
             "ventana_abierta": ventana,
-            "mensajes": [_msj_out(m) for m in reversed(msjs)]}
+            "mensajes": [_msj_out(m) for m in reversed(msjs)],
+            "sombras": [dict(x) | {"at_cliente": x["at_cliente"].isoformat()} for x in (await db.execute(text("""
+                SELECT id, mensaje_id::text AS mensaje_id, at_cliente, borrador, veredicto, mejor, error_angela, leccion,
+                       calificacion_diego FROM wa.sombra WHERE conversacion_id = :c ORDER BY at_cliente DESC LIMIT 60"""),
+                {"c": c.id})).mappings().all()]}
 
 
 class TextoIn(BaseModel):
@@ -923,3 +931,74 @@ async def borrar_jerga(i: int, db: DBSession) -> list[dict]:
         lista.pop(i)
         await _guardar_jerga(db, lista)
     return lista
+
+
+# ── Modo sombra ─────────────────────────────────────────────────────────────
+@router.get("/sombra")
+async def ver_sombra(db: DBSession, dias: int = 7, filtro: str = "todas") -> dict:
+    dias = max(1, min(dias, 90))
+    est = dict((await db.execute(text("""
+        SELECT coalesce(veredicto, 'esperando'), count(*) FROM wa.sombra
+        WHERE at_cliente > now() - make_interval(days => :d) GROUP BY 1"""), {"d": dias})).all())
+    mejor = dict((await db.execute(text("""
+        SELECT mejor, count(*) FROM wa.sombra WHERE at_cliente > now() - make_interval(days => :d)
+          AND veredicto IN ('igual', 'parecida', 'distinta') GROUP BY 1"""), {"d": dias})).all())
+    errores = (await db.execute(text("""
+        SELECT count(*) FROM wa.sombra WHERE at_cliente > now() - make_interval(days => :d) AND error_angela IS NOT NULL"""),
+        {"d": dias})).scalar_one()
+    cal = dict((await db.execute(text("""
+        SELECT calificacion_diego, count(*) FROM wa.sombra WHERE at_cliente > now() - make_interval(days => :d)
+          AND calificacion_diego IS NOT NULL GROUP BY 1"""), {"d": dias})).all())
+    cond = {"todas": "veredicto IS DISTINCT FROM 'reemplazado'", "distintas": "veredicto = 'distinta'",
+            "errores": "error_angela IS NOT NULL", "sin_respuesta": "veredicto = 'sin_respuesta'",
+            "esperando": "veredicto IS NULL"}.get(filtro, "TRUE")
+    filas = (await db.execute(text(f"""
+        SELECT s.id, s.conversacion_id::text AS conversacion_id, s.at_cliente, s.borrador, s.herramientas, s.respuesta_real,
+               s.veredicto, s.mejor, s.error_angela, s.leccion, s.calificacion_diego,
+               coalesce(c.datos->>'contacto', cu.full_name, c.nombre_perfil, c.telefono) AS nombre,
+               (SELECT string_agg(coalesce(m.texto, '[' || m.tipo || ']'), ' / ' ORDER BY m.created_at)
+                  FROM (SELECT * FROM wa.mensajes m2 WHERE m2.conversacion_id = s.conversacion_id AND m2.direccion = 'in'
+                          AND m2.created_at <= s.at_cliente ORDER BY m2.created_at DESC LIMIT 3) m) AS cliente_dijo
+        FROM wa.sombra s JOIN wa.conversaciones c ON c.id = s.conversacion_id
+        LEFT JOIN crm.customers cu ON cu.id = c.customer_id
+        WHERE s.at_cliente > now() - make_interval(days => :d) AND {cond}
+        ORDER BY s.at_cliente DESC LIMIT 120"""), {"d": dias})).mappings().all()
+    comparadas = sum(est.get(k, 0) for k in ("igual", "parecida", "distinta"))
+    return {
+        "activa": await sombra.activa(db), "dias": dias, "estados": est, "mejor": mejor, "errores": errores,
+        "calificaciones": cal, "comparadas": comparadas,
+        "parecido": round(100 * (est.get("igual", 0) + est.get("parecida", 0)) / comparadas, 1) if comparadas else None,
+        "filas": [dict(f) | {"at_cliente": f["at_cliente"].isoformat()} for f in filas],
+    }
+
+
+class SombraOnIn(BaseModel):
+    activa: bool
+
+
+@router.put("/sombra")
+async def prender_sombra(payload: SombraOnIn, db: DBSession) -> dict:
+    await db.execute(text("""INSERT INTO wa.ajustes (clave, valor) VALUES ('sombra', CAST(:v AS jsonb))
+        ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor"""), {"v": json.dumps(payload.activa)})
+    await db.commit()
+    return {"activa": payload.activa}
+
+
+class CalificarIn(BaseModel):
+    calificacion: str = Field(pattern="^(bien|mal)$")
+    nota: str | None = Field(default=None, max_length=500)
+
+
+@router.post("/sombra/{sid}/calificar")
+async def calificar_sombra(sid: int, payload: CalificarIn, db: DBSession, user: CurrentUser) -> dict:
+    """Diego dice si lo que Angela habría contestado estaba bien o mal. Si estaba mal y
+    escribe cómo debía ser, queda como regla propuesta (pausada) para aprobar."""
+    fila = (await db.execute(text("SELECT borrador FROM wa.sombra WHERE id = :i"), {"i": sid})).first()
+    if not fila:
+        raise HTTPException(404, "No existe")
+    await db.execute(text("UPDATE wa.sombra SET calificacion_diego = :c WHERE id = :i"),
+                     {"c": payload.calificacion, "i": sid})
+    if payload.calificacion == "mal" and (payload.nota or "").strip():
+        db.add(WaRegla(texto=payload.nota.strip()[:1000], activa=False, creada_por=f"modo sombra · {user.email}"))
+    await db.commit()
+    return {"ok": True}

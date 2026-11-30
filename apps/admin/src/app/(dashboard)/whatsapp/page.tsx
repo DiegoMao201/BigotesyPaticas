@@ -23,10 +23,11 @@ import {
   RotateCcw, Search, Send, Sparkles, Trash2, User, UserCheck,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { whatsapp, type WaCalendario, type WaConversacion, type WaMensaje, type WaPendiente, type WaRegla, type WaRevision } from '@/lib/api';
+import { whatsapp, type WaCalendario, type WaConversacion, type WaMensaje, type WaPendiente, type WaRegla, type WaRevision, type WaSombra } from '@/lib/api';
 
 const FILTROS = [
   { v: 'porcumplir', t: '📌 Por cumplir' },
+  { v: 'sombra', t: '👥 Modo sombra' },
   { v: 'pendientes', t: 'Te necesitan' },
   { v: 'todas', t: 'Todos' },
   { v: 'whatsapp', t: 'WhatsApp' },
@@ -63,7 +64,7 @@ export default function WhatsAppPage() {
   const lista = useQuery({
     queryKey: ['wa-convs', filtro, q],
     queryFn: () => whatsapp.conversaciones(filtro, q),
-    enabled: !['reglas', 'calendario', 'porcumplir', 'control'].includes(filtro),
+    enabled: !['reglas', 'calendario', 'porcumplir', 'control', 'sombra'].includes(filtro),
     refetchInterval: 15_000,
   });
 
@@ -99,6 +100,10 @@ export default function WhatsAppPage() {
         <PorCumplir onAbrir={(id) => setSel(id)} />
       ) : filtro === 'porcumplir' && sel ? (
         <Chat id={sel} onVolver={() => setSel(null)} volverTexto="← Por cumplir" />
+      ) : filtro === 'sombra' && !sel ? (
+        <Sombra onAbrir={(id) => setSel(id)} />
+      ) : filtro === 'sombra' && sel ? (
+        <Chat id={sel} onVolver={() => setSel(null)} volverTexto="← Modo sombra" />
       ) : filtro === 'control' ? (
         <Control />
       ) : filtro === 'reglas' ? (
@@ -286,7 +291,12 @@ function Chat({ id, onVolver, volverTexto }: { id: string; onVolver: () => void;
       )}
 
       <div className="flex-1 overflow-y-auto p-4 space-y-2 bg-[#f4f1ea]">
-        {data.mensajes.map((m) => <Burbuja key={m.id} m={m} onCambio={refetch} />)}
+        {data.mensajes.map((m) => (
+          <div key={m.id} className="space-y-2">
+            <Burbuja m={m} onCambio={refetch} />
+            {data.sombras?.filter((x) => x.mensaje_id === m.id && x.veredicto !== 'reemplazado').map((x) => <BurbujaSombra key={x.id} x={x} />)}
+          </div>
+        ))}
         <div ref={fin} />
       </div>
 
@@ -1132,5 +1142,137 @@ function Jerga() {
         {!data?.length && <li className="py-2 text-xs text-gray-400">Todavía nada.</li>}
       </ul>
     </section>
+  );
+}
+
+
+// ── Modo sombra ─────────────────────────────────────────────────────────────
+const VEREDICTO: Record<string, { t: string; cls: string }> = {
+  igual: { t: 'Igual que tú', cls: 'bg-emerald-100 text-emerald-800' },
+  parecida: { t: 'Parecida', cls: 'bg-sky-100 text-sky-800' },
+  distinta: { t: 'Distinta', cls: 'bg-amber-100 text-amber-900' },
+  sin_respuesta: { t: 'Tú no alcanzaste a contestar', cls: 'bg-violet-100 text-violet-800' },
+  reemplazado: { t: 'Reemplazada', cls: 'bg-gray-100 text-gray-500' },
+};
+
+function BurbujaSombra({ x }: { x: WaSombra }) {
+  const v = x.veredicto ? VEREDICTO[x.veredicto] : { t: 'Esperando tu respuesta', cls: 'bg-gray-100 text-gray-600' };
+  return (
+    <div className="flex justify-end">
+      <div className="max-w-[85%] md:max-w-[70%] rounded-2xl px-3 py-2 border-2 border-dashed border-[#187f77]/40 bg-white/70">
+        <p className="text-[10px] font-bold uppercase tracking-wide text-[#187f77] mb-0.5 flex items-center gap-1.5">
+          👥 Angela habría dicho (no se envió) <span className={`rounded-full px-1.5 py-0.5 normal-case ${v.cls}`}>{v.t}</span>
+        </p>
+        <p className="text-sm text-gray-700 whitespace-pre-wrap">{x.borrador}</p>
+        {x.error_angela && <p className="mt-1 text-xs text-red-700">⚠️ {x.error_angela}</p>}
+        {x.leccion && <p className="mt-1 text-xs text-gray-500">💡 {x.leccion}</p>}
+      </div>
+    </div>
+  );
+}
+
+function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
+  const qc = useQueryClient();
+  const [dias, setDias] = useState(7);
+  const [filtro, setFiltro] = useState('todas');
+  const { data, refetch } = useQuery({ queryKey: ['wa-sombra', dias, filtro], queryFn: () => whatsapp.sombra(dias, filtro), refetchInterval: 30_000 });
+  if (!data) return <div className="bg-white rounded-2xl shadow-sm p-6 text-sm text-gray-400">Cargando…</div>;
+  const e = data.estados;
+
+  async function calificar(x: WaSombra, c: 'bien' | 'mal') {
+    let nota: string | undefined;
+    if (c === 'mal') {
+      const r = window.prompt('¿Cómo debió responder Angela? (opcional: queda como regla propuesta para que la apruebes)');
+      if (r === null) return;
+      nota = r.trim() || undefined;
+    }
+    await whatsapp.calificarSombra(x.id, c, nota);
+    toast.success(c === 'bien' ? 'Anotado: Angela lo hizo bien' : nota ? 'Anotado, y quedó como regla propuesta' : 'Anotado');
+    refetch();
+    qc.invalidateQueries({ queryKey: ['wa-reglas'] });
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-2xl bg-white shadow-sm p-4 flex flex-wrap items-start justify-between gap-3">
+        <p className="text-sm text-gray-600 max-w-3xl">
+          Cada vez que un cliente escribe y Angela no contesta, ella redacta en silencio lo que habría dicho. Cuando tú contestas,
+          comparo las dos respuestas y saco la lección. <b>Nada se envía</b>: no gasta de los 1.000 mensajes.
+        </p>
+        <button
+          onClick={async () => { await whatsapp.prenderSombra(!data.activa); refetch(); }}
+          className={`rounded-xl text-xs font-semibold px-3 py-2 ${data.activa ? 'bg-[#187f77] text-white' : 'border border-gray-200'}`}
+        >
+          {data.activa ? 'Modo sombra: encendido' : 'Modo sombra: apagado'}
+        </button>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {[1, 7, 30].map((d) => (
+          <button key={d} onClick={() => setDias(d)} className={`rounded-full px-3 py-1 text-xs font-semibold ${dias === d ? 'bg-[#0d4a45] text-white' : 'bg-white border border-gray-200 text-gray-600'}`}>
+            {d === 1 ? 'Hoy' : `${d} días`}
+          </button>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        <Dato t="Se parece a ti" v={data.parecido == null ? '—' : `${data.parecido}%`} sub={`${data.comparadas} respuestas comparadas`} />
+        <Dato t="Igual / parecida / distinta" v={`${e.igual ?? 0} / ${e.parecida ?? 0} / ${e.distinta ?? 0}`} />
+        <Dato t="Se habría equivocado" v={String(data.errores)} alerta={data.errores > 0} />
+        <Dato t="Tú no alcanzaste a contestar" v={String(e.sin_respuesta ?? 0)} sub="ahí Angela sí habría respondido" />
+        <Dato t="Esperando tu respuesta" v={String(e.esperando ?? 0)} />
+      </div>
+      <p className="text-xs text-gray-500">
+        Mejor respuesta según la comparación: tú {data.mejor.diego ?? 0} · Angela {data.mejor.angela ?? 0} · empate {data.mejor.empate ?? 0}.
+        Tus calificaciones: bien {data.calificaciones.bien ?? 0} · mal {data.calificaciones.mal ?? 0}.
+      </p>
+
+      <div className="flex flex-wrap gap-2">
+        {[['todas', 'Todas'], ['distintas', 'Distintas'], ['errores', 'Se habría equivocado'], ['sin_respuesta', 'No alcanzaste'], ['esperando', 'Esperando']].map(([v, t]) => (
+          <button key={v} onClick={() => setFiltro(v)} className={`rounded-full px-3 py-1 text-xs font-semibold ${filtro === v ? 'bg-[#187f77] text-white' : 'bg-white border border-gray-200 text-gray-600'}`}>{t}</button>
+        ))}
+      </div>
+
+      {!data.filas.length && (
+        <div className="bg-white rounded-2xl shadow-sm p-8 text-center text-sm text-gray-400">
+          Todavía no hay comparaciones. Apenas un cliente escriba, Angela empieza a redactar en silencio. 🐾
+        </div>
+      )}
+      <div className="space-y-3">
+        {data.filas.map((x) => {
+          const v = x.veredicto ? VEREDICTO[x.veredicto] : { t: 'Esperando tu respuesta', cls: 'bg-gray-100 text-gray-600' };
+          return (
+            <div key={x.id} className="rounded-2xl bg-white shadow-sm p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="font-semibold text-gray-800">{x.nombre}</p>
+                <span className={`rounded-full text-[10px] font-bold px-2 py-0.5 ${v.cls}`}>{v.t}</span>
+                {x.mejor && x.veredicto !== 'sin_respuesta' && <span className="text-[11px] text-gray-500">mejor: {x.mejor === 'diego' ? 'tú' : x.mejor === 'angela' ? 'Angela' : 'empate'}</span>}
+                <span className="ml-auto text-[11px] text-gray-400">{hora(x.at_cliente)}</span>
+              </div>
+              {x.cliente_dijo && <p className="mt-2 text-sm text-gray-600">🗨️ <i>“{x.cliente_dijo}”</i></p>}
+              <div className="mt-2 grid grid-cols-1 md:grid-cols-2 gap-2">
+                <div className="rounded-xl border-2 border-dashed border-[#187f77]/40 p-2.5">
+                  <p className="text-[10px] font-bold uppercase text-[#187f77]">👥 Angela habría dicho</p>
+                  <p className="text-sm text-gray-700 whitespace-pre-wrap">{x.borrador}</p>
+                  {!!x.herramientas?.fotos?.length && <p className="text-[11px] text-gray-400 mt-1">+ {x.herramientas.fotos.length} foto(s) de productos</p>}
+                  {x.herramientas?.paso_a_diego && <p className="text-[11px] text-gray-400 mt-1">+ te habría pasado el chat: {x.herramientas.paso_a_diego}</p>}
+                </div>
+                <div className="rounded-xl bg-sky-50 p-2.5">
+                  <p className="text-[10px] font-bold uppercase text-sky-800">🧑 Tú contestaste</p>
+                  <p className="text-sm text-gray-700 whitespace-pre-wrap">{x.respuesta_real || (x.veredicto === 'sin_respuesta' ? 'No contestaste en 24 horas.' : '…')}</p>
+                </div>
+              </div>
+              {x.error_angela && <p className="mt-2 text-xs text-red-700">⚠️ Se habría equivocado: {x.error_angela}</p>}
+              {x.leccion && <p className="mt-1 text-xs text-gray-600">💡 Lección: {x.leccion}</p>}
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button onClick={() => onAbrir(x.conversacion_id!)} className="rounded-xl border border-gray-200 text-xs font-semibold px-3 py-1.5">Ver chat</button>
+                <button onClick={() => calificar(x, 'bien')} className={`rounded-xl text-xs font-semibold px-3 py-1.5 ${x.calificacion_diego === 'bien' ? 'bg-emerald-600 text-white' : 'border border-gray-200'}`}>👍 Bien dicho</button>
+                <button onClick={() => calificar(x, 'mal')} className={`rounded-xl text-xs font-semibold px-3 py-1.5 ${x.calificacion_diego === 'mal' ? 'bg-red-600 text-white' : 'border border-gray-200'}`}>👎 Así no</button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
   );
 }

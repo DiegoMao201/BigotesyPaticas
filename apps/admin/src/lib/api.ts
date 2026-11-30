@@ -2752,6 +2752,17 @@ export interface WaRevision {
   cambiaron?: { nombre: string; que: string }[];
   listos?: { nombre: string; que: string }[];
 }
+export interface WaSombra {
+  id: number; conversacion_id?: string; mensaje_id?: string | null; at_cliente: string; borrador: string;
+  herramientas?: { usadas?: string[]; fotos?: string[]; paso_a_diego?: string | null } | null;
+  respuesta_real?: string | null; veredicto: 'igual' | 'parecida' | 'distinta' | 'sin_respuesta' | 'reemplazado' | null;
+  mejor: 'angela' | 'diego' | 'empate' | null; error_angela: string | null; leccion: string | null;
+  calificacion_diego: 'bien' | 'mal' | null; nombre?: string; cliente_dijo?: string | null;
+}
+export interface WaSombraResumen {
+  activa: boolean; dias: number; estados: Record<string, number>; mejor: Record<string, number>; errores: number;
+  calificaciones: Record<string, number>; comparadas: number; parecido: number | null; filas: WaSombra[];
+}
 export interface WaJerga { dice: string; es: string; conversacion_id: string | null; por?: string; at?: string }
 export interface WaControl {
   dias: number;
@@ -2789,6 +2800,7 @@ export interface WaDetalle extends WaConversacion {
   cliente: { id: string; nombre: string; cedula: string | null; correo: string | null; direccion: string | null } | null;
   ventana_abierta: boolean;
   mensajes: WaMensaje[];
+  sombras?: WaSombra[];
 }
 export interface WaRegla { id: string; texto: string; activa: boolean; creada_por: string | null; created_at: string }
 export interface WaAjustes {
@@ -2823,6 +2835,10 @@ export const whatsapp = {
     api<{ ok: boolean }>(`/v1/admin/whatsapp/conversaciones/${id}/pendiente`, { method: 'POST', body: JSON.stringify({ accion, que, motivo }) }),
   control: (dias = 30) => api<WaControl>(`/v1/admin/whatsapp/control?dias=${dias}`),
   jerga: () => api<WaJerga[]>('/v1/admin/whatsapp/jerga'),
+  sombra: (dias = 7, filtro = 'todas') => api<WaSombraResumen>(`/v1/admin/whatsapp/sombra?dias=${dias}&filtro=${filtro}`),
+  prenderSombra: (activa: boolean) => api<{ activa: boolean }>('/v1/admin/whatsapp/sombra', { method: 'PUT', body: JSON.stringify({ activa }) }),
+  calificarSombra: (id: number, calificacion: 'bien' | 'mal', nota?: string) =>
+    api<{ ok: boolean }>(`/v1/admin/whatsapp/sombra/${id}/calificar`, { method: 'POST', body: JSON.stringify({ calificacion, nota }) }),
   ensenarJerga: (dice: string, es: string, conversacion_id?: string) =>
     api<WaJerga[]>('/v1/admin/whatsapp/jerga', { method: 'POST', body: JSON.stringify({ dice, es, conversacion_id }) }),
   borrarJerga: (i: number) => api<WaJerga[]>(`/v1/admin/whatsapp/jerga/${i}`, { method: 'DELETE' }),

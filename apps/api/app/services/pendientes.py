@@ -563,6 +563,8 @@ async def esponja_horaria() -> int:
                 f"{'CLIENTE' if m.direccion == 'in' else ('DIEGO' if m.autor in ('diego', 'admin') else 'ANGELA')}: "
                 + _linea(m).split(": ", 1)[-1] for m in msjs))
         texto = "\n\n".join(partes)
+        from app.services import sombra
+        texto += await sombra.para_la_esponja(db, desde)
         n = 0
         if len(texto) >= 200:
             n = len(await ag.aprender(db, texto, f"esponja automática · {ahora:%d/%m %H:%M}"))
@@ -608,6 +610,11 @@ async def bucle() -> None:
                             await vigilar_llegadas(db3)
                     except Exception:  # noqa: BLE001
                         log.exception("PENDIENTES · vigilar llegadas")
+                    try:
+                        from app.services import sombra
+                        await sombra.comparar_pendientes()
+                    except Exception:  # noqa: BLE001
+                        log.exception("SOMBRA · comparar")
                     try:
                         await esponja_horaria()
                     except Exception:  # noqa: BLE001

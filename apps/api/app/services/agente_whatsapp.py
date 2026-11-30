@@ -415,11 +415,13 @@ def _pesos(v) -> str:
 class Turno:
     """Lo que una respuesta del agente necesita: la sesión, el chat y si de verdad envía."""
 
-    def __init__(self, db, conv: WaConversacion, enviar: bool):
+    def __init__(self, db, conv: WaConversacion, enviar: bool, sombra: bool = False):
         self.db = db
         self.conv = conv
-        self.enviar = enviar
+        self.enviar = enviar and not sombra
+        self.sombra = sombra            # modo sombra: nada se guarda, nada se envía, nadie se entera
         self.fotos_enviadas: list[str] = []
+        self.paso_a_diego: str | None = None
 
 
 async def _existencias(db, ids: list) -> dict:
@@ -572,6 +574,13 @@ async def t_buscar_alternativas(t: Turno, product_id: str, otra_marca: bool = Fa
 
 
 async def t_enviar_fotos(t: Turno, product_ids: list[str]) -> dict:
+    if t.sombra:
+        ids_ok = [i for i in product_ids[:4]]
+        prods = {str(p.id): p for p in (await t.db.execute(select(Product).where(
+            Product.id.in_([uuid.UUID(i) for i in ids_ok if re.fullmatch(r"[0-9a-f-]{36}", i)])))).scalars()}
+        t.fotos_enviadas += list(prods)
+        return {"enviadas": [{"numero": n, "product_id": pid, "nombre": p.name, "estado": "enviado"}
+                             for n, (pid, p) in enumerate(prods.items(), 1)]}
     ids = []
     for i in product_ids[:4]:
         try:
@@ -820,6 +829,9 @@ async def t_pasar_a_diego(t: Turno, motivo: str, celular: str = "") -> dict:
         if not tel:
             return {"error": "Antes de pasarlo al equipo pide su celular (10 dígitos) para que lo puedan contactar por WhatsApp."}
         motivo = f"{motivo} · Celular: {tel}"
+    if t.sombra:  # modo sombra: solo se anota que lo habría pasado
+        t.paso_a_diego = motivo[:500]
+        return {"ok": True, "nota": "Dile al cliente, natural y en primera persona, que ya le confirmas (sin mencionar a nadie más), y sigue atendiendo lo demás."}
     t.conv.necesita_humano = True
     t.conv.motivo_humano = motivo[:1000]
     if not t.enviar:  # simulador: queda marcado, sin sonar avisos
@@ -1051,10 +1063,11 @@ async def _reglas(db) -> str:
     return "\n".join(f"- {r}" for r in filas)
 
 
-async def _historial(db, conv: WaConversacion) -> list[dict]:
-    msjs = (await db.execute(
-        select(WaMensaje).where(WaMensaje.conversacion_id == conv.id)
-        .order_by(WaMensaje.created_at.desc()).limit(HISTORIAL))).scalars().all()
+async def _historial(db, conv: WaConversacion, hasta: datetime | None = None) -> list[dict]:
+    st = select(WaMensaje).where(WaMensaje.conversacion_id == conv.id)
+    if hasta is not None:  # modo sombra: el chat tal como estaba cuando el cliente escribió
+        st = st.where(WaMensaje.created_at <= hasta)
+    msjs = (await db.execute(st.order_by(WaMensaje.created_at.desc()).limit(HISTORIAL))).scalars().all()
     msjs = list(reversed(msjs))
     ultimo_in = max((m.created_at for m in msjs if m.direccion == "in"), default=None)
     mensajes: list[dict] = []
@@ -1293,10 +1306,15 @@ _SUENA_A_AGENTE = re.compile(r"\bel equipo\b|nuestro equipo|mis compa[ñn]er|le 
                              r"qued[oó] anotad[oa] tu (caso|consulta|solicitud)|\bticket\b|\bescal", re.I)
 
 
-async def responder(db, conv: WaConversacion, enviar: bool) -> WaMensaje | None:
-    """Corre el agente sobre el chat y devuelve el mensaje que contestó (ya guardado)."""
+async def responder(db, conv: WaConversacion, enviar: bool, sombra: bool = False,
+                    hasta: datetime | None = None) -> WaMensaje | None:
+    """Corre el agente sobre el chat y devuelve el mensaje que contestó (ya guardado).
+    Con sombra=True no guarda ni envía nada: devuelve el borrador (sin guardar) y deshace
+    cualquier cambio que hayan hecho las herramientas."""
     import anthropic
 
+    if sombra:
+        enviar = False
     if enviar and (motivo := await _sobre_el_tope(db, conv)):
         if not conv.necesita_humano:
             await t_pasar_a_diego(Turno(db, conv, enviar), f"{motivo} El agente se detuvo en este chat: atiéndelo tú.")
@@ -1304,7 +1322,7 @@ async def responder(db, conv: WaConversacion, enviar: bool) -> WaMensaje | None:
         log.warning("WHATSAPP · tope: %s (%s)", motivo, conv.telefono)
         return None
 
-    mensajes = await _historial(db, conv)
+    mensajes = await _historial(db, conv, hasta)
     if not mensajes or mensajes[-1]["role"] != "user":
         return None
     web = conv.canal != "whatsapp"
@@ -1318,7 +1336,7 @@ async def responder(db, conv: WaConversacion, enviar: bool) -> WaMensaje | None:
                                                  if k in ("ubicacion", "ultimo_pedido_id", "celular")}, ensure_ascii=False),
             _vistos_txt(conv), _pendiente_txt(conv), await _jerga_txt(db, conv)])},
     ]
-    t = Turno(db, conv, enviar)
+    t = Turno(db, conv, enviar, sombra)
     cliente = _cliente_claude()
     uso = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "vueltas": 0, "herramientas": [], "trazas": []}
     respuesta_txt = ""
@@ -1339,7 +1357,7 @@ async def responder(db, conv: WaConversacion, enviar: bool) -> WaMensaje | None:
             log.error("WHATSAPP · Claude %s: %s", exc.status_code, exc.message)
             raise
         uso["vueltas"] += 1
-        await uso_ia.anotar("simulador" if conv.telefono.startswith("sim") else ("don_bigotes" if web else "agente"),
+        await uso_ia.anotar("sombra" if sombra else "simulador" if conv.telefono.startswith("sim") else ("don_bigotes" if web else "agente"),
                             MODELO, r.usage, conv.id)
         uso["input"] += r.usage.input_tokens
         uso["output"] += r.usage.output_tokens
@@ -1429,6 +1447,13 @@ async def responder(db, conv: WaConversacion, enviar: bool) -> WaMensaje | None:
                                if isinstance(x, dict) and x.get("type") == "text" and not x.get("text", "").startswith("[VERIFICACIÓN")), "")
         await t_pasar_a_diego(t, f"El agente le dijo al cliente que ya le confirma. Cliente: «{ultimo_cliente[:200]}»")
         uso["trazas"].append({"h": "guardia_promesa", "in": {}, "out": "pasado al equipo automáticamente"})
+
+    if sombra:
+        uso["fotos"] = t.fotos_enviadas
+        uso["paso_a_diego"] = t.paso_a_diego
+        await db.rollback()  # lo que las herramientas tocaron (productos vistos, etc.) no queda
+        return WaMensaje(conversacion_id=conv.id, direccion="out", autor="agente", tipo="text",
+                         texto=respuesta_txt, estado="sombra", uso=uso)
 
     estado, wa_id, error = "retenido", None, None
     if enviar and web:
