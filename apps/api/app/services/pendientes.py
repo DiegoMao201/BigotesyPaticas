@@ -608,7 +608,12 @@ async def esponja_horaria() -> int:
         log.info("ESPONJA · %s chats nuevos · %s reglas aprendidas", len(ids), n)
         fusion = (await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'reglas_fusion'"))).scalar()
         if not isinstance(fusion, str) or ahora - datetime.fromisoformat(fusion) > timedelta(hours=24):
-            if await ag.consolidar_reglas(db):
+            try:
+                fusionadas = await ag.consolidar_reglas(db)
+            except Exception:  # noqa: BLE001
+                log.exception("ESPONJA · falló la fusión de reglas")
+                fusionadas = 0
+            if fusionadas:
                 await db.execute(text("""INSERT INTO wa.ajustes (clave, valor) VALUES ('reglas_fusion', to_jsonb(CAST(:v AS text)))
                     ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor"""), {"v": ahora.isoformat()})
                 await db.commit()

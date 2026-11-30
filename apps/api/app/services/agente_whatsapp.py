@@ -1730,11 +1730,15 @@ async def consolidar_reglas(db, minimo: int = 40) -> int:
     from app.services.claude import a_json
 
     r = await _cliente_claude().messages.create(
-        model=MODELO, max_tokens=10000, thinking={"type": "adaptive"}, output_config={"effort": "high"},
+        model=MODELO, max_tokens=24000, thinking={"type": "adaptive"}, output_config={"effort": "medium"},
         system=PROMPT_CONSOLIDAR, messages=[{"role": "user", "content": "\n".join(f"- {x.texto}" for x in filas)}])
     await uso_ia.anotar("aprender", MODELO, r.usage)
-    nuevas = [x.strip() for x in a_json("".join(b.text for b in r.content if b.type == "text")).get("reglas", [])
-              if isinstance(x, str) and len(x.strip()) > 8 and not _REGLA_PROHIBIDA.search(x)]
+    try:
+        nuevas = [x.strip() for x in a_json("".join(b.text for b in r.content if b.type == "text")).get("reglas", [])
+                  if isinstance(x, str) and len(x.strip()) > 8 and not _REGLA_PROHIBIDA.search(x)]
+    except Exception:  # noqa: BLE001  (respuesta cortada o vacía: no se toca nada)
+        log.error("APRENDER · la fusión no devolvió JSON (stop=%s): no se aplica", r.stop_reason)
+        return 0
     if len(nuevas) < 10:
         log.error("APRENDER · consolidación sospechosa (%s reglas): no se aplica", len(nuevas))
         return 0
