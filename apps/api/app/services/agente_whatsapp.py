@@ -1451,8 +1451,9 @@ async def responder(db, conv: WaConversacion, enviar: bool, sombra: bool = False
     if sombra:
         uso["fotos"] = t.fotos_enviadas
         uso["paso_a_diego"] = t.paso_a_diego
+        conv_id = conv.id  # tras el rollback el objeto queda expirado: se lee antes
         await db.rollback()  # lo que las herramientas tocaron (productos vistos, etc.) no queda
-        return WaMensaje(conversacion_id=conv.id, direccion="out", autor="agente", tipo="text",
+        return WaMensaje(conversacion_id=conv_id, direccion="out", autor="agente", tipo="text",
                          texto=respuesta_txt, estado="sombra", uso=uso)
 
     estado, wa_id, error = "retenido", None, None
