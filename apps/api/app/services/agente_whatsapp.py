@@ -1028,6 +1028,73 @@ async def _ficha_cliente(db, conv: WaConversacion) -> str:
     return "\n".join(lineas)
 
 
+async def ejemplos_de_diego(db, conv: WaConversacion, texto_cliente: str, n: int = 6) -> list[dict]:
+    """Las respuestas REALES de Diego a los mensajes de clientes más parecidos a este
+    (30-nov-2026). Diego: *"de cada chat aprende, de cada chat copia… como si fuera yo
+    respondiendo"*. Primero las de este mismo cliente, luego las de cualquier cliente.
+    Parecido por trigramas (pg_trgm), sin IA: no cuesta nada."""
+    q = (texto_cliente or "").strip()[:300]
+    if len(q) < 4:
+        return []
+    filas = (await db.execute(text("""
+        WITH entrada AS (
+            SELECT m.id, m.conversacion_id, m.created_at, m.texto,
+                   similarity(unaccent(lower(m.texto)), unaccent(lower(:q))) AS sim
+            FROM wa.mensajes m JOIN wa.conversaciones c ON c.id = m.conversacion_id
+            WHERE m.direccion = 'in' AND m.tipo IN ('text', 'audio') AND m.texto IS NOT NULL
+              AND length(m.texto) >= 4 AND c.canal = 'whatsapp'
+              AND coalesce(c.datos->>'tipo', 'cliente') = 'cliente' AND c.telefono NOT LIKE 'sim%'
+              AND similarity(unaccent(lower(m.texto)), unaccent(lower(:q))) > 0.15
+            ORDER BY (m.conversacion_id = :conv) DESC, sim DESC LIMIT 25
+        )
+        SELECT e.texto AS cliente, e.sim, e.conversacion_id = :conv AS mismo,
+               (SELECT string_agg(coalesce(r.texto, '[' || r.tipo || ']'), ' / ' ORDER BY r.created_at)
+                  FROM wa.mensajes r
+                 WHERE r.conversacion_id = e.conversacion_id AND r.direccion = 'out'
+                   AND r.autor IN ('diego', 'admin') AND r.created_at > e.created_at
+                   AND r.created_at < e.created_at + interval '3 hours'
+                   AND r.created_at < coalesce((SELECT min(x.created_at) FROM wa.mensajes x
+                         WHERE x.conversacion_id = e.conversacion_id AND x.direccion = 'in'
+                           AND x.created_at > e.created_at + interval '1 second'
+                           AND EXISTS (SELECT 1 FROM wa.mensajes y WHERE y.conversacion_id = e.conversacion_id
+                                        AND y.direccion = 'out' AND y.autor IN ('diego', 'admin')
+                                        AND y.created_at > e.created_at AND y.created_at < x.created_at)),
+                       'infinity')) AS diego
+        FROM entrada e"""), {"q": q, "conv": conv.id})).all()
+    vistos, out = set(), []
+    for f in filas:
+        if not f.diego or f.diego in vistos:
+            continue
+        vistos.add(f.diego)
+        out.append({"cliente": f.cliente[:300], "diego": f.diego[:500], "mismo": bool(f.mismo)})
+        if len(out) >= n:
+            break
+    return out
+
+
+async def _ejemplos_txt(db, conv: WaConversacion, mensajes: list[dict]) -> str:
+    if conv.canal != "whatsapp":
+        return ""
+    ultimo = next((x.get("text", "") for mm in reversed(mensajes) if mm["role"] == "user"
+                   for x in (mm["content"] if isinstance(mm["content"], list) else [])
+                   if isinstance(x, dict) and x.get("type") == "text"), "")
+    try:
+        ej = await ejemplos_de_diego(db, conv, ultimo)
+    except Exception:  # noqa: BLE001  (sin ejemplos se responde igual)
+        log.exception("WHATSAPP · no se pudieron traer ejemplos de Diego")
+        return ""
+    if not ej:
+        return ""
+    partes = ["# Así contestó Diego a mensajes parecidos (sus respuestas reales)",
+              "Responde COMO ÉL: mismo largo, mismo tono, mismas palabras, lo mismo que ofrece y pregunta. "
+              "Ojo: los precios, existencias y fechas de estos ejemplos pueden estar viejos: tómalos SIEMPRE de las "
+              "herramientas. Si un ejemplo choca con tus reglas (nunca decir agotado, nunca mencionar al equipo), "
+              "mandan las reglas."]
+    for e in ej:
+        partes.append(f"- Cliente{' (este mismo cliente)' if e['mismo'] else ''}: «{e['cliente']}»\n  Diego: «{e['diego']}»")
+    return "\n".join(partes)
+
+
 async def _jerga_txt(db, conv: WaConversacion) -> str:
     from app.services import pendientes
 
@@ -1334,7 +1401,8 @@ async def responder(db, conv: WaConversacion, enviar: bool, sombra: bool = False
             await _momento(db), await _ficha_cliente(db, conv),
             "Datos de este chat: " + json.dumps({k: v for k, v in (conv.datos or {}).items()
                                                  if k in ("ubicacion", "ultimo_pedido_id", "celular")}, ensure_ascii=False),
-            _vistos_txt(conv), _pendiente_txt(conv), await _jerga_txt(db, conv)])},
+            _vistos_txt(conv), _pendiente_txt(conv), await _jerga_txt(db, conv),
+            await _ejemplos_txt(db, conv, mensajes)])},
     ]
     t = Turno(db, conv, enviar, sombra)
     cliente = _cliente_claude()
@@ -1605,11 +1673,93 @@ async def aprender(db, texto: str, creada_por: str) -> list[str]:
     except Exception:  # noqa: BLE001
         log.error("APRENDER · respuesta no es JSON: %s", crudo[:300])
         return []
+    activas = 0
     for t in reglas:
-        db.add(WaRegla(texto=t[:1000], activa=False, creada_por=creada_por))
+        ok, motivo = await validar_regla(db, t)
+        activas += ok
+        db.add(WaRegla(texto=t[:1000], activa=ok,
+                       creada_por=(f"{creada_por} · aprendida sola" if ok else f"{creada_por} · frenada: {motivo}")[:200]))
     await db.commit()
-    log.info("APRENDER · %s reglas propuestas · uso %s", len(reglas), r.usage)
+    log.info("APRENDER · %s reglas, %s activadas solas · uso %s", len(reglas), activas, r.usage)
     return reglas
+
+
+# Lo que una regla aprendida NUNCA puede traer (empuja a inventar o rompe una regla de Diego).
+_REGLA_PROHIBIDA = re.compile(
+    r"\$\s?\d|\d{1,3}\.\d{3}\b|\d+\s*mil\b|hoy no hay|no hay (stock|existencia)|solo queda|qued[ao]n? \d|"
+    r"llega (hoy|mañana|el)|hora estimada|en \d+ (min|hora)|di(le|ga)? que (está|esta) agotad|\bel equipo\b|"
+    r"consult(a|e|ar) (con|al) equipo|descuento de \d|\d+ ?%", re.I)
+
+PROMPT_VALIDAR = """Eres el control de calidad del entrenamiento de Angela, quien atiende el WhatsApp de una tienda de mascotas. Te llega UNA regla que el agente aprendió leyendo cómo responde Diego (el dueño). Decide si se puede activar sola.
+
+Se activa si: es una forma de atender, de ofrecer, de preguntar o de hablar que se puede repetir con cualquier cliente, y no contradice las reglas fijas.
+NO se activa si: trae precios, existencias, fechas u horas concretas; promete algo que solo Diego puede confirmar; manda inventar o suponer (marcas, presentaciones, tiempos, políticas); dice que se diga "agotado"; menciona al "equipo" o a personas; da consejos de salud o dosis; o choca con alguna regla fija o con una regla activa.
+
+REGLAS FIJAS (mandan siempre):
+- Precios, existencias y productos salen solo del catálogo. Nunca inventar.
+- Nunca decir "agotado": se ofrece por encargo.
+- Primera persona, nunca "el equipo": "déjame lo reviso y ya te confirmo".
+- Salud: al veterinario; urgencia: ir ya. Vacunación: se pasa a Diego.
+
+REGLAS ACTIVAS:
+{activas}
+
+Responde SOLO con JSON: {{"activar": true|false, "motivo": "en pocas palabras"}}"""
+
+
+PROMPT_CONSOLIDAR = """Estas son las reglas activas de Angela (quien atiende el WhatsApp de una tienda de mascotas). Con el tiempo se repiten o se pisan. Fusiónalas en una lista más corta y clara:
+- No pierdas NINGUNA idea: todo lo que dicen las reglas debe quedar.
+- Junta las repetidas, y si dos se contradicen, deja la más reciente (las de abajo son más nuevas).
+- No agregues nada que no esté. Sin precios, existencias ni fechas.
+- Máximo 30 reglas, cada una de una o dos frases.
+Responde SOLO con JSON: {"reglas": ["...", "..."]}"""
+
+
+async def consolidar_reglas(db, minimo: int = 40) -> int:
+    """Cuando las reglas activas pasan de `minimo`, se fusionan (una vez al día). Las
+    originales quedan guardadas como "fusionada", no se borran: se pueden reactivar."""
+    filas = (await db.execute(select(WaRegla).where(WaRegla.activa.is_(True)).order_by(WaRegla.created_at))).scalars().all()
+    if len(filas) <= minimo:
+        return 0
+    from app.services.claude import a_json
+
+    r = await _cliente_claude().messages.create(
+        model=MODELO, max_tokens=10000, thinking={"type": "adaptive"}, output_config={"effort": "high"},
+        system=PROMPT_CONSOLIDAR, messages=[{"role": "user", "content": "\n".join(f"- {x.texto}" for x in filas)}])
+    await uso_ia.anotar("aprender", MODELO, r.usage)
+    nuevas = [x.strip() for x in a_json("".join(b.text for b in r.content if b.type == "text")).get("reglas", [])
+              if isinstance(x, str) and len(x.strip()) > 8 and not _REGLA_PROHIBIDA.search(x)]
+    if len(nuevas) < 10:
+        log.error("APRENDER · consolidación sospechosa (%s reglas): no se aplica", len(nuevas))
+        return 0
+    hoy = datetime.now(TZ).strftime("%d/%m")
+    for x in filas:
+        x.activa = False
+        x.creada_por = f"{(x.creada_por or '')[:150]} · fusionada {hoy}"
+    for t in nuevas[:30]:
+        db.add(WaRegla(texto=t[:1000], activa=True, creada_por=f"fusión de reglas {hoy} · aprendida sola"))
+    await db.commit()
+    log.info("APRENDER · %s reglas fusionadas en %s", len(filas), len(nuevas))
+    return len(nuevas)
+
+
+async def validar_regla(db, regla: str) -> tuple[bool, str]:
+    """Filtro de dos pasos para que el agente aprenda solo sin aprender a inventar."""
+    if m := _REGLA_PROHIBIDA.search(regla):
+        return False, f"trae «{m.group(0)}»"
+    from app.services.claude import a_json
+
+    try:
+        r = await _cliente_claude().messages.create(
+            model=MODELO, max_tokens=2000, thinking={"type": "adaptive"}, output_config={"effort": "low"},
+            system=PROMPT_VALIDAR.format(activas=await _reglas(db)),
+            messages=[{"role": "user", "content": regla}])
+        await uso_ia.anotar("validar_regla", MODELO, r.usage)
+        j = a_json("".join(b.text for b in r.content if b.type == "text"))
+        return bool(j.get("activar")), (j.get("motivo") or "")[:120]
+    except Exception:  # noqa: BLE001
+        log.exception("APRENDER · no se pudo validar una regla")
+        return False, "no se pudo validar"
 
 
 async def texto_de_la_bandeja(db, dias: int = 7) -> str:

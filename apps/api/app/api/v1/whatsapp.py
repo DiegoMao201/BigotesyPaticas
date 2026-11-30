@@ -973,9 +973,18 @@ async def ver_sombra(db: DBSession, dias: int = 7, filtro: str = "todas") -> dic
         WHERE s.at_cliente > now() - make_interval(days => :d) AND {cond}
         ORDER BY s.at_cliente DESC LIMIT 120"""), {"d": dias})).mappings().all()
     comparadas = sum(est.get(k, 0) for k in ("igual", "parecida", "distinta"))
+    por_dia = [{"dia": d, "comparadas": n, "parecido": round(100 * p / n, 1) if n else None}
+               for d, n, p in (await db.execute(text("""
+        SELECT to_char(at_cliente AT TIME ZONE 'America/Bogota', 'YYYY-MM-DD'),
+               count(*) FILTER (WHERE veredicto IN ('igual', 'parecida', 'distinta')),
+               count(*) FILTER (WHERE veredicto IN ('igual', 'parecida'))
+        FROM wa.sombra WHERE at_cliente > now() - make_interval(days => :d) GROUP BY 1 ORDER BY 1"""),
+        {"d": max(dias, 14)})).all()]
     return {
         "activa": await sombra.activa(db), "dias": dias, "estados": est, "mejor": mejor, "errores": errores,
-        "calificaciones": cal, "comparadas": comparadas, "catalogo": catalogo,
+        "calificaciones": cal, "comparadas": comparadas, "catalogo": catalogo, "por_dia": por_dia,
+        "reglas_solas": (await db.execute(text(
+            "SELECT count(*) FROM wa.reglas WHERE activa AND creada_por LIKE '%aprendida sola%'"))).scalar_one(),
         "parecido": round(100 * (est.get("igual", 0) + est.get("parecida", 0)) / comparadas, 1) if comparadas else None,
         "filas": [dict(f) | {"at_cliente": f["at_cliente"].isoformat()} for f in filas],
     }
@@ -1008,7 +1017,7 @@ async def calificar_sombra(sid: int, payload: CalificarIn, db: DBSession, user: 
     await db.execute(text("UPDATE wa.sombra SET calificacion_diego = :c WHERE id = :i"),
                      {"c": payload.calificacion, "i": sid})
     if payload.calificacion == "mal" and (payload.nota or "").strip():
-        db.add(WaRegla(texto=payload.nota.strip()[:1000], activa=False, creada_por=f"modo sombra · {user.email}"))
+        db.add(WaRegla(texto=payload.nota.strip()[:1000], activa=True, creada_por=f"modo sombra (lo escribió Diego) · {user.email}"))
     await db.commit()
     return {"ok": True}
 

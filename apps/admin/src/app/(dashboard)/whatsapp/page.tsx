@@ -656,7 +656,7 @@ function Reglas() {
           <div key={r.id} className="py-3 flex items-start gap-3">
             <button onClick={() => alternar(r)}
               className={`mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${r.activa ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-500'}`}>
-              {r.activa ? 'Activa' : (r.creada_por || '').startsWith('aprendizaje') ? 'Propuesta · activar' : 'Pausada'}
+              {r.activa ? ((r.creada_por || '').includes('aprendida sola') ? 'Activa · aprendida sola' : 'Activa') : (r.creada_por || '').includes('frenada') ? `Frenada (${(r.creada_por || '').split('frenada: ')[1] ?? ''})` : (r.creada_por || '').includes('fusionada') ? 'Fusionada' : (r.creada_por || '').startsWith('aprendizaje') ? 'Propuesta · activar' : 'Pausada'}
             </button>
             <p className={`flex-1 text-sm ${r.activa ? 'text-gray-800' : 'text-gray-400 line-through'}`}>{r.texto}</p>
             <button onClick={() => borrar(r)} className="text-gray-300 hover:text-red-500" aria-label="Borrar"><Trash2 className="h-4 w-4" /></button>
@@ -1222,8 +1222,10 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
     <div className="space-y-4">
       <div className="rounded-2xl bg-white shadow-sm p-4 flex flex-wrap items-start justify-between gap-3">
         <p className="text-sm text-gray-600 max-w-3xl">
-          Cada vez que un cliente escribe y Angela no contesta, ella redacta en silencio lo que habría dicho. Cuando tú contestas,
-          comparo las dos respuestas y saco la lección. <b>Nada se envía</b>: no gasta de los 1.000 mensajes.
+          Angela aprende sola a contestar como tú: en cada chat redacta en silencio lo que habría dicho, lo compara con lo que
+          contestaste, saca la lección y la aplica (si pasa el filtro de no inventar). Además, para cada mensaje nuevo mira cómo
+          contestaste tú a mensajes parecidos y te copia. <b>No tienes que calificar nada</b>; los botones 👍/👎 son opcionales.
+          <b>Nada se envía</b>: no gasta de los 1.000 mensajes.
         </p>
         <button
           onClick={async () => { await whatsapp.prenderSombra(!data.activa); refetch(); }}
@@ -1248,6 +1250,20 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
         <Dato t="Tú no alcanzaste a contestar" v={String(e.sin_respuesta ?? 0)} sub="ahí Angela sí habría respondido" />
         <Dato t="Esperando tu respuesta" v={String(e.esperando ?? 0)} />
       </div>
+      {data.por_dia.length > 0 && (
+        <div className="rounded-2xl bg-white shadow-sm p-4">
+          <p className="text-sm font-semibold text-[#0d4a45]">Cuánto se parece a ti, día a día</p>
+          <p className="text-xs text-gray-500 mb-2">Reglas que aprendió sola y ya aplica: <b>{data.reglas_solas}</b></p>
+          <div className="flex items-end gap-1.5 h-24">
+            {data.por_dia.map((d) => (
+              <div key={d.dia} className="flex-1 flex flex-col items-center gap-1" title={`${d.dia}: ${d.parecido ?? '—'}% en ${d.comparadas} respuestas`}>
+                <div className="w-full bg-[#187f77]/70 rounded-t" style={{ height: `${Math.max(3, d.parecido ?? 0)}%` }} />
+                <span className="text-[10px] text-gray-400">{d.dia.slice(8)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       <p className="text-xs text-gray-500">
         Mejor respuesta según la comparación: tú {data.mejor.diego ?? 0} · Angela {data.mejor.angela ?? 0} · empate {data.mejor.empate ?? 0}.
         Tus calificaciones: bien {data.calificaciones.bien ?? 0} · mal {data.calificaciones.mal ?? 0}.

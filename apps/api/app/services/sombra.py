@@ -262,3 +262,47 @@ async def para_la_esponja(db, desde: datetime) -> str:
         partes.append(f"ANGELA HABRÍA DICHO: {b[:600]}\nDIEGO CONTESTÓ: {real[:600]}"
                       + (f"\nERROR DE ANGELA: {err}" if err else "") + (f"\nLECCIÓN: {lec}" if lec else ""))
     return "\n\n".join(partes)
+
+
+async def entrenar_con_historial(dias: int = 7, limite: int = 150) -> dict:
+    """Entrenamiento hacia atrás: en los chats que ya pasaron, cada momento en que un
+    cliente escribió y Diego contestó se vuelve una práctica para Angela (borrador en
+    silencio + comparación). Así aprende de todo lo que ya está, sin esperar chats nuevos."""
+    from app.services import agente_whatsapp as ag
+
+    async with AsyncSessionLocal() as db:
+        momentos = (await db.execute(text("""
+            SELECT m.id, m.conversacion_id, m.created_at FROM wa.mensajes m
+            JOIN wa.conversaciones c ON c.id = m.conversacion_id
+            WHERE m.direccion = 'in' AND m.created_at > now() - make_interval(days => :d)
+              AND c.canal = 'whatsapp' AND coalesce(c.datos->>'tipo', 'cliente') = 'cliente'
+              AND c.telefono NOT LIKE 'sim%' AND m.tipo <> 'reaction'
+              -- el siguiente mensaje del chat es de Diego: este es el momento de contestar
+              AND (SELECT n.autor FROM wa.mensajes n WHERE n.conversacion_id = m.conversacion_id
+                     AND n.created_at > m.created_at AND n.tipo <> 'reaction'
+                   ORDER BY n.created_at LIMIT 1) IN ('diego', 'admin')
+              AND NOT EXISTS (SELECT 1 FROM wa.sombra s WHERE s.mensaje_id = m.id)
+            ORDER BY m.created_at LIMIT :l"""), {"d": dias, "l": limite})).all()
+    hechos = 0
+    for mid, cid, at in momentos:
+        async with AsyncSessionLocal() as db:
+            try:
+                conv = await db.get(WaConversacion, cid)
+                r = await ag.responder(db, conv, enviar=False, sombra=True, hasta=at)
+                if r is None or not (r.texto or "").strip():
+                    continue
+                u = r.uso or {}
+                h = {"usadas": u.get("herramientas", []), "fotos": u.get("fotos", []), "paso_a_diego": u.get("paso_a_diego"),
+                     "catalogo": _catalogo_visto(u.get("trazas", [])), "historial": True}
+            except Exception:  # noqa: BLE001
+                log.exception("SOMBRA · práctica falló en %s", mid)
+                await db.rollback()
+                continue
+        async with AsyncSessionLocal() as db:
+            await db.execute(text("""INSERT INTO wa.sombra (conversacion_id, mensaje_id, at_cliente, borrador, herramientas)
+                VALUES (:c, :m, :a, :b, CAST(:h AS jsonb))"""),
+                {"c": cid, "m": mid, "a": at, "b": r.texto[:4000], "h": json.dumps(h, ensure_ascii=False, default=str)})
+            await db.commit()
+            hechos += 1
+    comparado = await comparar_pendientes(limite=hechos + 30)
+    return {"momentos": len(momentos), "practicas": hechos, **comparado}
