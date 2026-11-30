@@ -1017,7 +1017,8 @@ async def calificar_sombra(sid: int, payload: CalificarIn, db: DBSession, user: 
     await db.execute(text("UPDATE wa.sombra SET calificacion_diego = :c WHERE id = :i"),
                      {"c": payload.calificacion, "i": sid})
     if payload.calificacion == "mal" and (payload.nota or "").strip():
-        db.add(WaRegla(texto=payload.nota.strip()[:1000], activa=True, creada_por=f"modo sombra (lo escribió Diego) · {user.email}"[:160]))
+        texto = await agente.nota_a_regla(db, payload.nota, fila[0])
+        db.add(WaRegla(texto=texto[:1000], activa=True, creada_por=f"modo sombra (lo escribió Diego) · {user.email}"[:160]))
     await db.commit()
     return {"ok": True}
 

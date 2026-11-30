@@ -960,9 +960,15 @@ async def _momento(db) -> str:
         cuando = "hoy" if sig == hoy else ("mañana" if sig == hoy + timedelta(days=1) else f"el {_DIAS[sig.weekday()]} {sig:%d/%m}")
         estado = (f"La tienda está CERRADA{f' hoy ({cierre})' if cierre else ''}. El próximo día que abrimos es {cuando} "
                   f"a las 10:00: toma el pedido y di que sale {cuando}.")
+    manana = hoy + timedelta(days=1)
+    cierre_m = await calendario.motivo_cierre(db, manana)
+    estado += (f" Mañana ({_DIAS[manana.weekday()]} {manana:%d/%m}) "
+               + (f"está CERRADO ({cierre_m})." if cierre_m else "se ABRE normal, de 10:00 a.m. a 7:00 p.m."))
     proximos = await calendario.cierres_proximos(db, hoy, 21)
+    # Con la fecha completa y cuántos días faltan: "martes" a secas se confundía con mañana.
     extra = ("\nDías cerrados próximos (además de los domingos): "
-             + "; ".join(f"{_DIAS[d.weekday()]} {d:%d/%m} ({m})" for d, m in proximos)) if proximos else ""
+             + "; ".join(f"{_DIAS[d.weekday()]} {d:%d/%m} ({m}, en {(d - hoy).days} días)" for d, m in proximos)
+             + ". Menciona un día cerrado SOLO si el cliente pregunta por ese día o si su pedido o cita caería ahí.") if proximos else ""
     return f"Ahora es {_DIAS[ahora.weekday()]} {ahora:%d/%m/%Y %H:%M} en Colombia. {estado}{extra}"
 
 
@@ -1741,6 +1747,23 @@ async def consolidar_reglas(db, minimo: int = 40) -> int:
     await db.commit()
     log.info("APRENDER · %s reglas fusionadas en %s", len(filas), len(nuevas))
     return len(nuevas)
+
+
+async def nota_a_regla(db, nota: str, borrador: str = "") -> str:
+    """Lo que Diego escribe rápido ("malñana no es festivo de donde sacaste eso") se vuelve
+    una regla clara para Angela, sin cambiarle el sentido."""
+    try:
+        r = await _cliente_claude().messages.create(
+            model=MODELO, max_tokens=1500, thinking={"type": "adaptive"}, output_config={"effort": "low"},
+            system=("Convierte la corrección que Diego (dueño de una tienda de mascotas) escribió rápido sobre una respuesta "
+                    "de Angela (quien atiende su WhatsApp) en UNA regla clara, en segunda persona, para Angela. No cambies el "
+                    "sentido, no agregues nada, corrige la ortografía. Sin precios. Responde solo con la regla."),
+            messages=[{"role": "user", "content": f"Lo que Angela iba a decir: {borrador[:800]}\n\nCorrección de Diego: {nota}"}])
+        await uso_ia.anotar("aprender", MODELO, r.usage)
+        t = "".join(b.text for b in r.content if b.type == "text").strip().strip('"')
+        return t if len(t) > 8 else nota.strip()
+    except Exception:  # noqa: BLE001
+        return nota.strip()
 
 
 async def validar_regla(db, regla: str) -> tuple[bool, str]:
