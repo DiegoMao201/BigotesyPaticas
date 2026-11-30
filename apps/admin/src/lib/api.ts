@@ -2752,6 +2752,7 @@ export interface WaRevision {
   cambiaron?: { nombre: string; que: string }[];
   listos?: { nombre: string; que: string }[];
 }
+export interface WaJerga { dice: string; es: string; conversacion_id: string | null; por?: string; at?: string }
 export interface WaControl {
   dias: number;
   gasto: { tarea: string; llamadas: number; entrada: number; salida: number; usd: number; usd_hoy: number | null; llamadas_hoy: number }[];
@@ -2821,6 +2822,10 @@ export const whatsapp = {
   pendiente: (id: string, accion: 'cumplido' | 'manana' | 'anotar' | 'no_era', que?: string, motivo?: string) =>
     api<{ ok: boolean }>(`/v1/admin/whatsapp/conversaciones/${id}/pendiente`, { method: 'POST', body: JSON.stringify({ accion, que, motivo }) }),
   control: (dias = 30) => api<WaControl>(`/v1/admin/whatsapp/control?dias=${dias}`),
+  jerga: () => api<WaJerga[]>('/v1/admin/whatsapp/jerga'),
+  ensenarJerga: (dice: string, es: string, conversacion_id?: string) =>
+    api<WaJerga[]>('/v1/admin/whatsapp/jerga', { method: 'POST', body: JSON.stringify({ dice, es, conversacion_id }) }),
+  borrarJerga: (i: number) => api<WaJerga[]>(`/v1/admin/whatsapp/jerga/${i}`, { method: 'DELETE' }),
   calendario: () => api<WaCalendario>('/v1/admin/whatsapp/calendario'),
   cerrarDia: (fecha: string, motivo: string) =>
     api<WaCalendario>('/v1/admin/whatsapp/calendario', { method: 'POST', body: JSON.stringify({ fecha, motivo }) }),

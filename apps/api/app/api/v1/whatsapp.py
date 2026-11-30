@@ -868,3 +868,58 @@ async def revisar_pendientes(user: CurrentUser, db: DBSession) -> dict:
 @router.get("/pendientes/revision")
 async def ultima_revision(db: DBSession) -> dict:
     return (await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'pendientes_revision'"))).scalar() or {}
+
+
+# ── Jerga: cómo le dicen a los productos ────────────────────────────────────
+class JergaIn(BaseModel):
+    dice: str = Field(min_length=2, max_length=80)
+    es: str = Field(min_length=2, max_length=200)
+    conversacion_id: uuid.UUID | None = None
+
+
+@router.get("/jerga")
+async def ver_jerga(db: DBSession) -> list[dict]:
+    return (await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'jerga'"))).scalar() or []
+
+
+async def _guardar_jerga(db, lista: list[dict]) -> None:
+    await db.execute(text("""INSERT INTO wa.ajustes (clave, valor) VALUES ('jerga', CAST(:v AS jsonb))
+        ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor"""), {"v": json.dumps(lista, ensure_ascii=False)})
+    await db.commit()
+
+
+@router.post("/jerga")
+async def ensenar_jerga(payload: JergaIn, db: DBSession, user: CurrentUser) -> list[dict]:
+    """"Las carnitas son comida húmeda Pro Plan". Si es solo para un contacto, se guarda con
+    su chat. Lo usan el agente, la lectura de pendientes y la búsqueda del producto."""
+    lista = [j for j in await ver_jerga(db) if not (j["dice"].lower() == payload.dice.strip().lower()
+             and j.get("conversacion_id") == (str(payload.conversacion_id) if payload.conversacion_id else None))]
+    lista.append({"dice": payload.dice.strip(), "es": payload.es.strip(),
+                  "conversacion_id": str(payload.conversacion_id) if payload.conversacion_id else None,
+                  "por": user.email, "at": datetime.now(TZ).isoformat()})
+    await _guardar_jerga(db, lista)
+    if payload.conversacion_id:
+        c = await db.get(WaConversacion, payload.conversacion_id)
+        if c:
+            await pend.evento(db, c.id, "anotado", f"jerga: «{payload.dice}» = {payload.es}", por=user.email,
+                              contexto=await pend.contexto_del_chat(db, c.id))
+            await db.commit()
+            _lanzar(_releer(c.id))
+    return lista
+
+
+async def _releer(conv_id: uuid.UUID) -> None:
+    async with AsyncSessionLocal() as db:
+        c = await db.get(WaConversacion, conv_id)
+        if c:
+            await pend.revisar(db, c, forzar=True)
+            await db.commit()
+
+
+@router.delete("/jerga/{i}")
+async def borrar_jerga(i: int, db: DBSession) -> list[dict]:
+    lista = await ver_jerga(db)
+    if 0 <= i < len(lista):
+        lista.pop(i)
+        await _guardar_jerga(db, lista)
+    return lista

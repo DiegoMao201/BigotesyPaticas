@@ -899,6 +899,13 @@ function TarjetaPendiente({ c, p, vencido, onAbrir, onMarcar }: {
         </ul>
       )}
       {p.por_que && <p className="mt-1 text-[11px] text-gray-400">Por qué: {p.por_que}</p>}
+      <button
+        onClick={() => ensenar(c)}
+        className="mt-1 text-[11px] font-semibold text-[#187f77] underline"
+        title="Si leyó mal un producto o una palabra del cliente, enséñale"
+      >
+        ¿Leyó mal un producto? Enséñale
+      </button>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Acciones c={c} onAbrir={onAbrir} />
         <button onClick={() => onMarcar(c.id, 'no_era')} title="La IA lo leyó mal: aprende de esto" className="rounded-xl border border-gray-200 text-xs font-semibold px-3 py-2 text-gray-500">
@@ -1004,6 +1011,8 @@ function Control() {
         )}
       </section>
 
+      <Jerga />
+
       <section className="bg-white rounded-2xl shadow-sm p-4">
         <h2 className="font-bold text-[#0d4a45]">Cómo va leyendo los pendientes</h2>
         <p className="text-xs text-gray-500 mb-3">Cada vez que marcas “No era” o anotas uno que se le pasó, queda como ejemplo y la IA lo tiene en cuenta en la siguiente lectura.</p>
@@ -1076,5 +1085,52 @@ function ResumenRevision({ r }: { r: WaRevision }) {
         {!bloques.some(([, l]) => l?.length) && <p className="text-xs text-gray-500">Nada cambió desde la revisión anterior.</p>}
       </div>
     </details>
+  );
+}
+
+
+async function ensenar(c: WaConversacion) {
+  const dice = window.prompt('¿Qué palabra usaron en el chat? (ej: carnitas, esterilizado, el de siempre)');
+  if (!dice?.trim()) return;
+  const es = window.prompt(`¿Qué producto es «${dice.trim()}»? (ej: comida húmeda Pro Plan en sobre)`);
+  if (!es?.trim()) return;
+  const soloEste = window.confirm(`¿Solo con ${c.nombre || 'este contacto'}?\n\nAceptar = solo con este contacto\nCancelar = con todos los clientes`);
+  try {
+    await whatsapp.ensenarJerga(dice.trim(), es.trim(), soloEste ? c.id : undefined);
+    toast.success('Aprendido. Vuelvo a leer este chat con eso.');
+  } catch (e) {
+    toast.error(e instanceof Error ? e.message : 'No se pudo');
+  }
+}
+
+function Jerga() {
+  const { data, refetch } = useQuery({ queryKey: ['wa-jerga'], queryFn: whatsapp.jerga });
+  async function agregar() {
+    const dice = window.prompt('¿Qué palabra usan los clientes? (ej: carnitas)');
+    if (!dice?.trim()) return;
+    const es = window.prompt(`¿Qué producto es «${dice.trim()}»?`);
+    if (!es?.trim()) return;
+    await whatsapp.ensenarJerga(dice.trim(), es.trim());
+    refetch();
+  }
+  return (
+    <section className="bg-white rounded-2xl shadow-sm p-4">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-bold text-[#0d4a45]">Cómo le dicen a los productos</h2>
+        <button onClick={agregar} className="rounded-xl border border-gray-200 text-xs font-semibold px-3 py-1.5">+ Enseñar</button>
+      </div>
+      <p className="text-xs text-gray-500 mb-2">Lo usan Angela, la lectura de pendientes y la búsqueda del producto. Lo que es de un solo contacto dice “solo con…”.</p>
+      <ul className="divide-y divide-gray-50 text-sm">
+        {data?.map((j, i) => (
+          <li key={i} className="py-1.5 flex items-center gap-2">
+            <span className="flex-1"><b>«{j.dice}»</b> = {j.es}{j.conversacion_id ? <span className="text-xs text-gray-400"> · solo con un contacto</span> : null}</span>
+            <button onClick={async () => { await whatsapp.borrarJerga(i); refetch(); }} className="text-gray-400 hover:text-red-600" aria-label="Borrar">
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </li>
+        ))}
+        {!data?.length && <li className="py-2 text-xs text-gray-400">Todavía nada.</li>}
+      </ul>
+    </section>
   );
 }

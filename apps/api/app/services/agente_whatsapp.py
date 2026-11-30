@@ -1014,6 +1014,12 @@ async def _ficha_cliente(db, conv: WaConversacion) -> str:
     return "\n".join(lineas)
 
 
+async def _jerga_txt(db, conv: WaConversacion) -> str:
+    from app.services import pendientes
+
+    return pendientes.jerga_txt(await pendientes.jerga(db, conv.id))
+
+
 def _pendiente_txt(conv: WaConversacion) -> str:
     """Lo que la tienda le quedó debiendo a este cliente (lo detecta services/pendientes.py)."""
     p = (conv.datos or {}).get("pendiente") or {}
@@ -1306,7 +1312,7 @@ async def responder(db, conv: WaConversacion, enviar: bool) -> WaMensaje | None:
             await _momento(db), await _ficha_cliente(db, conv),
             "Datos de este chat: " + json.dumps({k: v for k, v in (conv.datos or {}).items()
                                                  if k in ("ubicacion", "ultimo_pedido_id", "celular")}, ensure_ascii=False),
-            _vistos_txt(conv), _pendiente_txt(conv)])},
+            _vistos_txt(conv), _pendiente_txt(conv), await _jerga_txt(db, conv)])},
     ]
     t = Turno(db, conv, enviar)
     cliente = _cliente_claude()

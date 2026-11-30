@@ -251,6 +251,38 @@ async def lo_que_dice_el_sistema(db, conv: WaConversacion) -> str:
     return "\n".join(lineas) or "- Nada registrado para este contacto en los últimos días."
 
 
+# ── Jerga: cómo le dicen a los productos (30-nov-2026) ─────────────────────
+# Diego: "es Pro Plan esterilizado, no Agility, y las carnitas son comida húmeda Pro Plan…
+# el agente debe ir reconociendo los productos: la jerga y lo que cada cliente maneja".
+async def jerga(db, conv_id=None) -> list[dict]:
+    lista = (await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'jerga'"))).scalar() or []
+    return [j for j in lista if not j.get("conversacion_id") or (conv_id and j["conversacion_id"] == str(conv_id))]
+
+
+def jerga_txt(lista: list[dict]) -> str:
+    if not lista:
+        return ""
+    g = [j for j in lista if not j.get("conversacion_id")]
+    c = [j for j in lista if j.get("conversacion_id")]
+    partes = ["CÓMO LE DICEN A LOS PRODUCTOS (enseñado por Diego, úsalo):"]
+    partes += [f"- «{j['dice']}» = {j['es']}" for j in g]
+    if c:
+        partes.append("Con ESTE contacto en particular:")
+        partes += [f"- «{j['dice']}» = {j['es']}" for j in c]
+    return "\n".join(partes)
+
+
+def aplicar_jerga(q: str, lista: list[dict]) -> str:
+    # primero lo de este contacto (más específico), luego lo general
+    for j in sorted(lista, key=lambda j: not j.get("conversacion_id")):
+        q2 = re.sub(rf"\b{re.escape(j['dice'])}\b", j["es"], q, flags=re.I)
+        if q2 != q:
+            return q2
+    return q
+
+
+_GATO = re.compile(r"\b(gat[oa]s?|gatitos?|kitten|felin[oa]s?|cat)\b")
+_PERRO = re.compile(r"\b(perr[oa]s?|cachorr[oa]s?|puppy|canin[oa]s?|dog)\b")
 _VACIAS = {"para", "con", "del", "los", "las", "una", "uno", "que", "bulto", "bultos", "bolsa", "paquete", "alimento", "concentrado"}
 
 
@@ -261,7 +293,7 @@ def _norma(t: str) -> str:
     return re.sub(r"(\d)\s+(kg|k|g|gr|lb)\b", r"\1\2", t)
 
 
-async def buscar_productos(db, nombres: list[str]) -> list[dict]:
+async def buscar_productos(db, nombres: list[str], jer: list[dict] | None = None) -> list[dict]:
     """Lo que el cliente espera, ubicado en el catálogo, con existencia de hoy. Solo se
     acepta un producto si coincide la mayoría de las palabras Y el peso pedido: si no
     hay coincidencia clara, no se adivina."""
@@ -270,7 +302,8 @@ async def buscar_productos(db, nombres: list[str]) -> list[dict]:
     from app.services.busqueda import filtro_busqueda
 
     out: list[dict] = []
-    for q in [n for n in nombres if isinstance(n, str) and n.strip()][:4]:
+    for q0 in [n for n in nombres if isinstance(n, str) and n.strip()][:4]:
+        q = aplicar_jerga(q0, jer or [])
         base = [Product.deleted_at.is_(None), Product.is_active.is_(True)]
         cond, puntaje, _ = await filtro_busqueda(db, q, base)
         if cond is None:
@@ -279,6 +312,7 @@ async def buscar_productos(db, nombres: list[str]) -> list[dict]:
                     and not re.fullmatch(r"\d+(kg|k|g|gr|lb)?", w)]
         peso_q = _gramos(q)
         elegido = None
+        pasan = []
         for p in (await db.execute(select(Product).where(*base, cond).order_by(puntaje.desc()).limit(8))).scalars():
             nombre = _norma(p.name)
             raices = [w.rstrip("s") for w in palabras]
@@ -287,14 +321,27 @@ async def buscar_productos(db, nombres: list[str]) -> list[dict]:
                 continue
             if peso_q and not _mismo_peso(peso_q, _gramos(p.name)):
                 continue
-            elegido = p
-            break
+            # misma especie: "para gato" nunca puede ser un producto de perro (ni al revés)
+            if _GATO.search(_norma(q)) and _PERRO.search(nombre) and not _GATO.search(nombre):
+                continue
+            if _PERRO.search(_norma(q)) and _GATO.search(nombre) and not _PERRO.search(nombre):
+                continue
+            pasan.append(p)
+        # Si pasan productos de marcas distintas y lo pedido no dice la marca, NO se adivina
+        # ("esterilizado 3 kg" puede ser Pro Plan o Agility): se pide que Diego lo enseñe.
+        marcas = {_norma((p.brand_normalized or p.name.split()[0]) or "").split()[0] for p in pasan if (p.brand_normalized or p.name)}
+        ambiguo = len(marcas) > 1 and not any(m and m in _norma(q) for m in marcas)
+        elegido = pasan[0] if pasan and not ambiguo else None
+        if ambiguo:
+            out.append({"id": None, "nombre": q0.strip()[:120], "pedido": q0.strip()[:120], "hay": False,
+                        "existencia": "no está claro de qué marca (" + ", ".join(sorted(pasan[i].name for i in range(min(3, len(pasan))))) + "): enséñamelo"})
+            continue
         if not elegido:
-            out.append({"id": None, "nombre": q.strip()[:120], "pedido": q.strip()[:120], "hay": False,
+            out.append({"id": None, "nombre": q0.strip()[:120], "pedido": q0.strip()[:120], "hay": False,
                         "existencia": "no está en el catálogo con ese nombre o presentación"})
         elif all(x["id"] != str(elegido.id) for x in out):
             stock = (await _existencias(db, [elegido.id])).get(elegido.id, 0)
-            out.append({"id": str(elegido.id), "nombre": elegido.name, "pedido": q.strip()[:120],
+            out.append({"id": str(elegido.id), "nombre": elegido.name, "pedido": q0.strip()[:120],
                         "hay": float(stock) > 0, "existencia": f"{int(stock)} en tienda" if stock > 0 else "agotado en tienda"})
     return out
 
@@ -343,6 +390,9 @@ async def revisar(db, conv: WaConversacion, forzar: bool = False) -> dict | None
     nota = (f"\nOJO: Diego ya cerró esto: «{cerrado['que']}» ({cerrado['at'][:10]}). "
             "No lo vuelvas a abrir salvo que después haya una promesa NUEVA.\n") if cerrado else ""
     nota += await _correcciones(db)
+    jer = await jerga(db, conv.id)
+    if jer:
+        nota += "\n" + jerga_txt(jer) + "\nEn \"productos\" escribe cada producto con la marca según esa jerga. Si no se sabe la marca, NO la supongas: escribe solo lo que se dijo.\n"
     hoy = datetime.now(_tz())
     texto = "\n".join(_linea(m) for m in msjs) + "\n\nLO QUE DICE EL SISTEMA:\n" + await lo_que_dice_el_sistema(db, conv)
     if tipo == "proveedor":
@@ -377,7 +427,7 @@ async def revisar(db, conv: WaConversacion, forzar: bool = False) -> dict | None
             "por_que": (j.get("por_que") or "")[:300],
         }
         if datos["pendiente"]["quien"] == "tienda" and datos["pendiente"]["tipo"] in ("disponibilidad", "encargo", "despacho"):
-            prods = await buscar_productos(db, j.get("productos") or [])
+            prods = await buscar_productos(db, j.get("productos") or [], jer)
             datos["pendiente"]["productos_ids"] = prods
             datos["pendiente"]["listo"] = any(x["hay"] for x in prods)
         if not previo:
