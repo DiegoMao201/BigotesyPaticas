@@ -209,22 +209,50 @@ async def lo_que_dice_el_sistema(db, conv: WaConversacion) -> str:
     return "\n".join(lineas) or "- Nada registrado para este contacto en los últimos días."
 
 
+_VACIAS = {"para", "con", "del", "los", "las", "una", "uno", "que", "bulto", "bultos", "bolsa", "paquete", "alimento", "concentrado"}
+
+
+def _norma(t: str) -> str:
+    import unicodedata
+    t = unicodedata.normalize("NFD", (t or "").lower())
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    return re.sub(r"(\d)\s+(kg|k|g|gr|lb)\b", r"\1\2", t)
+
+
 async def buscar_productos(db, nombres: list[str]) -> list[dict]:
-    """Lo que el cliente espera, ubicado en el catálogo, con existencia de hoy."""
+    """Lo que el cliente espera, ubicado en el catálogo, con existencia de hoy. Solo se
+    acepta un producto si coincide la mayoría de las palabras Y el peso pedido: si no
+    hay coincidencia clara, no se adivina."""
     from app.models.catalog import Product
-    from app.services.agente_whatsapp import _existencias
+    from app.services.agente_whatsapp import _existencias, _gramos, _mismo_peso
     from app.services.busqueda import filtro_busqueda
 
     out: list[dict] = []
     for q in [n for n in nombres if isinstance(n, str) and n.strip()][:4]:
         base = [Product.deleted_at.is_(None), Product.is_active.is_(True)]
-        cond, puntaje, aproximado = await filtro_busqueda(db, q, base)
-        if cond is None or aproximado:
-            continue  # sin coincidencia clara no se adivina
-        p = (await db.execute(select(Product).where(*base, cond).order_by(puntaje.desc()).limit(1))).scalar_one_or_none()
-        if p and all(x["id"] != str(p.id) for x in out):
-            stock = (await _existencias(db, [p.id])).get(p.id, 0)
-            out.append({"id": str(p.id), "nombre": p.name, "pedido": q.strip()[:120],
+        cond, puntaje, _ = await filtro_busqueda(db, q, base)
+        if cond is None:
+            continue
+        palabras = [w for w in re.findall(r"[a-z0-9]+", _norma(q)) if len(w) >= 3 and w not in _VACIAS
+                    and not re.fullmatch(r"\d+(kg|k|g|gr|lb)?", w)]
+        peso_q = _gramos(q)
+        elegido = None
+        for p in (await db.execute(select(Product).where(*base, cond).order_by(puntaje.desc()).limit(8))).scalars():
+            nombre = _norma(p.name)
+            raices = [w.rstrip("s") for w in palabras]
+            tiene = sum(1 for w in raices if w in nombre)
+            if palabras and tiene / len(palabras) < 0.6:
+                continue
+            if peso_q and not _mismo_peso(peso_q, _gramos(p.name)):
+                continue
+            elegido = p
+            break
+        if not elegido:
+            out.append({"id": None, "nombre": q.strip()[:120], "pedido": q.strip()[:120], "hay": False,
+                        "existencia": "no está en el catálogo con ese nombre o presentación"})
+        elif all(x["id"] != str(elegido.id) for x in out):
+            stock = (await _existencias(db, [elegido.id])).get(elegido.id, 0)
+            out.append({"id": str(elegido.id), "nombre": elegido.name, "pedido": q.strip()[:120],
                         "hay": float(stock) > 0, "existencia": f"{int(stock)} en tienda" if stock > 0 else "agotado en tienda"})
     return out
 
@@ -390,9 +418,12 @@ async def vigilar_llegadas(db) -> int:
         prods = p.get("productos_ids") or []
         if not prods:
             continue
-        stock = await _existencias(db, [uuid.UUID(x["id"]) for x in prods])
+        con_id = [x for x in prods if x.get("id")]
+        if not con_id:
+            continue
+        stock = await _existencias(db, [uuid.UUID(x["id"]) for x in con_id])
         cambio = False
-        for x in prods:
+        for x in con_id:
             n = stock.get(uuid.UUID(x["id"]), 0)
             hay = float(n) > 0
             if hay != x.get("hay"):

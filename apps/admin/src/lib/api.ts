@@ -2737,7 +2737,7 @@ export interface WaPendiente {
   manual?: boolean;
   por_que?: string;
   listo?: boolean;
-  productos_ids?: { id: string; nombre: string; pedido: string; hay: boolean; existencia: string }[];
+  productos_ids?: { id: string | null; nombre: string; pedido: string; hay: boolean; existencia: string }[];
 }
 export interface WaRevision {
   estado?: 'leyendo' | 'listo';

@@ -889,7 +889,7 @@ function TarjetaPendiente({ c, p, vencido, onAbrir, onMarcar }: {
       {!!p.productos_ids?.length && (
         <ul className="mt-1.5 space-y-0.5">
           {p.productos_ids.map((x) => (
-            <li key={x.id} className="text-xs text-gray-500">
+            <li key={x.id ?? x.nombre} className="text-xs text-gray-500">
               {x.hay ? '🟢' : '⚪'} {x.nombre} · {x.existencia}
             </li>
           ))}
