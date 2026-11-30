@@ -208,9 +208,9 @@ export function Sidebar({
                           {pendingCount}
                         </span>
                       )}
-                      {item.href === '/whatsapp' && (waResumen?.pendientes ?? 0) > 0 && (
+                      {item.href === '/whatsapp' && (waResumen?.pendientes ?? 0) + (waResumen?.por_cumplir ?? 0) > 0 && (
                         <span className="text-[10px] font-bold bg-amber-400 text-amber-900 rounded-full px-1.5 py-0.5 leading-none">
-                          {waResumen!.pendientes}
+                          {waResumen!.pendientes + (waResumen!.por_cumplir ?? 0)}
                         </span>
                       )}
                       {item.href === '/content/stories' && storiesPendingCount > 0 && (

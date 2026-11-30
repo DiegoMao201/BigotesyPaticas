@@ -11,18 +11,22 @@
  * - Corregir: en cada respuesta del agente, cómo debió decirlo y, si quieres, una
  *   regla que aprende al instante.
  * - Simulador: escribe como cliente y mira qué contesta, sin WhatsApp y sin crear pedidos.
+ * - Por cumplir (30-nov): lo que quedó en "ya te confirmo / apenas me llegue te escribo",
+ *   los clientes que quedaron en decidir y los que escribieron y nadie contestó. Solo
+ *   lee la base: no gasta de los 1.000 mensajes del mes.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertTriangle, Bot, CalendarX, Check, Hand, Loader2, MessageCircle, Pencil, Power, RotateCcw, Search, Send,
-  Sparkles, Trash2, User, UserCheck,
+  AlertTriangle, Bot, CalendarX, Check, Clock, ExternalLink, Hand, Loader2, MessageCircle, Pencil, Pin, Power,
+  RotateCcw, Search, Send, Sparkles, Trash2, User, UserCheck,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { whatsapp, type WaCalendario, type WaConversacion, type WaMensaje, type WaRegla } from '@/lib/api';
+import { whatsapp, type WaCalendario, type WaConversacion, type WaMensaje, type WaPendiente, type WaRegla } from '@/lib/api';
 
 const FILTROS = [
+  { v: 'porcumplir', t: '📌 Por cumplir' },
   { v: 'pendientes', t: 'Te necesitan' },
   { v: 'todas', t: 'Todos' },
   { v: 'whatsapp', t: 'WhatsApp' },
@@ -51,14 +55,14 @@ function telefono(t: string) {
 }
 
 export default function WhatsAppPage() {
-  const [filtro, setFiltro] = useState<Filtro>('pendientes');
+  const [filtro, setFiltro] = useState<Filtro>('porcumplir');
   const [q, setQ] = useState('');
   const [sel, setSel] = useState<string | null>(null);
 
   const lista = useQuery({
     queryKey: ['wa-convs', filtro, q],
     queryFn: () => whatsapp.conversaciones(filtro, q),
-    enabled: filtro !== 'reglas' && filtro !== 'calendario',
+    enabled: filtro !== 'reglas' && filtro !== 'calendario' && filtro !== 'porcumplir',
     refetchInterval: 15_000,
   });
 
@@ -90,7 +94,11 @@ export default function WhatsAppPage() {
         ))}
       </div>
 
-      {filtro === 'reglas' ? (
+      {filtro === 'porcumplir' && !sel ? (
+        <PorCumplir onAbrir={(id) => setSel(id)} />
+      ) : filtro === 'porcumplir' && sel ? (
+        <Chat id={sel} onVolver={() => setSel(null)} volverTexto="← Por cumplir" />
+      ) : filtro === 'reglas' ? (
         <Reglas />
       ) : filtro === 'calendario' ? (
         <DiasCerrados />
@@ -166,7 +174,7 @@ function FilaChat({ c, activa, onClick }: { c: WaConversacion; activa: boolean; 
   );
 }
 
-function Chat({ id, onVolver }: { id: string; onVolver: () => void }) {
+function Chat({ id, onVolver, volverTexto }: { id: string; onVolver: () => void; volverTexto?: string }) {
   const qc = useQueryClient();
   const { data, refetch } = useQuery({
     queryKey: ['wa-conv', id],
@@ -205,7 +213,7 @@ function Chat({ id, onVolver }: { id: string; onVolver: () => void }) {
   return (
     <div className="bg-white rounded-2xl shadow-sm flex flex-col h-[78vh]">
       <div className="p-4 border-b border-gray-100 flex flex-wrap items-center gap-3">
-        <button onClick={onVolver} className="lg:hidden text-sm text-[#187f77] font-semibold">← Chats</button>
+        <button onClick={onVolver} className={`${volverTexto ? '' : 'lg:hidden '}text-sm text-[#187f77] font-semibold`}>{volverTexto ?? '← Chats'}</button>
         <div className="min-w-0">
           <p className="font-bold text-gray-800 truncate">{data.nombre || (data.canal === 'web' ? 'Visitante web' : telefono(data.telefono))}</p>
           <p className="text-xs text-gray-500">
@@ -232,6 +240,20 @@ function Chat({ id, onVolver }: { id: string; onVolver: () => void }) {
               <option value="personal">Personal</option>
             </select>
           )}
+          {data.canal === 'whatsapp' && !data.pendiente && (
+            <button
+              onClick={async () => {
+                const que = window.prompt('¿Qué quedó pendiente con este chat? (ej: avisarle cuando llegue el Gran Plus 20 kg)');
+                if (!que?.trim()) return;
+                await whatsapp.pendiente(id, 'anotar', que.trim());
+                toast.success('Anotado en Por cumplir 📌');
+                refetch(); qc.invalidateQueries({ queryKey: ['wa-pendientes'] }); qc.invalidateQueries({ queryKey: ['wa-resumen'] });
+              }}
+              className="flex items-center gap-1 rounded-xl border border-gray-200 text-xs font-semibold px-3 py-2"
+            >
+              <Pin className="h-3.5 w-3.5" /> Anotar pendiente
+            </button>
+          )}
           {data.necesita_humano && (
             <button onClick={() => accion('resuelto')} className="flex items-center gap-1 rounded-xl bg-emerald-600 text-white text-xs font-semibold px-3 py-2">
               <Check className="h-3.5 w-3.5" /> Resuelto
@@ -254,6 +276,10 @@ function Chat({ id, onVolver }: { id: string; onVolver: () => void }) {
           <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
           <span><b>El agente te pasó este chat:</b> {data.motivo_humano}</span>
         </div>
+      )}
+
+      {data.pendiente && (
+        <BannerPendiente id={id} p={data.pendiente} onCambio={() => { refetch(); qc.invalidateQueries({ queryKey: ['wa-pendientes'] }); qc.invalidateQueries({ queryKey: ['wa-resumen'] }); }} />
       )}
 
       <div className="flex-1 overflow-y-auto p-4 space-y-2 bg-[#f4f1ea]">
@@ -696,6 +722,170 @@ function DiasCerrados() {
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+
+// ── Por cumplir ─────────────────────────────────────────────────────────────
+function haceCuanto(iso: string) {
+  const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (min < 60) return `hace ${min} min`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `hace ${h} h`;
+  const d = Math.round(h / 24);
+  return `hace ${d} día${d === 1 ? '' : 's'}`;
+}
+
+function cuandoToca(p: WaPendiente, vencido: boolean) {
+  const f = p.pospuesto || p.para;
+  if (!f) return vencido ? { t: 'Sin respuesta desde ayer', cls: 'bg-red-100 text-red-800' } : null;
+  const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+  if (f < hoy) return { t: 'Vencido', cls: 'bg-red-100 text-red-800' };
+  if (f === hoy) return { t: 'Para hoy', cls: 'bg-amber-100 text-amber-900' };
+  const dia = new Date(`${f}T12:00:00`).toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'short' });
+  return { t: `Para el ${dia}`, cls: 'bg-sky-100 text-sky-800' };
+}
+
+const TIPO_PEND: Record<string, string> = {
+  disponibilidad: '📦', precio: '💲', despacho: '🛵', encargo: '🧾', cita: '📅', cobro: '💰', otro: '📌',
+};
+
+function waLink(tel: string) {
+  return `https://wa.me/${tel}`;
+}
+
+function PorCumplir({ onAbrir }: { onAbrir: (id: string) => void }) {
+  const qc = useQueryClient();
+  const { data, isLoading, refetch } = useQuery({ queryKey: ['wa-pendientes'], queryFn: whatsapp.porCumplir, refetchInterval: 30_000 });
+  const [revisando, setRevisando] = useState(false);
+
+  async function marcar(id: string, accion: 'cumplido' | 'manana') {
+    await whatsapp.pendiente(id, accion);
+    toast.success(accion === 'cumplido' ? 'Cumplido ✓' : 'Te lo recuerdo mañana');
+    refetch();
+    qc.invalidateQueries({ queryKey: ['wa-resumen'] });
+  }
+
+  async function revisar() {
+    setRevisando(true);
+    try {
+      await whatsapp.revisarPendientes();
+      toast.success('Leyendo los chats de la semana… en un par de minutos se actualiza la lista.');
+      setTimeout(() => refetch(), 60_000);
+      setTimeout(() => { refetch(); setRevisando(false); }, 150_000);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se pudo');
+      setRevisando(false);
+    }
+  }
+
+  if (isLoading || !data) return <div className="bg-white rounded-2xl shadow-sm p-6 text-sm text-gray-400">Cargando…</div>;
+  const nada = !data.prometidos.length && !data.seguimiento.length && !data.sin_responder.length;
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white shadow-sm p-4">
+        <p className="text-sm text-gray-600 max-w-2xl">
+          Leo tus chats y te junto aquí lo que quedó en <i>“ya te confirmo”</i>, <i>“apenas me llegue te escribo”</i> o <i>“mañana te lo envío”</i>.
+          Solo lee: <b>no gasta de los 1.000 mensajes</b>. Cuando le respondes al cliente desde el celular, se cierra solo en unos minutos.
+        </p>
+        <button onClick={revisar} disabled={revisando} className="flex items-center gap-1.5 rounded-xl border border-gray-200 text-xs font-semibold px-3 py-2 disabled:opacity-50">
+          {revisando ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />} Revisar chats ahora
+        </button>
+      </div>
+
+      {nada && <div className="bg-white rounded-2xl shadow-sm p-8 text-center text-sm text-gray-400">No quedó nada pendiente. 🐾</div>}
+
+      <Seccion titulo="Le prometiste algo" sub="Lo que quedaste de confirmar, enviar o averiguar. Lo vencido, arriba." n={data.prometidos.length}>
+        {data.prometidos.map((c) => (
+          <TarjetaPendiente key={c.id} c={c} p={c.pendiente} vencido={c.vencido} onAbrir={onAbrir} onMarcar={marcar} />
+        ))}
+      </Seccion>
+
+      <Seccion titulo="Te escribieron y nadie contestó" sub="El último mensaje del chat es del cliente y lleva más de 10 minutos esperando." n={data.sin_responder.length}>
+        {data.sin_responder.map((c) => (
+          <div key={c.id} className="rounded-2xl bg-white shadow-sm p-4 flex flex-wrap items-start gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold text-gray-800">{c.nombre || telefono(c.telefono)} <span className="text-xs font-normal text-gray-400">· {haceCuanto(c.espera_desde)}</span></p>
+              <p className="text-sm text-gray-600 mt-1 line-clamp-2">“{c.texto}”</p>
+            </div>
+            <Acciones c={c} onAbrir={onAbrir} />
+          </div>
+        ))}
+      </Seccion>
+
+      <Seccion titulo="Quedaron en confirmarte" sub="Les cotizaste y dijeron “ya te confirmo” o “lo pienso”. Una venta por rescatar." n={data.seguimiento.length}>
+        {data.seguimiento.map((c) => (
+          <TarjetaPendiente key={c.id} c={c} p={c.pendiente} vencido={c.vencido} onAbrir={onAbrir} onMarcar={marcar} />
+        ))}
+      </Seccion>
+    </div>
+  );
+}
+
+function Seccion({ titulo, sub, n, children }: { titulo: string; sub: string; n: number; children: React.ReactNode }) {
+  if (!n) return null;
+  return (
+    <section>
+      <h2 className="text-base font-bold text-[#0d4a45]">{titulo} <span className="ml-1 rounded-full bg-[#0d4a45] text-white text-xs px-2 py-0.5 align-middle">{n}</span></h2>
+      <p className="text-xs text-gray-500 mb-2">{sub}</p>
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">{children}</div>
+    </section>
+  );
+}
+
+function Acciones({ c, onAbrir }: { c: WaConversacion; onAbrir: (id: string) => void }) {
+  return (
+    <div className="flex gap-2 shrink-0">
+      <button onClick={() => onAbrir(c.id)} className="rounded-xl border border-gray-200 text-xs font-semibold px-3 py-2">Ver chat</button>
+      <a href={waLink(c.telefono)} target="_blank" rel="noreferrer" title="Abre el chat en tu WhatsApp (gratis: no cuenta en los 1.000)"
+        className="flex items-center gap-1 rounded-xl bg-[#25D366] text-white text-xs font-semibold px-3 py-2">
+        <ExternalLink className="h-3.5 w-3.5" /> WhatsApp
+      </a>
+    </div>
+  );
+}
+
+function TarjetaPendiente({ c, p, vencido, onAbrir, onMarcar }: {
+  c: WaConversacion; p: WaPendiente; vencido: boolean;
+  onAbrir: (id: string) => void; onMarcar: (id: string, a: 'cumplido' | 'manana') => void;
+}) {
+  const cuando = cuandoToca(p, vencido);
+  return (
+    <div className={`rounded-2xl bg-white shadow-sm p-4 border-l-4 ${vencido ? 'border-red-400' : 'border-amber-300'}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="font-semibold text-gray-800">{c.nombre || telefono(c.telefono)}</p>
+        {c.tipo !== 'cliente' && <span className="rounded-full bg-gray-200 text-gray-700 text-[10px] font-bold px-2 py-0.5 capitalize">{c.tipo}</span>}
+        {cuando && <span className={`rounded-full text-[10px] font-bold px-2 py-0.5 ${cuando.cls}`}>{cuando.t}</span>}
+        <span className="ml-auto text-[11px] text-gray-400">{haceCuanto(p.desde)}</span>
+      </div>
+      <p className="mt-2 text-sm text-gray-700">{TIPO_PEND[p.tipo] ?? '📌'} {p.que}</p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Acciones c={c} onAbrir={onAbrir} />
+        <button onClick={() => onMarcar(c.id, 'manana')} className="flex items-center gap-1 rounded-xl border border-gray-200 text-xs font-semibold px-3 py-2">
+          <Clock className="h-3.5 w-3.5" /> Mañana
+        </button>
+        <button onClick={() => onMarcar(c.id, 'cumplido')} className="flex items-center gap-1 rounded-xl bg-emerald-600 text-white text-xs font-semibold px-3 py-2">
+          <Check className="h-3.5 w-3.5" /> Cumplido
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function BannerPendiente({ id, p, onCambio }: { id: string; p: WaPendiente; onCambio: () => void }) {
+  async function marcar(a: 'cumplido' | 'manana') {
+    await whatsapp.pendiente(id, a);
+    toast.success(a === 'cumplido' ? 'Cumplido ✓' : 'Te lo recuerdo mañana');
+    onCambio();
+  }
+  return (
+    <div className="mx-4 mt-3 rounded-xl bg-sky-50 border border-sky-200 p-3 text-sm text-sky-900 flex flex-wrap items-center gap-2">
+      <Pin className="h-4 w-4 shrink-0" />
+      <span className="flex-1 min-w-[200px]"><b>{p.quien === 'cliente' ? 'Quedó en confirmarte:' : 'Pendiente:'}</b> {p.que}</span>
+      <button onClick={() => marcar('manana')} className="rounded-lg border border-sky-200 bg-white text-xs font-semibold px-2.5 py-1.5">Mañana</button>
+      <button onClick={() => marcar('cumplido')} className="rounded-lg bg-emerald-600 text-white text-xs font-semibold px-2.5 py-1.5">Cumplido</button>
     </div>
   );
 }

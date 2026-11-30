@@ -1001,6 +1001,18 @@ async def _ficha_cliente(db, conv: WaConversacion) -> str:
     return "\n".join(lineas)
 
 
+def _pendiente_txt(conv: WaConversacion) -> str:
+    """Lo que la tienda le quedó debiendo a este cliente (lo detecta services/pendientes.py)."""
+    p = (conv.datos or {}).get("pendiente") or {}
+    if not p.get("que"):
+        return ""
+    if p.get("quien") == "cliente":
+        return (f"SEGUIMIENTO: este cliente quedó en confirmar esto: {p['que']}. Si vuelve, retómalo con calidez "
+                "y ayúdalo a cerrar.")
+    return (f"PENDIENTE DE LA TIENDA CON ESTE CLIENTE: {p['que']}. Si pregunta por eso, NO inventes que ya está "
+            "listo ni que ya llegó: dile que el equipo le confirma enseguida y usa pasar_a_diego.")
+
+
 def _vistos_txt(conv: WaConversacion) -> str:
     v = (conv.datos or {}).get("vistos") or {}
     if not v:
@@ -1119,7 +1131,7 @@ async def responder(db, conv: WaConversacion, enviar: bool) -> WaMensaje | None:
             await _momento(db), await _ficha_cliente(db, conv),
             "Datos de este chat: " + json.dumps({k: v for k, v in (conv.datos or {}).items()
                                                  if k in ("ubicacion", "ultimo_pedido_id", "celular")}, ensure_ascii=False),
-            _vistos_txt(conv)])},
+            _vistos_txt(conv), _pendiente_txt(conv)])},
     ]
     t = Turno(db, conv, enviar)
     cliente = _cliente_claude()

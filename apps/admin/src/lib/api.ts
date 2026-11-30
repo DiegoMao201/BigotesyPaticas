@@ -2725,6 +2725,21 @@ export interface WaConversacion {
   simulador: boolean;
   canal: 'whatsapp' | 'web' | 'portal';
   tipo: 'cliente' | 'proveedor' | 'equipo' | 'personal';
+  pendiente: WaPendiente | null;
+}
+export interface WaPendiente {
+  quien: 'tienda' | 'cliente';
+  que: string;
+  para: string | null;
+  tipo: string;
+  desde: string;
+  pospuesto: string | null;
+  manual?: boolean;
+}
+export interface WaPorCumplir {
+  prometidos: (WaConversacion & { pendiente: WaPendiente; vencido: boolean })[];
+  seguimiento: (WaConversacion & { pendiente: WaPendiente; vencido: boolean })[];
+  sin_responder: (WaConversacion & { espera_desde: string; texto: string })[];
 }
 export interface WaMensaje {
   id: string;
@@ -2769,8 +2784,13 @@ export interface WaCalendario {
 export const whatsapp = {
   resumen: () => api<{
     pendientes: number; no_leidos: number; ultimo_pendiente_at: string | null; modo: string; conectado: boolean;
+    por_cumplir: number;
     ultimo_evento: { tipo: string; titulo: string; cuerpo: string; at: string; conversacion_id: string | null } | null;
   }>('/v1/admin/whatsapp/resumen'),
+  porCumplir: () => api<WaPorCumplir>('/v1/admin/whatsapp/pendientes'),
+  revisarPendientes: () => api<{ ok: boolean }>('/v1/admin/whatsapp/pendientes/revisar', { method: 'POST' }),
+  pendiente: (id: string, accion: 'cumplido' | 'manana' | 'anotar', que?: string) =>
+    api<{ ok: boolean }>(`/v1/admin/whatsapp/conversaciones/${id}/pendiente`, { method: 'POST', body: JSON.stringify({ accion, que }) }),
   calendario: () => api<WaCalendario>('/v1/admin/whatsapp/calendario'),
   cerrarDia: (fecha: string, motivo: string) =>
     api<WaCalendario>('/v1/admin/whatsapp/calendario', { method: 'POST', body: JSON.stringify({ fecha, motivo }) }),

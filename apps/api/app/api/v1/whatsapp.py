@@ -30,6 +30,7 @@ from app.deps import CurrentUser, DBSession, require_permission
 from app.models.crm import Customer
 from app.models.whatsapp import WaConversacion, WaMensaje, WaRegla
 from app.services import agente_whatsapp as agente
+from app.services import pendientes as pend
 from app.services import whatsapp_cloud as wa
 
 log = logging.getLogger(__name__)
@@ -182,6 +183,7 @@ async def _entrantes(db, v: dict) -> None:
         await db.flush()
         if agente.puede_contestar(aj, tel):
             _lanzar(agente.atender(conv.id, msj.id))
+        pend.revisar_luego(conv.id)
 
 
 async def _estados(db, estados: list[dict]) -> None:
@@ -253,6 +255,7 @@ async def _ecos(db, ecos: list[dict]) -> None:
         conv.pausado_hasta = ahora + timedelta(hours=float(aj.get("horas_pausa") or 12))
         conv.necesita_humano = False
         await db.flush()
+        pend.revisar_luego(conv.id)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -273,6 +276,7 @@ def _conv_out(c: WaConversacion, cliente: str | None = None, ultimo: WaMensaje |
         "simulador": c.telefono.startswith("sim"),
         "canal": c.canal,
         "tipo": (c.datos or {}).get("tipo", "cliente"),
+        "pendiente": (c.datos or {}).get("pendiente"),
     }
 
 
@@ -294,7 +298,9 @@ async def resumen(db: DBSession) -> dict:
     aj = await agente.ajustes(db)
     return {"pendientes": fila[0], "no_leidos": int(fila[1]), "ultimo_pendiente_at": fila[2].isoformat() if fila[2] else None,
             "modo": aj["modo"], "conectado": wa.esta_configurado(), "mensajes_mes": await mensajes_del_mes(db),
-            "gratis_mes": GRATIS_MES, "ultimo_evento": await _ultimo_evento(db)}
+            "gratis_mes": GRATIS_MES, "ultimo_evento": await _ultimo_evento(db),
+            "por_cumplir": (await db.execute(select(func.count()).select_from(WaConversacion).where(
+                WaConversacion.datos["pendiente"]["quien"].astext == "tienda"))).scalar_one()}
 
 
 async def _ultimo_evento(db) -> dict | None:
@@ -425,6 +431,7 @@ async def responder_admin(conv_id: uuid.UUID, payload: TextoIn, db: DBSession, u
     if c.modo != "humano":
         c.pausado_hasta = ahora + timedelta(hours=float(aj.get("horas_pausa") or 12))
     await db.commit()
+    pend.revisar_luego(c.id)
     return {"ok": True}
 
 
@@ -681,4 +688,99 @@ async def simular(payload: SimularIn, db: DBSession, user: CurrentUser) -> dict:
 async def reiniciar_simulador(chat: str, db: DBSession) -> dict:
     await db.execute(text("DELETE FROM wa.conversaciones WHERE telefono = :t"), {"t": f"sim{chat[:8]}"})
     await db.commit()
+    return {"ok": True}
+
+
+# ── Por cumplir: lo que quedó pendiente (30-nov-2026) ───────────────────────
+# Solo lee la base: no manda nada por WhatsApp ni gasta de los 1.000 del mes.
+def _vencido(p: dict, ahora: datetime) -> bool:
+    para = p.get("pospuesto") or p.get("para")
+    if para:
+        return para < ahora.date().isoformat()
+    return (ahora - datetime.fromisoformat(p["desde"])) > timedelta(hours=20)
+
+
+@router.get("/pendientes")
+async def por_cumplir(db: DBSession) -> dict:
+    ahora = datetime.now(TZ)
+    filas = (await db.execute(select(WaConversacion, Customer.full_name)
+                              .outerjoin(Customer, Customer.id == WaConversacion.customer_id)
+                              .where(WaConversacion.datos.has_key("pendiente")))).all()  # noqa: W601
+    prometidos, seguimiento = [], []
+    for c, nombre in filas:
+        p = (c.datos or {}).get("pendiente") or {}
+        if not p.get("que"):
+            continue
+        fila = {**_conv_out(c, nombre), "pendiente": p, "vencido": _vencido(p, ahora)}
+        (seguimiento if p.get("quien") == "cliente" else prometidos).append(fila)
+    clave = lambda f: (not f["vencido"], f["pendiente"].get("pospuesto") or f["pendiente"].get("para") or "9999",  # noqa: E731
+                       f["pendiente"]["desde"])
+    prometidos.sort(key=clave)
+    seguimiento.sort(key=lambda f: f["pendiente"]["desde"])
+
+    # Te escribieron y nadie contestó: el último mensaje del chat es del cliente, hace
+    # más de 10 min (el agente, si atendiera, ya habría contestado) y no es un "gracias".
+    desde = ahora - timedelta(days=7)
+    sub = (select(WaMensaje.conversacion_id, WaMensaje.direccion, WaMensaje.tipo, WaMensaje.texto,
+                  WaMensaje.created_at,
+                  func.row_number().over(partition_by=WaMensaje.conversacion_id,
+                                         order_by=WaMensaje.created_at.desc()).label("n"))
+           # un ❤️ o un sticker del cliente no pide respuesta; los de la tienda sí cuentan como respuesta
+           .where(WaMensaje.created_at >= desde,
+                  ~((WaMensaje.direccion == "in") & WaMensaje.tipo.in_(("reaction", "sticker")))).subquery())
+    ult = (await db.execute(select(WaConversacion, Customer.full_name, sub.c.tipo, sub.c.texto, sub.c.created_at)
+                            .join(sub, (sub.c.conversacion_id == WaConversacion.id) & (sub.c.n == 1))
+                            .outerjoin(Customer, Customer.id == WaConversacion.customer_id)
+                            .where(sub.c.direccion == "in", sub.c.created_at < ahora - timedelta(minutes=10),
+                                   WaConversacion.canal == "whatsapp",
+                                   ~WaConversacion.telefono.startswith("sim"))
+                            .order_by(sub.c.created_at))).all()
+    sin_responder = []
+    for c, nombre, tipo, texto, at in ult:
+        if (c.datos or {}).get("tipo", "cliente") != "cliente":
+            continue
+        if ((c.datos or {}).get("pendiente") or {}).get("quien") == "tienda":
+            continue  # ya sale arriba, en "Le prometiste algo"
+        if tipo == "text" and pend.es_cortesia(texto or ""):
+            continue
+        sin_responder.append({**_conv_out(c, nombre), "espera_desde": at.isoformat(),
+                              "texto": (texto or f"[{tipo}]")[:200]})
+    return {"prometidos": prometidos, "seguimiento": seguimiento, "sin_responder": sin_responder}
+
+
+class PendienteIn(BaseModel):
+    accion: str = Field(pattern="^(cumplido|manana|anotar)$")
+    que: str | None = Field(default=None, max_length=300)
+
+
+@router.post("/conversaciones/{conv_id}/pendiente")
+async def marcar_pendiente(conv_id: uuid.UUID, payload: PendienteIn, db: DBSession) -> dict:
+    from sqlalchemy.orm.attributes import flag_modified
+
+    c = await _conv_o_404(db, conv_id)
+    datos = dict(c.datos or {})
+    ahora = datetime.now(TZ)
+    p = datos.get("pendiente")
+    if payload.accion == "anotar":
+        if not (payload.que or "").strip():
+            raise HTTPException(422, "Escribe qué quedó pendiente.")
+        datos["pendiente"] = {"quien": "tienda", "que": payload.que.strip(), "para": None, "tipo": "otro",
+                              "desde": ahora.isoformat(), "pospuesto": None, "manual": True}
+    elif not p:
+        raise HTTPException(409, "Este chat no tiene nada pendiente.")
+    elif payload.accion == "cumplido":
+        datos["pendiente_cerrado"] = {"que": p.get("que"), "at": ahora.isoformat()}
+        datos.pop("pendiente", None)
+    else:
+        datos["pendiente"] = {**p, "pospuesto": (ahora.date() + timedelta(days=1)).isoformat()}
+    c.datos = datos
+    flag_modified(c, "datos")
+    await db.commit()
+    return {"ok": True, "pendiente": datos.get("pendiente")}
+
+
+@router.post("/pendientes/revisar")
+async def revisar_pendientes() -> dict:
+    """Lee de nuevo los chats de la última semana. Corre por detrás: tarda un par de minutos."""
+    _lanzar(pend.revisar_todos(7))
     return {"ok": True}
