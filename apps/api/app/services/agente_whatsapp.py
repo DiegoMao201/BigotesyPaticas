@@ -1707,7 +1707,7 @@ REGLAS FIJAS (mandan siempre):
 - Primera persona, nunca "el equipo": "déjame lo reviso y ya te confirmo".
 - Salud: al veterinario; urgencia: ir ya. Vacunación: se pasa a Diego.
 
-REGLAS ACTIVAS:
+REGLAS QUE ESCRIBIÓ DIEGO (mandan: si la regla nueva choca con una de estas, NO se activa):
 {activas}
 
 Responde SOLO con JSON: {{"activar": true|false, "motivo": "en pocas palabras"}}"""
@@ -1725,13 +1725,18 @@ REGLAS DE DIEGO (mandan, no se tocan):
 Responde SOLO con JSON: {{"reglas": ["...", "..."]}}"""
 
 
+async def _reglas_de_diego(db) -> str:
+    filas = (await db.execute(select(WaRegla).where(WaRegla.activa.is_(True)).order_by(WaRegla.created_at))).scalars().all()
+    return "\n".join(f"- {r.texto}" for r in filas if _es_de_diego(r)) or "(ninguna)"
+
+
 def _es_de_diego(r: WaRegla) -> bool:
     """Lo que escribió Diego (a mano, corrigiendo o en la sombra) nunca se fusiona ni se toca."""
     cp = (r.creada_por or "").lower()
     return not any(k in cp for k in ("aprendida sola", "esponja", "aprendizaje", "fusión de reglas"))
 
 
-async def consolidar_reglas(db, minimo: int = 40) -> int:
+async def consolidar_reglas(db, minimo: int = 150) -> int:
     """Cuando las reglas APRENDIDAS SOLAS pasan de `minimo`, se fusionan (una vez al día).
     Las de Diego no se tocan. Las originales quedan como "fusionada" (se pueden reactivar)."""
     activas = (await db.execute(select(WaRegla).where(WaRegla.activa.is_(True)).order_by(WaRegla.created_at))).scalars().all()
@@ -1796,7 +1801,7 @@ async def validar_regla(db, regla: str) -> tuple[bool, str]:
     try:
         r = await _cliente_claude().messages.create(
             model=MODELO, max_tokens=2000, thinking={"type": "adaptive"}, output_config={"effort": "low"},
-            system=PROMPT_VALIDAR.format(activas=await _reglas(db)),
+            system=PROMPT_VALIDAR.format(activas=await _reglas_de_diego(db)),
             messages=[{"role": "user", "content": regla}])
         await uso_ia.anotar("validar_regla", MODELO, r.usage)
         j = a_json("".join(b.text for b in r.content if b.type == "text"))
