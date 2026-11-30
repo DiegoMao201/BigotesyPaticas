@@ -1713,25 +1713,38 @@ REGLAS ACTIVAS:
 Responde SOLO con JSON: {{"activar": true|false, "motivo": "en pocas palabras"}}"""
 
 
-PROMPT_CONSOLIDAR = """Estas son las reglas activas de Angela (quien atiende el WhatsApp de una tienda de mascotas). Con el tiempo se repiten o se pisan. Fusiónalas en una lista más corta y clara:
-- No pierdas NINGUNA idea: todo lo que dicen las reglas debe quedar.
-- Junta las repetidas, y si dos se contradicen, deja la más reciente (las de abajo son más nuevas).
-- No agregues nada que no esté. Sin precios, existencias ni fechas.
+PROMPT_CONSOLIDAR = """Estas son las reglas que Angela (quien atiende el WhatsApp de una tienda de mascotas) aprendió SOLA leyendo los chats de Diego, el dueño. Con el tiempo se repiten o se pisan. Fusiónalas en una lista más corta y clara:
+- No pierdas ninguna idea útil. Junta las repetidas. Si dos se contradicen, deja la más reciente (las de abajo son más nuevas).
+- Las REGLAS DE DIEGO de abajo mandan: si una regla aprendida choca con alguna de ellas, BÓRRALA. No repitas las de Diego (ya están).
+- No agregues nada que no esté. Sin precios, existencias, fechas, tiempos de entrega ni condiciones de domicilio.
 - Máximo 30 reglas, cada una de una o dos frases.
-Responde SOLO con JSON: {"reglas": ["...", "..."]}"""
+
+REGLAS DE DIEGO (mandan, no se tocan):
+{diego}
+
+Responde SOLO con JSON: {{"reglas": ["...", "..."]}}"""
+
+
+def _es_de_diego(r: WaRegla) -> bool:
+    """Lo que escribió Diego (a mano, corrigiendo o en la sombra) nunca se fusiona ni se toca."""
+    cp = (r.creada_por or "").lower()
+    return not any(k in cp for k in ("aprendida sola", "esponja", "aprendizaje", "fusión de reglas"))
 
 
 async def consolidar_reglas(db, minimo: int = 40) -> int:
-    """Cuando las reglas activas pasan de `minimo`, se fusionan (una vez al día). Las
-    originales quedan guardadas como "fusionada", no se borran: se pueden reactivar."""
-    filas = (await db.execute(select(WaRegla).where(WaRegla.activa.is_(True)).order_by(WaRegla.created_at))).scalars().all()
-    if len(filas) <= minimo:
+    """Cuando las reglas APRENDIDAS SOLAS pasan de `minimo`, se fusionan (una vez al día).
+    Las de Diego no se tocan. Las originales quedan como "fusionada" (se pueden reactivar)."""
+    activas = (await db.execute(select(WaRegla).where(WaRegla.activa.is_(True)).order_by(WaRegla.created_at))).scalars().all()
+    diego = [r for r in activas if _es_de_diego(r)]
+    solas = [r for r in activas if not _es_de_diego(r)]
+    if len(solas) <= minimo:
         return 0
     from app.services.claude import a_json
 
     r = await _cliente_claude().messages.create(
         model=MODELO, max_tokens=24000, thinking={"type": "adaptive"}, output_config={"effort": "medium"},
-        system=PROMPT_CONSOLIDAR, messages=[{"role": "user", "content": "\n".join(f"- {x.texto}" for x in filas)}])
+        system=PROMPT_CONSOLIDAR.format(diego="\n".join(f"- {x.texto}" for x in diego) or "(ninguna)"),
+        messages=[{"role": "user", "content": "\n".join(f"- {x.texto}" for x in solas)}])
     await uso_ia.anotar("aprender", MODELO, r.usage)
     try:
         nuevas = [x.strip() for x in a_json("".join(b.text for b in r.content if b.type == "text")).get("reglas", [])
@@ -1739,18 +1752,22 @@ async def consolidar_reglas(db, minimo: int = 40) -> int:
     except Exception:  # noqa: BLE001  (respuesta cortada o vacía: no se toca nada)
         log.error("APRENDER · la fusión no devolvió JSON (stop=%s): no se aplica", r.stop_reason)
         return 0
-    if len(nuevas) < 10:
-        log.error("APRENDER · consolidación sospechosa (%s reglas): no se aplica", len(nuevas))
+    if len(nuevas) < 5:
+        log.error("APRENDER · fusión sospechosa (%s reglas): no se aplica", len(nuevas))
         return 0
     hoy = datetime.now(TZ).strftime("%d/%m")
-    for x in filas:
+    for x in solas:
         x.activa = False
         x.creada_por = f"{(x.creada_por or '')[:130]} · fusionada {hoy}"[:160]
+    buenas = 0
     for t in nuevas[:30]:
-        db.add(WaRegla(texto=t[:1000], activa=True, creada_por=f"fusión de reglas {hoy} · aprendida sola"))
+        ok, motivo = await validar_regla(db, t)  # cada regla fusionada vuelve a pasar el filtro
+        buenas += ok
+        db.add(WaRegla(texto=t[:1000], activa=ok,
+                       creada_por=(f"fusión de reglas {hoy} · aprendida sola" if ok else f"fusión {hoy} · frenada: {motivo}")[:160]))
     await db.commit()
-    log.info("APRENDER · %s reglas fusionadas en %s", len(filas), len(nuevas))
-    return len(nuevas)
+    log.info("APRENDER · %s reglas aprendidas fusionadas en %s (%s activas)", len(solas), len(nuevas), buenas)
+    return buenas
 
 
 async def nota_a_regla(db, nota: str, borrador: str = "") -> str:
