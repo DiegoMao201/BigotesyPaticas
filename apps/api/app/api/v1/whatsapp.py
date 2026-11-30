@@ -410,7 +410,7 @@ async def conversacion(conv_id: uuid.UUID, db: DBSession) -> dict:
             "mensajes": [_msj_out(m) for m in reversed(msjs)],
             "sombras": [dict(x) | {"at_cliente": x["at_cliente"].isoformat()} for x in (await db.execute(text("""
                 SELECT id, mensaje_id::text AS mensaje_id, at_cliente, borrador, veredicto, mejor, error_angela, leccion,
-                       calificacion_diego FROM wa.sombra WHERE conversacion_id = :c ORDER BY at_cliente DESC LIMIT 60"""),
+                       calificacion_diego, catalogo_vs_diego FROM wa.sombra WHERE conversacion_id = :c ORDER BY at_cliente DESC LIMIT 60"""),
                 {"c": c.id})).mappings().all()]}
 
 
@@ -949,12 +949,15 @@ async def ver_sombra(db: DBSession, dias: int = 7, filtro: str = "todas") -> dic
     cal = dict((await db.execute(text("""
         SELECT calificacion_diego, count(*) FROM wa.sombra WHERE at_cliente > now() - make_interval(days => :d)
           AND calificacion_diego IS NOT NULL GROUP BY 1"""), {"d": dias})).all())
-    cond = {"todas": "veredicto IS DISTINCT FROM 'reemplazado'", "distintas": "veredicto = 'distinta'",
+    catalogo = (await db.execute(text("""
+        SELECT count(*) FROM wa.sombra WHERE at_cliente > now() - make_interval(days => :d) AND catalogo_vs_diego IS NOT NULL"""),
+        {"d": dias})).scalar_one()
+    cond = {"todas": "veredicto IS DISTINCT FROM 'reemplazado'", "catalogo": "catalogo_vs_diego IS NOT NULL", "distintas": "veredicto = 'distinta'",
             "errores": "error_angela IS NOT NULL", "sin_respuesta": "veredicto = 'sin_respuesta'",
             "esperando": "veredicto IS NULL"}.get(filtro, "TRUE")
     filas = (await db.execute(text(f"""
         SELECT s.id, s.conversacion_id::text AS conversacion_id, s.at_cliente, s.borrador, s.herramientas, s.respuesta_real,
-               s.veredicto, s.mejor, s.error_angela, s.leccion, s.calificacion_diego,
+               s.veredicto, s.mejor, s.error_angela, s.leccion, s.calificacion_diego, s.catalogo_vs_diego,
                coalesce(c.datos->>'contacto', cu.full_name, c.nombre_perfil, c.telefono) AS nombre,
                (SELECT string_agg(coalesce(m.texto, '[' || m.tipo || ']'), ' / ' ORDER BY m.created_at)
                   FROM (SELECT * FROM wa.mensajes m2 WHERE m2.conversacion_id = s.conversacion_id AND m2.direccion = 'in'
@@ -966,7 +969,7 @@ async def ver_sombra(db: DBSession, dias: int = 7, filtro: str = "todas") -> dic
     comparadas = sum(est.get(k, 0) for k in ("igual", "parecida", "distinta"))
     return {
         "activa": await sombra.activa(db), "dias": dias, "estados": est, "mejor": mejor, "errores": errores,
-        "calificaciones": cal, "comparadas": comparadas,
+        "calificaciones": cal, "comparadas": comparadas, "catalogo": catalogo,
         "parecido": round(100 * (est.get("igual", 0) + est.get("parecida", 0)) / comparadas, 1) if comparadas else None,
         "filas": [dict(f) | {"at_cliente": f["at_cliente"].isoformat()} for f in filas],
     }

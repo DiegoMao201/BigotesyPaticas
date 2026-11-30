@@ -89,7 +89,7 @@ async def _borrador_luego(conv_id: uuid.UUID, msj_id: uuid.UUID) -> None:
                 return
             u = m.uso or {}
             herramientas = {"usadas": u.get("herramientas", []), "fotos": u.get("fotos", []),
-                            "paso_a_diego": u.get("paso_a_diego"),
+                            "paso_a_diego": u.get("paso_a_diego"), "catalogo": _catalogo_visto(u.get("trazas", [])),
                             "guardias": [x for x in u.get("trazas", []) if str(x.get("h", "")).startswith("guardia")]}
         except Exception:  # noqa: BLE001
             log.exception("SOMBRA · no se pudo redactar el borrador de %s", conv_id)
@@ -105,6 +105,26 @@ async def _borrador_luego(conv_id: uuid.UUID, msj_id: uuid.UUID) -> None:
     log.info("SOMBRA · borrador para %s", conv_id)
 
 
+def _catalogo_visto(trazas: list[dict]) -> list[str]:
+    """Lo que Angela consultó en el catálogo: datos reales de la tienda, no inventos."""
+    vistos: list[str] = []
+    for x in trazas:
+        try:
+            j = json.loads(x.get("out") or "")
+        except (ValueError, TypeError):
+            continue
+        if not isinstance(j, dict):
+            continue
+        items = [j["original"]] if isinstance(j.get("original"), dict) else []
+        for k in ("productos", "alternativas"):
+            items += [i for i in (j.get(k) or []) if isinstance(i, dict)]
+        for i in items:
+            linea = f"{i.get('nombre')} · {i.get('precio')} · {i.get('existencia', '')}".strip(" ·")
+            if i.get("nombre") and linea not in vistos:
+                vistos.append(linea)
+    return vistos[:25]
+
+
 PROMPT_COMPARAR = """Comparas dos respuestas a un mismo cliente de *Bigotes y Paticas* (tienda de mascotas en Dosquebradas). La de DIEGO es la real (el dueño, conoce la tienda). La de ANGELA es la que habría enviado el agente, que NO se envió.
 Hoy es {hoy}.
 
@@ -115,7 +135,16 @@ Decide:
 - "leccion": una regla corta y reutilizable que Angela debe aprender de Diego para la próxima (cómo responde, qué ofrece, qué pregunta, su tono). Sin precios ni existencias (cambian). Si no hay nada que aprender, "".
 Diego a veces responde con acciones fuera del chat (manda el domicilio, llama): júzgalo por lo que se ve.
 
-Responde SOLO con JSON: {{"veredicto": "...", "mejor": "...", "error_angela": "...", "leccion": "..."}}"""
+MUY IMPORTANTE:
+- Lo que aparece en "LO QUE ANGELA VIO EN EL CATÁLOGO" es real (productos, precios y existencias del sistema de la tienda). Usar esos datos NO es inventar.
+- Si Diego dijo un precio o un producto distinto al del catálogo, eso NO es error de Angela: anótalo en "catalogo_vs_diego" (ej.: "Diego dijo $75.000 y el catálogo tiene la Arena Calabaza 25 kg a $72.500") para que Diego revise el catálogo.
+- La lección no puede contradecir las REGLAS DE DIEGO de abajo (por ejemplo, Angela nunca dice "agotado" ni menciona "el equipo"; habla en primera persona: "déjame lo reviso y ya te confirmo"). Si lo que hizo Diego choca con una regla suya, no lo conviertas en lección.
+- Sin precios ni existencias en la lección (cambian).
+
+REGLAS DE DIEGO VIGENTES:
+{reglas}
+
+Responde SOLO con JSON: {{"veredicto": "...", "mejor": "...", "error_angela": "...", "leccion": "...", "catalogo_vs_diego": "..."}}"""
 
 
 def _txt(m: WaMensaje) -> str:
@@ -184,22 +213,25 @@ async def comparar_pendientes(limite: int = 30) -> dict:
                     extra.append(f"(Angela también habría mandado {len(h['fotos'])} foto(s) de productos)")
                 if h.get("paso_a_diego"):
                     extra.append(f"(Angela habría pasado el chat a Diego: {h['paso_a_diego']})")
+                if h.get("catalogo"):
+                    extra.append("LO QUE ANGELA VIO EN EL CATÁLOGO (real):\n" + "\n".join(f"- {c}" for c in h["catalogo"]))
                 real = "\n".join(_txt(m) for m in reales)
                 entrada = (f"CHAT HASTA ESE MOMENTO:\n{contexto}\n\nRESPUESTA REAL DE DIEGO:\n{real}\n\n"
                            f"RESPUESTA QUE HABRÍA DADO ANGELA:\n{f['borrador']}\n" + "\n".join(extra))
                 resp = await _cliente_claude().messages.create(
                     model=MODELO, max_tokens=3000, thinking={"type": "adaptive"}, output_config={"effort": "low"},
-                    system=PROMPT_COMPARAR.format(hoy=f"{ahora:%A %d/%m/%Y}"),
+                    system=PROMPT_COMPARAR.format(hoy=f"{ahora:%A %d/%m/%Y}", reglas=await _reglas_clave(db)),
                     messages=[{"role": "user", "content": entrada}])
                 await uso_ia.anotar("sombra_comparar", MODELO, resp.usage, f["conversacion_id"])
                 j = a_json("".join(b.text for b in resp.content if b.type == "text"))
                 await db.execute(text("""
                     UPDATE wa.sombra SET respuesta_real = :r, at_real = :ar, veredicto = :v, mejor = :m,
-                        error_angela = :e, leccion = :l, comparado_at = now() WHERE id = :i"""),
+                        error_angela = :e, leccion = :l, catalogo_vs_diego = :cd, comparado_at = now() WHERE id = :i"""),
                     {"r": real[:4000], "ar": reales[0].created_at,
                      "v": j.get("veredicto") if j.get("veredicto") in ("igual", "parecida", "distinta") else "distinta",
                      "m": j.get("mejor") if j.get("mejor") in ("angela", "diego", "empate") else "diego",
                      "e": (j.get("error_angela") or "")[:600] or None, "l": (j.get("leccion") or "")[:600] or None,
+                     "cd": (j.get("catalogo_vs_diego") or "")[:600] or None,
                      "i": f["id"]})
                 await db.commit()
                 r["comparados"] += 1
@@ -207,6 +239,14 @@ async def comparar_pendientes(limite: int = 30) -> dict:
                 log.exception("SOMBRA · no se pudo comparar %s", f["id"])
                 await db.rollback()
     return r
+
+
+async def _reglas_clave(db) -> str:
+    from app.services.agente_whatsapp import _reglas
+
+    return ("- Nunca decir \"agotado\": se ofrece por encargo.\n- Nunca mencionar \"el equipo\", \"tu caso\" ni a Diego: "
+            "primera persona (\"déjame lo reviso y ya te confirmo\").\n- Vacunación: no decir sí ni no, se pasa a Diego.\n"
+            + await _reglas(db))
 
 
 async def para_la_esponja(db, desde: datetime) -> str:

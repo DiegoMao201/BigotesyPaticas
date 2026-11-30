@@ -1166,6 +1166,7 @@ function BurbujaSombra({ x }: { x: WaSombra }) {
         <p className="text-sm text-gray-700 whitespace-pre-wrap">{x.borrador}</p>
         {x.error_angela && <p className="mt-1 text-xs text-red-700">⚠️ {x.error_angela}</p>}
         {x.leccion && <p className="mt-1 text-xs text-gray-500">💡 {x.leccion}</p>}
+        {x.catalogo_vs_diego && <p className="mt-1 text-xs text-amber-800">🏷️ {x.catalogo_vs_diego}</p>}
       </div>
     </div>
   );
@@ -1228,7 +1229,7 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
       </p>
 
       <div className="flex flex-wrap gap-2">
-        {[['todas', 'Todas'], ['distintas', 'Distintas'], ['errores', 'Se habría equivocado'], ['sin_respuesta', 'No alcanzaste'], ['esperando', 'Esperando']].map(([v, t]) => (
+        {[['todas', 'Todas'], ['distintas', 'Distintas'], ['errores', 'Se habría equivocado'], ['catalogo', `Catálogo ≠ lo que dijiste (${data.catalogo})`], ['sin_respuesta', 'No alcanzaste'], ['esperando', 'Esperando']].map(([v, t]) => (
           <button key={v} onClick={() => setFiltro(v)} className={`rounded-full px-3 py-1 text-xs font-semibold ${filtro === v ? 'bg-[#187f77] text-white' : 'bg-white border border-gray-200 text-gray-600'}`}>{t}</button>
         ))}
       </div>
@@ -1263,6 +1264,12 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
                 </div>
               </div>
               {x.error_angela && <p className="mt-2 text-xs text-red-700">⚠️ Se habría equivocado: {x.error_angela}</p>}
+              {x.catalogo_vs_diego && <p className="mt-1 text-xs text-amber-800">🏷️ Revisa el catálogo: {x.catalogo_vs_diego}</p>}
+              {!!x.herramientas?.catalogo?.length && (
+                <details className="mt-1 text-[11px] text-gray-500"><summary className="cursor-pointer">Lo que Angela vio en el catálogo</summary>
+                  <ul className="mt-1 space-y-0.5">{x.herramientas.catalogo.map((c, i) => <li key={i}>{c}</li>)}</ul>
+                </details>
+              )}
               {x.leccion && <p className="mt-1 text-xs text-gray-600">💡 Lección: {x.leccion}</p>}
               <div className="mt-2 flex flex-wrap gap-2">
                 <button onClick={() => onAbrir(x.conversacion_id!)} className="rounded-xl border border-gray-200 text-xs font-semibold px-3 py-1.5">Ver chat</button>
