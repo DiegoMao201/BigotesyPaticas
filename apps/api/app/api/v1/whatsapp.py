@@ -183,7 +183,17 @@ async def _entrantes(db, v: dict) -> None:
         await db.flush()
         if agente.puede_contestar(aj, tel):
             _lanzar(agente.atender(conv.id, msj.id))
+        elif tipo == "audio":
+            _lanzar(_transcribir_luego(msj.id))  # aunque el agente no conteste: la bandeja y los pendientes la leen
         pend.revisar_luego(conv.id)
+
+
+async def _transcribir_luego(msj_id: uuid.UUID) -> None:
+    await asyncio.sleep(3)  # que el webhook alcance a guardar el mensaje
+    async with AsyncSessionLocal() as db:
+        m = await db.get(WaMensaje, msj_id)
+        if m is not None:
+            await agente.transcribir(db, m)
 
 
 async def _estados(db, estados: list[dict]) -> None:
@@ -248,13 +258,16 @@ async def _ecos(db, ecos: list[dict]) -> None:
             continue  # si el id ya está, lo mandó el agente por la API
         conv = await _conversacion(db, tel)
         tipo, texto, media = _contenido(e)
-        db.add(WaMensaje(conversacion_id=conv.id, wa_id=e.get("id"), direccion="out", autor="diego",
-                         tipo=tipo, texto=texto, media=media, estado="enviado"))
+        eco = WaMensaje(conversacion_id=conv.id, wa_id=e.get("id"), direccion="out", autor="diego",
+                        tipo=tipo, texto=texto, media=media, estado="enviado")
+        db.add(eco)
         ahora = datetime.now(TZ)
         conv.ultimo_mensaje_at = ahora
         conv.pausado_hasta = ahora + timedelta(hours=float(aj.get("horas_pausa") or 12))
         conv.necesita_humano = False
         await db.flush()
+        if tipo == "audio":
+            _lanzar(_transcribir_luego(eco.id))  # tus notas de voz también se leen
         pend.revisar_luego(conv.id)
 
 

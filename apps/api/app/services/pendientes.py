@@ -6,8 +6,8 @@ pestaña para no tener que buscar locamente qué quedó pendiente"*.
 
 Solo LEE los chats que ya están en la base (lo que entra, lo que escribe Diego desde el
 celular, lo que manda el agente). No envía nada por WhatsApp: no gasta de los 1.000
-mensajes del mes. Lo único que cuesta es Claude (Haiku) leyendo el chat, y solo cuando
-el chat trae una frase de promesa (filtro gratis por palabras) o ya tenía un pendiente.
+mensajes del mes. Lo único que cuesta es Claude (Haiku) leyendo el chat: medido el
+30-nov en US$0,00025 por lectura, cada una anotada en wa.uso_ia.
 
 Tres listas en el admin:
 - La tienda prometió algo ("ya te confirmo", "apenas me llegue te escribo") → Haiku.
@@ -32,7 +32,10 @@ from app.models.whatsapp import WaConversacion, WaMensaje
 log = logging.getLogger(__name__)
 
 MODELO = "claude-haiku-5-5"
-FILTRO_GRATIS = True  # sin frase de promesa no se gasta IA (ver la medición del 30-nov)
+# Apagado el 30-nov: medido en producción, leer un chat con Haiku cuesta en promedio
+# US$0,00025 (34 chats = US$0,0085). Ahorrar eso no vale arriesgar un pendiente perdido
+# porque la promesa venía con palabras que el filtro no conocía.
+FILTRO_GRATIS = False
 ESPERA = 120  # s: Diego suele mandar varios mensajes seguidos; se lee cuando termina
 _tareas: set[asyncio.Task] = set()
 
@@ -168,7 +171,7 @@ async def revisar(db, conv: WaConversacion, forzar: bool = False) -> dict | None
     # Sin huecos: las notas de voz (del cliente y las tuyas desde el celular) se pasan a
     # texto antes de leer. Whisper corre en el servidor, no cuesta.
     from app.services.agente_whatsapp import transcribir
-    for m in msjs[-10:]:
+    for m in msjs:
         if m.tipo == "audio" and not m.texto:
             await transcribir(db, m)
 

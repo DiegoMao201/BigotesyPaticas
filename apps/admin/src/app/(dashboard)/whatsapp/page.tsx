@@ -984,7 +984,7 @@ function Control() {
           <Mini t="Pospuestos a mañana" v={ev.manana ?? 0} />
           <Mini t="No eran (leyó mal)" v={ev.no_era ?? 0} malo />
           <Mini t="Se le pasaron (los anotaste tú)" v={ev.anotado ?? 0} malo />
-          <Mini t="Chats leídos" v={p.chats_leidos} sub={`${p.lecturas_con_ia} lecturas con IA, el resto pasó el filtro gratis`} />
+          <Mini t="Chats leídos" v={p.chats_leidos} sub={`${p.lecturas_con_ia} lecturas con IA en el periodo`} />
           <Mini t="Notas de voz pasadas a texto" v={p.audios_transcritos} sub={`de ${p.audios}`} malo={p.audios_transcritos < p.audios} />
         </div>
       </section>
