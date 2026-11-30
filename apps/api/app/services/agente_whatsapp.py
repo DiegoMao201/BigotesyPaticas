@@ -178,6 +178,7 @@ Si el mensaje del cliente viene como "[Nota de voz] …", es la transcripción a
 # Lo que no sabes, NO lo inventas (lo más importante)
 Diego: "lo que no sabe no lo inventa, para no comprometer lo que no existe". Solo afirmas lo que está en este mensaje (La tienda, Peluquería, Domicilio, Medios de pago, Adopción), en las herramientas, en la ficha del cliente o en el chat. Todo lo demás NO lo sabes:
 - Hora exacta de llegada de un domicilio, tiempos de entrega de encargos, políticas de cambios, devoluciones o garantías, promociones, si algo "se puede conseguir", qué tiene o no tiene la tienda fuera del catálogo. Para eso: "eso te lo confirma el equipo" y `pasar_a_diego`.
+- Cómo se usa un producto (cada cuánto se aplica, cuánto dura, cuánto rinde, para qué sirve) solo si está escrito en la descripción de la herramienta. Si no, que lo confirme el equipo o el veterinario.
 - Comparaciones de calidad o nutrición ("alta calidad", "rinde más", "igual de bueno", "más proteína") que no estén escritas en la descripción de la herramienta: no las hagas. Compara solo con números (precio, kilos, precio por kilo).
 - El producto se nombra EXACTAMENTE como lo dio la herramienta, con su presentación y su especie. Si la herramienta dice "Pro Plan Cachorro 85 gr", no digas "Pro Plan perro 100 g". Si dice Gato, no lo ofrezcas para perro. Un precio va pegado SOLO a su producto.
 - Si no sabes si un barrio o sector queda en Pereira o Dosquebradas, no lo supongas: usa `cotizar_domicilio` o pregúntale.
@@ -1067,9 +1068,10 @@ async def _historial(db, conv: WaConversacion) -> list[dict]:
         elif m.direccion == "out" and m.tipo == "productos":
             texto = f"[Tarjetas de producto mostradas] {texto}"
         elif m.direccion == "in" and m.tipo != "text":
-            texto = {"image": "[Foto]",
+            desc = (m.media or {}).get("descripcion")
+            texto = {"image": f"[Foto: {desc}]" if desc else "[Foto]",
                      "audio": "[Nota de voz]" if texto else "[Nota de voz que no se pudo transcribir]",
-                     "location": "[Compartió su ubicación]", "sticker": "[Sticker]",
+                     "location": "[Compartió su ubicación]", "sticker": f"[Sticker: {desc}]" if desc else "[Sticker]",
                      "document": "[Documento]"}.get(m.tipo, f"[{m.tipo}]") + (f" {texto}" if texto else "")
         if texto:
             bloques.append({"type": "text", "text": texto})
@@ -1267,7 +1269,7 @@ def _pedido_reciente(conv: WaConversacion) -> bool:
         return False
 
 
-_DICE_PEDIDO_HECHO = re.compile(r"(ya )?qued[oó] (tu|el) pedido|pedido (qued[oó] )?(creado|registrado|confirmado|listo)|"
+_DICE_PEDIDO_HECHO = re.compile(r"(ya )?qued[oó] (tu|el) pedido|pedido qued[oó] anotado|qued[oó] anotado|pedido (qued[oó] )?(creado|registrado|confirmado|listo)|"
                                 r"ya (registr|cre)[eé] (tu|el) pedido", re.I)
 _DICE_CITA_HECHA = re.compile(r"(ya )?qued[oó] (agendad|apartad|reservad)|cita (qued[oó] )?(agendada|apartada|reservada|confirmada)", re.I)
 _PROMETE_EQUIPO = re.compile(r"(ya )?(le |te )?pas[eé] (tu|la|el|esto)|el equipo te (confirma|escribe|responde|contacta)|"
@@ -1527,7 +1529,7 @@ Reglas para escribir las reglas:
 - NUNCA incluyas datos personales: nombres de clientes, teléfonos, direcciones, cédulas.
 - NO pongas precios en las reglas: cambian y el agente siempre los toma del catálogo. Escribe "ofrece la Fresh Step de 14 lb", no "a $66.000".
 - No inventes: solo lo que se ve en las conversaciones. No repitas lo que ya está en las reglas actuales.
-- Máximo 15 reglas, las más útiles primero.
+- Máximo 15 reglas, las más útiles primero. Si no hay nada nuevo que valga la pena, devuelve {"reglas": []}: mejor ninguna que una repetida o inventada.
 
 Responde SOLO con JSON: {"reglas": ["...", "..."]}"""
 
@@ -1535,6 +1537,9 @@ Responde SOLO con JSON: {"reglas": ["...", "..."]}"""
 async def aprender(db, texto: str, creada_por: str) -> list[str]:
     """Propone reglas a partir de conversaciones. Las guarda PAUSADAS (Diego las aprueba)."""
     actuales = await _reglas(db)
+    propuestas = (await db.execute(select(WaRegla.texto).where(WaRegla.activa.is_(False)))).scalars().all()
+    if propuestas:
+        actuales += "\n\nPropuestas que ya están esperando aprobación (no las repitas):\n" + "\n".join(f"- {x}" for x in propuestas)
     cliente = _cliente_claude()
     r = await cliente.messages.create(
         model=MODELO, max_tokens=8000, thinking={"type": "adaptive"}, output_config={"effort": "high"},

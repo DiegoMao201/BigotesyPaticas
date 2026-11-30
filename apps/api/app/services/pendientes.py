@@ -68,6 +68,7 @@ Tu trabajo: decir si quedó algo PENDIENTE que se pueda olvidar.
 2. "cliente": la tienda ya respondió o cotizó y el cliente quedó en decidir ("ok ya te confirmo", "lo pienso", "más tarde te digo") y no volvió. Es una venta por rescatar.
 3. Nada pendiente: se cumplió (ya dio el precio, ya confirmó, ya llegó, el pedido se entregó), el cliente desistió ("no gracias, lo pedí en otra parte"), o es solo saludo/cortesía.
 
+Si la tienda cierra con "con mucho gusto", un sticker de agradecimiento o un ❤️ después de que el cliente dio las gracias o confirmó, la conversación terminó: no hay pendiente salvo que quede algo prometido sin cumplir.
 Un mensaje de la tienda que empieza "¡Gracias por visitarnos…" y dice "compra registrada" es el RECIBO de una venta ya hecha y pagada: lo de esa venta ya se cumplió (el pedido se entregó o se cobró).
 Debajo del chat viene "LO QUE DICE EL SISTEMA" (ventas en tienda, pedidos, citas, compras al proveedor, existencias). Crúzalo con el chat, el sistema manda:
 - Si después de la promesa hay una venta o un pedido ENTREGADO con eso → ya se cumplió.
@@ -112,7 +113,48 @@ async def _revisar_luego(conv_id: uuid.UUID) -> None:
 
 def _linea(m: WaMensaje) -> str:
     quien = "OTRO" if m.direccion == "in" else "TIENDA"
-    return f"[{m.created_at.astimezone(_tz()):%d/%m %H:%M}] {quien}: {(m.texto or '[' + m.tipo + ']')[:600]}"
+    txt = m.texto or ""
+    desc = (m.media or {}).get("descripcion")
+    if m.tipo in ("image", "sticker"):
+        txt = f"[{'foto' if m.tipo == 'image' else 'sticker'}: {desc or 'sin leer'}]" + (f" {txt}" if txt else "")
+    elif m.tipo == "audio":
+        txt = f"[nota de voz] {txt}" if txt else "[nota de voz sin transcribir]"
+    return f"[{m.created_at.astimezone(_tz()):%d/%m %H:%M}] {quien}: {(txt or '[' + m.tipo + ']')[:600]}"
+
+
+PROMPT_FOTO = """Describe esta imagen que llegó por WhatsApp a una tienda de mascotas, para alguien que no la ve.
+Reglas: escribe SOLO lo que se ve. Si hay texto legible (marca, producto, peso, precio, referencia, valor y fecha de una transferencia, el texto de un sticker), cópialo tal cual. Lo que no se lee bien: "no se lee". No adivines marcas, pesos ni montos. Si es una foto personal sin relación con la tienda, di solo "foto personal".
+Máximo dos frases, en español."""
+
+
+async def describir_imagen(db, m: WaMensaje) -> None:
+    """Fotos y stickers → texto, una sola vez (medido 30-nov: US$0,00024 por foto).
+    Así se lee el comprobante de pago, la foto del bulto o el sticker de "con mucho gusto"."""
+    import base64
+
+    from app.services import uso_ia
+    from app.services import whatsapp_cloud as wa
+    from app.services.agente_whatsapp import _cliente_claude
+
+    media = dict(m.media or {})
+    if m.tipo not in ("image", "sticker") or media.get("descripcion") or not media.get("id"):
+        return
+    try:
+        data, mime = await wa.descargar_media(media["id"])
+        if mime not in ("image/jpeg", "image/png", "image/webp", "image/gif"):
+            raise ValueError(f"formato {mime}")
+        r = await _cliente_claude().messages.create(
+            model=MODELO, max_tokens=1500, thinking={"type": "adaptive"}, output_config={"effort": "low"},
+            system=PROMPT_FOTO, messages=[{"role": "user", "content": [{"type": "image", "source": {
+                "type": "base64", "media_type": mime, "data": base64.standard_b64encode(data).decode()}}]}])
+        await uso_ia.anotar("fotos", MODELO, r.usage, m.conversacion_id)
+        media["descripcion"] = "".join(b.text for b in r.content if b.type == "text").strip()[:600] or "no se pudo leer"
+    except Exception as exc:  # noqa: BLE001  (sticker animado, media vencida…)
+        log.warning("PENDIENTES · no se pudo leer la imagen %s: %s", m.id, exc)
+        media["descripcion"] = "no se pudo leer"
+    m.media = media
+    flag_modified(m, "media")
+    await db.flush()
 
 
 def _tz():
@@ -283,6 +325,8 @@ async def revisar(db, conv: WaConversacion, forzar: bool = False) -> dict | None
     for m in msjs:
         if m.tipo == "audio" and not m.texto:
             await transcribir(db, m)
+        elif m.tipo in ("image", "sticker"):
+            await describir_imagen(db, m)
 
     recientes = " ".join(m.texto or "" for m in msjs[-8:])
     if FILTRO_GRATIS and not datos.get("pendiente") and not PISTAS.search(recientes):
@@ -444,6 +488,41 @@ async def vigilar_llegadas(db) -> int:
     return avisos
 
 
+async def esponja_horaria() -> int:
+    """Cada hora, SOLO si contestaste chats de clientes desde la última vez, el agente lee
+    esas conversaciones y propone reglas nuevas. Quedan PAUSADAS: tú las apruebas en
+    "Lo que aprendió". Si no hubo nada nuevo, no se gasta nada."""
+    from app.services import agente_whatsapp as ag
+
+    ahora = datetime.now(_tz())
+    async with AsyncSessionLocal() as db:
+        ultima = (await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'esponja_ultima'"))).scalar()
+        desde = datetime.fromisoformat(ultima) if isinstance(ultima, str) else ahora - timedelta(hours=1)
+        if ahora - desde < timedelta(minutes=55):
+            return 0
+        ids = (await db.execute(text("""
+            SELECT DISTINCT m.conversacion_id FROM wa.mensajes m JOIN wa.conversaciones c ON c.id = m.conversacion_id
+            WHERE m.autor IN ('diego', 'admin') AND m.created_at > :d AND c.canal = 'whatsapp'
+              AND coalesce(c.datos->>'tipo', 'cliente') = 'cliente'"""), {"d": desde})).scalars().all()
+        partes = []
+        for cid in ids:
+            msjs = list(reversed((await db.execute(select(WaMensaje).where(
+                WaMensaje.conversacion_id == cid, WaMensaje.created_at > desde - timedelta(hours=6))
+                .order_by(WaMensaje.created_at.desc()).limit(60))).scalars().all()))
+            partes.append("--- chat ---\n" + "\n".join(
+                f"{'CLIENTE' if m.direccion == 'in' else ('DIEGO' if m.autor in ('diego', 'admin') else 'ANGELA')}: "
+                + _linea(m).split(": ", 1)[-1] for m in msjs))
+        texto = "\n\n".join(partes)
+        n = 0
+        if len(texto) >= 200:
+            n = len(await ag.aprender(db, texto, f"esponja automática · {ahora:%d/%m %H:%M}"))
+        await db.execute(text("""INSERT INTO wa.ajustes (clave, valor) VALUES ('esponja_ultima', to_jsonb(CAST(:v AS text)))
+            ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor"""), {"v": ahora.isoformat()})
+        await db.commit()
+        log.info("ESPONJA · %s chats nuevos · %s reglas propuestas", len(ids), n)
+        return n
+
+
 async def bucle() -> None:
     """Red de seguridad: cada 10 min relee los chats con mensajes nuevos sin leer (por si
     la API se reinició y se perdió la tarea de 2 min). Un solo worker a la vez."""
@@ -479,6 +558,10 @@ async def bucle() -> None:
                             await vigilar_llegadas(db3)
                     except Exception:  # noqa: BLE001
                         log.exception("PENDIENTES · vigilar llegadas")
+                    try:
+                        await esponja_horaria()
+                    except Exception:  # noqa: BLE001
+                        log.exception("ESPONJA · falló")
                     await db.execute(text("SELECT pg_advisory_unlock(hashtext('pend:barrido'))"))
                     await db.commit()
         except asyncio.CancelledError:

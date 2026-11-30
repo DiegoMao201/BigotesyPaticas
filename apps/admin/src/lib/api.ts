@@ -2775,7 +2775,7 @@ export interface WaMensaje {
   autor: 'cliente' | 'agente' | 'diego' | 'admin' | 'sistema';
   tipo: string;
   texto: string | null;
-  media: { url?: string; product_id?: string; id?: string; lat?: number; lng?: number;
+  media: { url?: string; product_id?: string; id?: string; lat?: number; lng?: number; descripcion?: string;
     items?: { n: number; nombre: string; precio: number; imagen: string | null; url: string | null }[] } | null;
   estado: string;
   error: string | null;

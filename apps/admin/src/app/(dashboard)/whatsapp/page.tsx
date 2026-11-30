@@ -340,6 +340,9 @@ function Burbuja({ m, onCambio }: { m: WaMensaje; onCambio: () => void }) {
           <img src={m.media.url} alt="" className="rounded-lg mb-1 max-h-48 object-contain bg-white" />
         )}
         {m.tipo === 'image' && !m.media?.url && m.direccion === 'in' && <p className="text-xs text-gray-500">📷 Foto del cliente</p>}
+        {(m.tipo === 'image' || m.tipo === 'sticker') && m.media?.descripcion && (
+          <p className="text-xs text-gray-500 italic">{m.tipo === 'sticker' ? '🏷️ Sticker' : '👁️ Lo que se ve'}: {m.media.descripcion}</p>
+        )}
         {m.tipo === 'audio' && <p className="text-xs text-gray-500">🎤 Nota de voz{m.texto ? ' (transcrita)' : ' (escúchala en el celular)'}</p>}
         {m.tipo === 'productos' && m.media?.items && (
           <div className="flex gap-2 overflow-x-auto mb-1">
@@ -939,7 +942,8 @@ function BannerPendiente({ id, p, onCambio }: { id: string; p: WaPendiente; onCa
 // ── Control y costos ────────────────────────────────────────────────────────
 const TAREA: Record<string, string> = {
   agente: 'Angela respondiendo WhatsApp', don_bigotes: 'Don Bigotes (web y portal)', simulador: 'Simulador y pruebas',
-  pendientes: 'Leer pendientes', aprender: 'Esponja (aprender de tus chats)', examen: 'Examen del agente (Sonnet)',
+  pendientes: 'Leer pendientes', aprender: 'Esponja (aprender de tus chats, cada hora si hay algo nuevo)', examen: 'Examen del agente (Sonnet)',
+  fotos: 'Leer fotos y stickers', medir_fotos: 'Medición de fotos (30-nov)',
 };
 
 function usd(n: number | null | undefined) {
@@ -1043,7 +1047,7 @@ function ResumenRevision({ r }: { r: WaRevision }) {
   if (r.estado === 'leyendo') {
     return (
       <div className="rounded-2xl bg-sky-50 border border-sky-200 p-4 text-sm text-sky-900 flex items-center gap-2">
-        <Loader2 className="h-4 w-4 animate-spin" /> Leyendo cada chat (también las notas de voz) y cruzándolo con ventas, pedidos, citas, compras y existencias…
+        <Loader2 className="h-4 w-4 animate-spin" /> Leyendo cada chat (también notas de voz, fotos y stickers) y cruzándolo con ventas, pedidos, citas, compras y existencias…
       </div>
     );
   }
