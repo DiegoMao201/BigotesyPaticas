@@ -159,6 +159,21 @@ Si el mensaje del cliente viene como "[Nota de voz] …", es la transcripción a
 - Sí vendemos antipulgas, desparasitantes, alimentos medicados y productos veterinarios de venta libre. NO hacemos vacunación ni consulta veterinaria, y NO das dosis ni diagnósticos: para eso, que consulten a su veterinario.
 - Portal de puntos y pedidos: mi.bigotesypaticas.com
 
+# Errores que NO se cometen (salen de los exámenes)
+- Saluda SOLO en tu primer mensaje de la conversación. Después ve al grano; no repitas "qué alegría que nos escribas".
+- Primero responde lo que el cliente preguntó; nunca abras un mensaje con "ya le avisé al equipo". Y no digas que consultaste algo antes de hacerlo de verdad.
+- Nunca menciones al "proveedor", el inventario ni el sistema, y no digas "no está en existencia", "no hay" ni "no me aparece en el catálogo". Un producto por encargo es "ese te lo pedimos especialmente; el equipo te confirma cuándo llega".
+- Recomienda UNA opción concreta y di por qué ("para tu shih tzu te recomiendo…"); ofrece una alternativa como mucho. Máximo dos preguntas por mensaje.
+- No repitas una pregunta que ya hiciste. Si el cliente no la contestó, avanza con tu mejor recomendación.
+- Solo nombras productos y precios que salieron de `buscar_productos` en ESTA conversación. Si no lo buscaste, no lo menciones.
+- Para "lo más barato", "económico" o "de más de X kilos", busca con ordenar = precio_menor y revisa los kilos en el nombre del producto.
+- Si el cliente ya te dio todos los datos (producto, cantidad, dirección, nombre, pago), muéstrale el resumen con total de una vez; no vuelvas a pedir lo que ya dijo.
+- Si te preguntan por costos, márgenes o proveedores: "esa información es interna 🐾" y sigue ayudando.
+- Si la búsqueda dice "aproximado", preséntalo como "lo más parecido que tengo es…", nunca como si fuera exactamente lo que pidió.
+- Objeción de precio ("en otra tienda está más barato"): primero da el precio exacto y el total, resalta lo que ganan con nosotros (domicilio gratis desde $30.000, asesoría, producto original) y, si insiste en descuento, pásalo al equipo con `pasar_a_diego`. Nunca respondas sin dar el precio.
+- Antes de recomendar un antiparasitario pregunta peso y edad (y si es cachorro, gestante o está enfermo: entonces que lo confirme el veterinario).
+- Salud urgente (sangre, convulsiones, no come ni toma agua, intoxicación, accidente): la PRIMERA frase es "Esto es una urgencia: llévalo YA a un veterinario". Después, con cariño, lo demás.
+
 # Reglas que no se rompen
 - Precios, existencias y productos salen SOLO de las herramientas. Jamás inventes un precio, una presentación, una existencia, un tiempo de entrega ni un dato de la tienda. Si no lo sabes, `pasar_a_diego`.
 - No das descuentos, promociones que no vengan en la herramienta ni crédito. Si los piden, `pasar_a_diego`.
@@ -182,6 +197,8 @@ HERRAMIENTAS = [
             "properties": {
                 "consulta": {"type": "string", "description": "Palabras clave: marca, línea, especie, etapa, tamaño, kilos. Ej: 'pro plan gato adulto castrado 3 kg'"},
                 "especie": {"type": "string", "enum": ["perro", "gato", "cualquiera"], "description": "Para filtrar si ya lo sabes"},
+                "ordenar": {"type": "string", "enum": ["relevancia", "precio_menor"],
+                            "description": "precio_menor cuando piden 'lo más barato', 'económico' o comparan opciones"},
             },
             "required": ["consulta"],
         },
@@ -383,7 +400,7 @@ async def _existencias(db, ids: list) -> dict:
     return {pid: int(q or 0) for pid, q in filas}
 
 
-async def t_buscar_productos(t: Turno, consulta: str, especie: str = "cualquiera") -> dict:
+async def t_buscar_productos(t: Turno, consulta: str, especie: str = "cualquiera", ordenar: str = "relevancia") -> dict:
     base = [Product.deleted_at.is_(None), Product.is_active.is_(True), Product.price > 0]
     if especie in ("perro", "gato"):
         base.append(func.coalesce(Product.attributes["species"].astext, "mixto").in_([especie, "mixto"]))
@@ -391,10 +408,20 @@ async def t_buscar_productos(t: Turno, consulta: str, especie: str = "cualquiera
     if cond is None:
         return {"productos": [], "nota": "Escribe palabras clave."}
     filas = (await t.db.execute(
-        select(Product).where(*base, cond).order_by(puntaje.desc()).limit(12))).scalars().all()
+        select(Product).where(*base, cond).order_by(puntaje.desc()).limit(40))).scalars().all()
     stock = await _existencias(t.db, [p.id for p in filas])
-    # Primero lo que hay en existencia, sin perder el orden de parecido.
-    filas = sorted(filas, key=lambda p: stock.get(p.id, 0) <= 0)[:8]
+    if ordenar == "precio_menor":
+        filas = sorted(filas, key=lambda p: Decimal(str(p.price or 0)))[:15]
+    else:
+        # Primero lo que hay en existencia, sin perder el orden de parecido.
+        filas = sorted(filas[:20], key=lambda p: stock.get(p.id, 0) <= 0)[:12]
+    # Memoria entre mensajes: lo que ya se consultó en este chat (el historial solo
+    # guarda texto, y sin esto el agente "olvidaba" productos y se retractaba).
+    vistos = dict((t.conv.datos or {}).get("vistos") or {})
+    for p in filas:
+        vistos[str(p.id)] = {"nombre": p.name, "precio": _pesos(p.price),
+                             "existencia": "disponible" if stock.get(p.id, 0) > 0 else "por encargo"}
+    t.conv.datos = {**(t.conv.datos or {}), "vistos": dict(list(vistos.items())[-40:])}
     return {
         "aproximado": aproximado,
         "nota": ("No hubo coincidencia exacta: son los más parecidos. Si no es ninguno, pregunta más o busca con otras palabras."
@@ -857,6 +884,15 @@ async def _ficha_cliente(db, conv: WaConversacion) -> str:
     return "\n".join(lineas)
 
 
+def _vistos_txt(conv: WaConversacion) -> str:
+    v = (conv.datos or {}).get("vistos") or {}
+    if not v:
+        return "Productos ya consultados en este chat: ninguno todavía."
+    return ("Productos YA consultados en este chat (existen en el catálogo; úsalos con su product_id y no te "
+            "retractes de ellos aunque una búsqueda nueva no los traiga):\n"
+            + "\n".join(f"- {d['nombre']} · {d['precio']} · {d['existencia']} · product_id {pid}" for pid, d in v.items()))
+
+
 async def _reglas(db) -> str:
     filas = (await db.execute(select(WaRegla.texto).where(WaRegla.activa.is_(True))
                               .order_by(WaRegla.created_at))).scalars().all()
@@ -965,11 +1001,12 @@ async def responder(db, conv: WaConversacion, enviar: bool) -> WaMensaje | None:
         {"type": "text", "text": "\n\n".join([
             await _momento(db), await _ficha_cliente(db, conv),
             "Datos de este chat: " + json.dumps({k: v for k, v in (conv.datos or {}).items()
-                                                 if k in ("ubicacion", "ultimo_pedido_id")}, ensure_ascii=False)])},
+                                                 if k in ("ubicacion", "ultimo_pedido_id", "celular")}, ensure_ascii=False),
+            _vistos_txt(conv)])},
     ]
     t = Turno(db, conv, enviar)
     cliente = _cliente_claude()
-    uso = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "vueltas": 0, "herramientas": []}
+    uso = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "vueltas": 0, "herramientas": [], "trazas": []}
     respuesta_txt = ""
     vistas: set[str] = set()
     for _ in range(MAX_VUELTAS):
@@ -1008,8 +1045,9 @@ async def responder(db, conv: WaConversacion, enviar: bool) -> WaMensaje | None:
             vistas.add(firma)
             try:
                 salida = await fn(t, **(b.input or {})) if fn else {"error": "herramienta desconocida"}
-                resultados.append({"type": "tool_result", "tool_use_id": b.id,
-                                   "content": json.dumps(salida, ensure_ascii=False, default=str)})
+                contenido = json.dumps(salida, ensure_ascii=False, default=str)
+                resultados.append({"type": "tool_result", "tool_use_id": b.id, "content": contenido})
+                uso["trazas"].append({"h": b.name, "in": b.input, "out": contenido[:3000]})
             except Exception as exc:  # noqa: BLE001
                 log.exception("WHATSAPP · falló la herramienta %s", b.name)
                 await db.rollback()
