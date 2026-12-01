@@ -1260,7 +1260,8 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
             <p className="text-sm font-semibold text-[#0d4a45]">El examen de cada noche: ¿avanza o retrocede?</p>
             <p className="text-xs text-gray-500 mb-3">
               Siempre los mismos {u.medibles} momentos reales, contestados con lo que el agente sabe ese día y comparados con lo que contestó Angela.
-              Como las preguntas no cambian, si la barra sube es porque aprendió.
+              Las preguntas no cambian, pero el agente no contesta idéntico dos veces: una diferencia de menos de 8 puntos entre dos barras
+              no significa nada. Lo que cuenta es la tendencia de varios días.
             </p>
             <div className="flex items-end gap-1.5 h-32">
               {data.examen.map((x) => (
@@ -1272,7 +1273,7 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
               ))}
             </div>
             <p className="text-xs text-gray-600 mt-3">
-              Última vez: contesta lo mismo que ella en <b>{u.copia ?? '—'}%</b> · acierta (contando lo que pasó bien) en <b>{u.acierto ?? '—'}%</b> · habría hecho daño en <b>{u.errores}</b>.
+              Última vez: contesta lo mismo que ella en <b>{u.copia ?? '—'}%</b>{u.copia_min != null && u.copia_max != null ? ` (entre ${u.copia_min}% y ${u.copia_max}% en ${u.corridas} corridas)` : ''} · acierta (contando lo que pasó bien) en <b>{u.acierto ?? '—'}%</b> · habría hecho daño en <b>{u.errores}</b>.
               Su voz: escribe mensajes de <b>{u.largo_agente}</b> caracteres (Angela, <b>{u.largo_ella}</b>) y usa emojis en <b>{u.emojis_agente ?? '—'}%</b> (Angela, <b>{u.emojis_ella ?? '—'}%</b>).
             </p>
           </div>

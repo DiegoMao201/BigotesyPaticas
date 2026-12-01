@@ -989,7 +989,7 @@ async def ver_sombra(db: DBSession, dias: int = 7, filtro: str = "todas") -> dic
         "parecido": round(100 * (est.get("igual", 0) + est.get("parecida", 0)) / comparadas, 1) if comparadas else None,
         # El examen fijo: siempre los mismos momentos reales, contestados con lo que el agente sabe ese día.
         "examen": [{k: c.get(k) for k in ("fecha", "medibles", "copia", "acierto", "errores", "largo_agente",
-                                          "largo_ella", "emojis_agente", "emojis_ella")}
+                                          "largo_ella", "emojis_agente", "emojis_ella", "corridas", "copia_min", "copia_max")}
                    for c in (corridas if isinstance(corridas, list) else []) if c.get("etiqueta") == "diario"][-30:],
         "filas": [dict(f) | {"at_cliente": f["at_cliente"].isoformat()} for f in filas],
     }

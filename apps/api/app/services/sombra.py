@@ -464,4 +464,17 @@ async def examen_diario() -> dict | None:
     if any(c.get("etiqueta") == "diario" and str(c.get("fecha", ""))[:10] == f"{ahora:%Y-%m-%d}"
            for c in (corridas if isinstance(corridas, list) else [])):
         return None
-    return await examen()
+    # Una sola corrida no es confiable: medido el 1-dic, el MISMO cerebro sacó 61, 61, 45 y
+    # 51 % en cuatro corridas (el agente y el juez no responden idéntico dos veces). Se corre
+    # 3 veces y se guarda el promedio, con el mínimo y el máximo a la vista.
+    corridas3 = [await examen(guardar=False) for _ in range(3)]
+    res = {k: v for k, v in corridas3[0].items() if k not in ("filas", "cuenta")}
+    for k in ("medibles", "copia", "acierto", "errores", "largo_agente", "largo_ella", "emojis_agente", "emojis_ella"):
+        vals = [c[k] for c in corridas3 if c.get(k) is not None]
+        res[k] = round(sum(vals) / len(vals), 1) if vals else None
+    copias = [c["copia"] for c in corridas3 if c.get("copia") is not None]
+    res |= {"corridas": len(corridas3), "copia_min": min(copias, default=None), "copia_max": max(copias, default=None)}
+    async with AsyncSessionLocal() as db:
+        previas = await _ajuste(db, "examen_corridas")
+        await _guardar_ajuste(db, "examen_corridas", ((previas if isinstance(previas, list) else []) + [res])[-120:])
+    return res
