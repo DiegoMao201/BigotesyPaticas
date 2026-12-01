@@ -948,7 +948,7 @@ async def ver_sombra(db: DBSession, dias: int = 7, filtro: str = "todas") -> dic
         WHERE at_cliente > now() - make_interval(days => :d) GROUP BY 1"""), {"d": dias})).all())
     mejor = dict((await db.execute(text("""
         SELECT mejor, count(*) FROM wa.sombra WHERE at_cliente > now() - make_interval(days => :d)
-          AND veredicto IN ('igual', 'parecida', 'distinta') GROUP BY 1"""), {"d": dias})).all())
+          AND veredicto IN ('igual', 'parecida', 'distinta', 'paso_bien') GROUP BY 1"""), {"d": dias})).all())
     errores = (await db.execute(text("""
         SELECT count(*) FROM wa.sombra WHERE at_cliente > now() - make_interval(days => :d) AND error_angela IS NOT NULL"""),
         {"d": dias})).scalar_one()
@@ -972,11 +972,12 @@ async def ver_sombra(db: DBSession, dias: int = 7, filtro: str = "todas") -> dic
         LEFT JOIN crm.customers cu ON cu.id = c.customer_id
         WHERE s.at_cliente > now() - make_interval(days => :d) AND {cond}
         ORDER BY s.at_cliente DESC LIMIT 120"""), {"d": dias})).mappings().all()
-    comparadas = sum(est.get(k, 0) for k in ("igual", "parecida", "distinta"))
+    comparadas = sum(est.get(k, 0) for k in sombra.MEDIBLES)
+    corridas = await sombra._ajuste(db, "examen_corridas")
     por_dia = [{"dia": d, "comparadas": n, "parecido": round(100 * p / n, 1) if n else None}
                for d, n, p in (await db.execute(text("""
         SELECT to_char(at_cliente AT TIME ZONE 'America/Bogota', 'YYYY-MM-DD'),
-               count(*) FILTER (WHERE veredicto IN ('igual', 'parecida', 'distinta')),
+               count(*) FILTER (WHERE veredicto IN ('igual', 'parecida', 'distinta', 'paso_bien')),
                count(*) FILTER (WHERE veredicto IN ('igual', 'parecida'))
         FROM wa.sombra WHERE at_cliente > now() - make_interval(days => :d) GROUP BY 1 ORDER BY 1"""),
         {"d": max(dias, 14)})).all()]
@@ -986,6 +987,10 @@ async def ver_sombra(db: DBSession, dias: int = 7, filtro: str = "todas") -> dic
         "reglas_solas": (await db.execute(text(
             "SELECT count(*) FROM wa.reglas WHERE activa AND creada_por LIKE '%aprendida sola%'"))).scalar_one(),
         "parecido": round(100 * (est.get("igual", 0) + est.get("parecida", 0)) / comparadas, 1) if comparadas else None,
+        # El examen fijo: siempre los mismos momentos reales, contestados con lo que el agente sabe ese día.
+        "examen": [{k: c.get(k) for k in ("fecha", "medibles", "copia", "acierto", "errores", "largo_agente",
+                                          "largo_ella", "emojis_agente", "emojis_ella")}
+                   for c in (corridas if isinstance(corridas, list) else []) if c.get("etiqueta") == "diario"][-30:],
         "filas": [dict(f) | {"at_cliente": f["at_cliente"].isoformat()} for f in filas],
     }
 

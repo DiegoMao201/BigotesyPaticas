@@ -1222,9 +1222,10 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
     <div className="space-y-4">
       <div className="rounded-2xl bg-white shadow-sm p-4 flex flex-wrap items-start justify-between gap-3">
         <p className="text-sm text-gray-600 max-w-3xl">
-          El agente aprende solo a ser una copia exacta de la Angela real: en cada chat redacta en silencio lo que habría dicho,
-          lo compara con lo que contestó Angela desde el celular, saca la lección y la aplica (si pasa el filtro de no inventar).
-          Además, para cada mensaje nuevo mira cómo contestó Angela a mensajes parecidos y la copia. <b>No tienes que calificar nada</b>; los botones 👍/👎 son opcionales.
+          El agente aprende solo a ser una copia de la Angela real. Su forma de escribir (largo, saludo, emojis, frases) se mide en
+          los mensajes de ella y se actualiza cada hora; para cada mensaje nuevo mira cómo contestó ella a mensajes parecidos; y en cada
+          chat redacta en silencio lo que habría dicho y lo compara con lo que ella contestó. Cada noche presenta el mismo examen
+          para saber si avanza. <b>No tienes que calificar nada</b>; los botones 👍/👎 son opcionales.
           <b>Nada se envía</b>: no gasta de los 1.000 mensajes.
         </p>
         <button
@@ -1244,15 +1245,40 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        <Dato t="Se parece a la Angela real" v={data.parecido == null ? '—' : `${data.parecido}%`} sub={`${data.comparadas} respuestas comparadas`} />
-        <Dato t="Igual / parecida / distinta" v={`${e.igual ?? 0} / ${e.parecida ?? 0} / ${e.distinta ?? 0}`} />
-        <Dato t="Se habría equivocado" v={String(data.errores)} alerta={data.errores > 0} />
+        <Dato t="Contesta lo mismo que Angela" v={data.parecido == null ? '—' : `${data.parecido}%`} sub={`${data.comparadas} respuestas que sí se pueden comparar`} />
+        <Dato t="Igual / parecida / distinta" v={`${e.igual ?? 0} / ${e.parecida ?? 0} / ${e.distinta ?? 0}`} sub={`${e.paso_bien ?? 0} solo ella lo sabía y el agente lo pasó · ${e.no_comparable ?? 0} no cuentan (sticker, recibo, chat personal)`} />
+        <Dato t="Habría hecho daño" v={String(data.errores)} alerta={data.errores > 0} sub="dato falso, producto equivocado o promesa que no se cumple" />
         <Dato t="Nadie alcanzó a contestar" v={String(e.sin_respuesta ?? 0)} sub="ahí el agente sí habría respondido" />
         <Dato t="Esperando la respuesta real" v={String(e.esperando ?? 0)} />
       </div>
+      {data.examen.length > 0 && (() => {
+        const u = data.examen[data.examen.length - 1];
+        return (
+          <div className="rounded-2xl bg-white shadow-sm p-4">
+            <p className="text-sm font-semibold text-[#0d4a45]">El examen de cada noche: ¿avanza o retrocede?</p>
+            <p className="text-xs text-gray-500 mb-3">
+              Siempre los mismos {u.medibles} momentos reales, contestados con lo que el agente sabe ese día y comparados con lo que contestó Angela.
+              Como las preguntas no cambian, si la barra sube es porque aprendió.
+            </p>
+            <div className="flex items-end gap-1.5 h-24">
+              {data.examen.map((x) => (
+                <div key={x.fecha} className="flex-1 flex flex-col items-center gap-1" title={`${x.fecha.slice(0, 10)}: contesta lo mismo en ${x.copia ?? '—'}% · habría hecho daño en ${x.errores}`}>
+                  <span className="text-[10px] text-gray-500">{x.copia ?? '—'}%</span>
+                  <div className="w-full bg-[#187f77] rounded-t" style={{ height: `${Math.max(3, x.copia ?? 0)}%` }} />
+                  <span className="text-[10px] text-gray-400">{x.fecha.slice(8, 10)}</span>
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-gray-600 mt-3">
+              Última vez: contesta lo mismo que ella en <b>{u.copia ?? '—'}%</b> · acierta (contando lo que pasó bien) en <b>{u.acierto ?? '—'}%</b> · habría hecho daño en <b>{u.errores}</b>.
+              Su voz: escribe mensajes de <b>{u.largo_agente}</b> caracteres (Angela, <b>{u.largo_ella}</b>) y usa emojis en <b>{u.emojis_agente ?? '—'}%</b> (Angela, <b>{u.emojis_ella ?? '—'}%</b>).
+            </p>
+          </div>
+        );
+      })()}
       {data.por_dia.length > 0 && (
         <div className="rounded-2xl bg-white shadow-sm p-4">
-          <p className="text-sm font-semibold text-[#0d4a45]">Cuánto se parece a la Angela real, día a día</p>
+          <p className="text-sm font-semibold text-[#0d4a45]">En los chats de cada día (cambian a diario: mira el examen para la tendencia)</p>
           <p className="text-xs text-gray-500 mb-2">Reglas que aprendió sola y ya aplica: <b>{data.reglas_solas}</b></p>
           <div className="flex items-end gap-1.5 h-24">
             {data.por_dia.map((d) => (
@@ -1270,7 +1296,7 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
       </p>
 
       <div className="flex flex-wrap gap-2">
-        {[['todas', 'Todas'], ['distintas', 'Distintas'], ['errores', 'Se habría equivocado'], ['catalogo', `Catálogo ≠ lo que dijiste (${data.catalogo})`], ['sin_respuesta', 'No alcanzaste'], ['esperando', 'Esperando']].map(([v, t]) => (
+        {[['todas', 'Todas'], ['distintas', 'Distintas'], ['errores', 'Habría hecho daño'], ['catalogo', `Catálogo ≠ lo que dijiste (${data.catalogo})`], ['sin_respuesta', 'No alcanzaste'], ['esperando', 'Esperando']].map(([v, t]) => (
           <button key={v} onClick={() => setFiltro(v)} className={`rounded-full px-3 py-1 text-xs font-semibold ${filtro === v ? 'bg-[#187f77] text-white' : 'bg-white border border-gray-200 text-gray-600'}`}>{t}</button>
         ))}
       </div>

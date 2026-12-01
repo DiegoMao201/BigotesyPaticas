@@ -125,26 +125,33 @@ def _catalogo_visto(trazas: list[dict]) -> list[str]:
     return vistos[:25]
 
 
-PROMPT_COMPARAR = """Comparas dos respuestas a un mismo cliente de *Bigotes y Paticas* (tienda de mascotas en Dosquebradas). La REAL la escribió Angela, la persona que atiende el celular de la tienda (a veces la escribe Diego, el dueño): conoce la tienda y a sus clientes. La otra es la que habría enviado el AGENTE (que también se llama Angela y debe llegar a ser una copia exacta de la Angela real); esa NO se envió.
+PROMPT_COMPARAR = """Comparas dos respuestas a un mismo cliente de *Bigotes y Paticas* (tienda de mascotas en Dosquebradas). La REAL la escribió Angela, la persona que atiende el celular de la tienda (a veces la escribe Diego, el dueño): conoce la tienda y a sus clientes. La otra es la que habría enviado el AGENTE (que debe llegar a ser una copia de la Angela real); esa NO se envió.
 Hoy es {hoy}.
 
-Decide:
-- "veredicto": "igual" (dicen lo mismo en lo importante: mismo producto, precio, decisión), "parecida" (mismo rumbo con diferencias menores) o "distinta" (otra decisión, otro producto, otro precio, o una dice algo que la otra no).
-- "mejor": "diego" (= la respuesta REAL), "angela" (= el agente) o "empate", pensando en vender y atender bien SIN inventar.
-- "error_angela": si el agente se habría equivocado (precio o producto distinto al real, prometer algo que la tienda no prometió, decir algo falso, sonar a robot, no responder lo que preguntaron), dilo concreto. Si no, "".
-- "leccion": una regla corta y reutilizable para que el agente conteste EXACTAMENTE como la Angela real la próxima vez (sus palabras, su largo, su tono, qué ofrece, qué pregunta). Sin precios ni existencias (cambian). Si no hay nada que aprender, "".
-La persona real a veces responde con acciones fuera del chat (manda el domicilio, llama): júzgalo por lo que se ve.
+Decide, en este orden:
+1. "comparable": false si este momento NO sirve para medir al agente: el chat no es de un cliente (familia, proveedor, cartera, una reunión personal); o la respuesta real contesta algo que no está en el chat (se habló por llamada o en persona) o no se entiende (nota de voz mal transcrita). Si es false, di por qué en "motivo" y deja lo demás vacío.
+2. "solo_ella": true si, para contestar como contestó, la persona real usó algo que el agente NO tiene cómo saber con el catálogo y el chat: lo que le dijo un proveedor, lo que hay físicamente en la tienda, una decisión suya (fiar, abrir fuera de horario, la hora de un despacho, el precio de un servicio que no está en el sistema) o algo que pasó fuera del chat.
+3. "veredicto": SOLO sobre el FONDO (qué se le resuelve al cliente), nunca sobre el estilo:
+   - "igual": la misma respuesta de fondo (mismo sí o no, mismo producto, misma decisión). Que el agente escriba más largo, salude distinto, use emojis o dé además un dato del catálogo NO lo cambia.
+   - "parecida": mismo rumbo, pero al agente le sobra o le falta algo que importa poco.
+   - "distinta": otra decisión, otro producto, contesta otra cosa o no contesta lo que preguntaron.
+4. "mejor": "diego" (= la respuesta REAL), "angela" (= el agente) o "empate", pensando en vender y atender bien SIN inventar.
+5. "error_grave": SOLO si enviar el borrador habría hecho daño: dio un dato falso o que contradice el catálogo, prometió algo que la tienda no cumple, ofreció el producto equivocado (otra especie, otra presentación), ignoró una urgencia, o dejó al cliente sin respuesta y sin pasarlo a la persona. Diferencias de largo, tono, emojis o saludo, y dar un dato real de más, NO son error. Si no hay, "".
+6. "leccion": solo si hay algo de FONDO que el agente pueda repetir con otros clientes (qué ofrecer, qué preguntar, qué decidir en esa situación). El estilo NO es lección (se mide aparte). Sin precios, existencias ni fechas. Si no hay, "".
+7. "catalogo_vs_diego": si la respuesta real dio un precio o un producto distinto al del catálogo, anótalo (ej.: "En el chat se dijo $75.000 y el catálogo tiene la Arena Calabaza 25 kg a $72.500") para que revisen el catálogo. Eso NO es error del agente. Si no, "".
 
 MUY IMPORTANTE:
-- Lo que aparece en "LO QUE EL AGENTE VIO EN EL CATÁLOGO" es real (productos, precios y existencias del sistema de la tienda). Usar esos datos NO es inventar.
-- Si la respuesta real dio un precio o un producto distinto al del catálogo, eso NO es error del agente: anótalo en "catalogo_vs_diego" (ej.: "En el chat se dijo $75.000 y el catálogo tiene la Arena Calabaza 25 kg a $72.500") para que revisen el catálogo.
-- La lección no puede contradecir las REGLAS DE DIEGO de abajo (por ejemplo, nunca decir "agotado" ni mencionar "el equipo"; primera persona: "déjame lo reviso y ya te confirmo"). Si lo que hizo la persona real choca con una de esas reglas, no lo conviertas en lección.
-- Sin precios ni existencias en la lección (cambian).
+- Lo que aparece en "LO QUE EL AGENTE VIO EN EL CATÁLOGO" es real (productos, precios y existencias del sistema). Usar esos datos NO es inventar.
+- La persona real a veces responde con acciones fuera del chat (manda el domicilio, llama): júzgalo por lo que se ve.
+- La lección no puede contradecir las REGLAS DE DIEGO de abajo. Si lo que hizo la persona real choca con una de ellas, no lo conviertas en lección, y que el agente cumpla esa regla no lo hace "distinta" ni es error.
 
 REGLAS DE DIEGO VIGENTES:
 {reglas}
 
-Responde SOLO con JSON: {{"veredicto": "...", "mejor": "...", "error_angela": "...", "leccion": "...", "catalogo_vs_diego": "..."}}"""
+Responde SOLO con JSON: {{"comparable": true, "motivo": "", "solo_ella": false, "veredicto": "...", "mejor": "...", "error_grave": "...", "leccion": "...", "catalogo_vs_diego": "..."}}"""
+
+BUENOS = ("igual", "parecida")                       # contestó lo mismo que ella
+MEDIBLES = ("igual", "parecida", "distinta", "paso_bien")  # lo demás no cuenta para el puntaje
 
 
 def _txt(m: WaMensaje) -> str:
@@ -158,10 +165,6 @@ def _txt(m: WaMensaje) -> str:
 
 async def comparar_pendientes(limite: int = 30) -> dict:
     """Compara los borradores cuyo momento ya pasó. Lo llama el barrido cada 10 min."""
-    from app.services import uso_ia
-    from app.services.agente_whatsapp import _cliente_claude
-    from app.services.claude import a_json
-
     r = {"comparados": 0, "sin_respuesta": 0, "reemplazados": 0}
     ahora = datetime.now(_tz())
     async with AsyncSessionLocal() as db:
@@ -203,42 +206,68 @@ async def comparar_pendientes(limite: int = 30) -> dict:
                     continue
                 if not cerrado and ahora - reales[-1].created_at < timedelta(minutes=15):
                     continue  # Diego sigue contestando: se espera a que termine
-                antes = list(reversed((await db.execute(select(WaMensaje).where(
-                    WaMensaje.conversacion_id == f["conversacion_id"], WaMensaje.created_at <= f["at_cliente"],
-                    WaMensaje.tipo != "reaction").order_by(WaMensaje.created_at.desc()).limit(12))).scalars().all()))
-                contexto = "\n".join(("CLIENTE: " if m.direccion == "in" else "TIENDA: ") + _txt(m) for m in antes)
-                h = f["herramientas"] or {}
-                extra = []
-                if h.get("fotos"):
-                    extra.append(f"(Angela también habría mandado {len(h['fotos'])} foto(s) de productos)")
-                if h.get("paso_a_diego"):
-                    extra.append(f"(El agente habría pasado el chat a la persona real: {h['paso_a_diego']})")
-                if h.get("catalogo"):
-                    extra.append("LO QUE EL AGENTE VIO EN EL CATÁLOGO (real):\n" + "\n".join(f"- {c}" for c in h["catalogo"]))
-                real = "\n".join(_txt(m) for m in reales)
-                entrada = (f"CHAT HASTA ESE MOMENTO:\n{contexto}\n\nRESPUESTA REAL (Angela, la persona):\n{real}\n\n"
-                           f"RESPUESTA QUE HABRÍA DADO EL AGENTE:\n{f['borrador']}\n" + "\n".join(extra))
-                resp = await _cliente_claude().messages.create(
-                    model=MODELO, max_tokens=3000, thinking={"type": "adaptive"}, output_config={"effort": "low"},
-                    system=PROMPT_COMPARAR.format(hoy=f"{ahora:%A %d/%m/%Y}", reglas=await _reglas_clave(db)),
-                    messages=[{"role": "user", "content": entrada}])
-                await uso_ia.anotar("sombra_comparar", MODELO, resp.usage, f["conversacion_id"])
-                j = a_json("".join(b.text for b in resp.content if b.type == "text"))
+                j = await juzgar(db, f["conversacion_id"], f["at_cliente"], f["borrador"], f["herramientas"] or {}, reales)
                 await db.execute(text("""
                     UPDATE wa.sombra SET respuesta_real = :r, at_real = :ar, veredicto = :v, mejor = :m,
                         error_angela = :e, leccion = :l, catalogo_vs_diego = :cd, comparado_at = now() WHERE id = :i"""),
-                    {"r": real[:4000], "ar": reales[0].created_at,
-                     "v": j.get("veredicto") if j.get("veredicto") in ("igual", "parecida", "distinta") else "distinta",
-                     "m": j.get("mejor") if j.get("mejor") in ("angela", "diego", "empate") else "diego",
-                     "e": (j.get("error_angela") or "")[:600] or None, "l": (j.get("leccion") or "")[:600] or None,
-                     "cd": (j.get("catalogo_vs_diego") or "")[:600] or None,
-                     "i": f["id"]})
+                    {"r": j["real"][:4000], "ar": reales[0].created_at, "v": j["veredicto"], "m": j["mejor"],
+                     "e": j["error"], "l": j["leccion"], "cd": j["catalogo"], "i": f["id"]})
                 await db.commit()
                 r["comparados"] += 1
             except Exception:  # noqa: BLE001
                 log.exception("SOMBRA · no se pudo comparar %s", f["id"])
                 await db.rollback()
     return r
+
+
+def _sin_contenido(m: WaMensaje) -> bool:
+    """Un sticker, una foto, el recibo automático de la compra o un mensaje vacío: no es una
+    respuesta que el agente pueda copiar."""
+    return (m.tipo not in ("text", "audio") or not (m.texto or "").strip()
+            or "Gracias por visitarnos" in (m.texto or ""))
+
+
+async def juzgar(db, conv_id, at_cliente, borrador: str, h: dict, reales: list[WaMensaje]) -> dict:
+    """Compara un borrador con lo que contestó la Angela real. Devuelve el veredicto de FONDO:
+    igual | parecida | distinta | paso_bien (solo ella lo sabía y el agente lo pasó) |
+    no_comparable (no cuenta para el puntaje)."""
+    from app.services import uso_ia
+    from app.services.agente_whatsapp import _cliente_claude
+    from app.services.claude import a_json
+
+    real = "\n".join(_txt(m) for m in reales)
+    out = {"real": real, "veredicto": "no_comparable", "mejor": "empate", "error": None, "leccion": None, "catalogo": None}
+    if all(_sin_contenido(m) for m in reales):
+        return out
+    antes = list(reversed((await db.execute(select(WaMensaje).where(
+        WaMensaje.conversacion_id == conv_id, WaMensaje.created_at <= at_cliente,
+        WaMensaje.tipo != "reaction").order_by(WaMensaje.created_at.desc()).limit(12))).scalars().all()))
+    contexto = "\n".join(("CLIENTE: " if m.direccion == "in" else "TIENDA: ") + _txt(m) for m in antes)
+    extra = []
+    if h.get("fotos"):
+        extra.append(f"(El agente también habría mandado {len(h['fotos'])} foto(s) de productos)")
+    if h.get("paso_a_diego"):
+        extra.append(f"(El agente habría pasado el chat a la persona real: {h['paso_a_diego']})")
+    if h.get("catalogo"):
+        extra.append("LO QUE EL AGENTE VIO EN EL CATÁLOGO (real):\n" + "\n".join(f"- {c}" for c in h["catalogo"]))
+    entrada = (f"CHAT HASTA ESE MOMENTO:\n{contexto}\n\nRESPUESTA REAL (Angela, la persona):\n{real}\n\n"
+               f"RESPUESTA QUE HABRÍA DADO EL AGENTE:\n{borrador}\n" + "\n".join(extra))
+    resp = await _cliente_claude().messages.create(
+        model=MODELO, max_tokens=3000, thinking={"type": "adaptive"}, output_config={"effort": "low"},
+        system=PROMPT_COMPARAR.format(hoy=f"{datetime.now(_tz()):%A %d/%m/%Y}", reglas=await _reglas_clave(db)),
+        messages=[{"role": "user", "content": entrada}])
+    await uso_ia.anotar("sombra_comparar", MODELO, resp.usage, conv_id)
+    j = a_json("".join(b.text for b in resp.content if b.type == "text"))
+    if j.get("comparable") is False:
+        out["leccion"] = ("no comparable: " + (j.get("motivo") or ""))[:600]
+        return out
+    v = j.get("veredicto") if j.get("veredicto") in ("igual", "parecida", "distinta") else "distinta"
+    error = (j.get("error_grave") or "")[:600] or None
+    if v == "distinta" and j.get("solo_ella") and h.get("paso_a_diego") and not error:
+        v = "paso_bien"  # no lo podía saber y no lo inventó: se lo pasó a la persona
+    return {"real": real, "veredicto": v, "mejor": j.get("mejor") if j.get("mejor") in ("angela", "diego", "empate") else "diego",
+            "error": error, "leccion": (j.get("leccion") or "")[:600] or None,
+            "catalogo": (j.get("catalogo_vs_diego") or "")[:600] or None}
 
 
 async def _reglas_clave(db) -> str:
@@ -253,7 +282,7 @@ async def para_la_esponja(db, desde: datetime) -> str:
     """Las diferencias de la última hora, como ejemplos para que la esponja proponga reglas."""
     filas = (await db.execute(text("""
         SELECT borrador, respuesta_real, error_angela, leccion FROM wa.sombra
-        WHERE comparado_at > :d AND veredicto IN ('parecida', 'distinta') AND respuesta_real IS NOT NULL
+        WHERE comparado_at > :d AND veredicto = 'distinta' AND leccion IS NOT NULL AND respuesta_real IS NOT NULL
         ORDER BY comparado_at LIMIT 25"""), {"d": desde})).all()
     if not filas:
         return ""
@@ -306,3 +335,133 @@ async def entrenar_con_historial(dias: int = 7, limite: int = 150) -> dict:
             hechos += 1
     comparado = await comparar_pendientes(limite=hechos + 30)
     return {"momentos": len(momentos), "practicas": hechos, **comparado}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# El examen fijo (1-dic-2026)
+# ─────────────────────────────────────────────────────────────────────────────
+# Diego: *"siento que el agente en vez de avanzar retrocede"*. El número del día a día no
+# sirve para saberlo: cada día entran chats distintos. El examen son SIEMPRE los mismos
+# momentos reales (cliente escribió → Angela contestó con palabras); el agente los vuelve a
+# contestar con lo que sabe hoy y se compara contra lo que ella dijo. Mismas preguntas, así
+# que si el número sube es porque aprendió, y un cambio que lo baje se ve antes de dejarlo.
+
+_MOMENTOS_SQL = """
+    SELECT m.id, m.conversacion_id, m.created_at FROM wa.mensajes m
+    JOIN wa.conversaciones c ON c.id = m.conversacion_id
+    CROSS JOIN LATERAL (SELECT n.* FROM wa.mensajes n WHERE n.conversacion_id = m.conversacion_id
+                          AND n.created_at > m.created_at AND n.tipo <> 'reaction'
+                        ORDER BY n.created_at LIMIT 1) sig
+    WHERE m.direccion = 'in' AND m.tipo IN ('text', 'audio') AND length(trim(coalesce(m.texto, ''))) >= 3
+      AND c.canal = 'whatsapp' AND coalesce(c.datos->>'tipo', 'cliente') = 'cliente' AND c.telefono NOT LIKE 'sim%'
+      AND sig.direccion = 'out' AND sig.autor IN ('diego', 'admin') AND sig.tipo IN ('text', 'audio')
+      AND length(trim(coalesce(sig.texto, ''))) >= 3 AND sig.texto NOT LIKE '%Gracias por visitarnos%'
+    ORDER BY md5(m.id::text) LIMIT :n"""
+
+
+async def _ajuste(db, clave: str):
+    return (await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = :k"), {"k": clave})).scalar()
+
+
+async def _guardar_ajuste(db, clave: str, valor) -> None:
+    await db.execute(text("""INSERT INTO wa.ajustes (clave, valor) VALUES (:k, CAST(:v AS jsonb))
+        ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor"""),
+        {"k": clave, "v": json.dumps(valor, ensure_ascii=False, default=str)})
+    await db.commit()
+
+
+async def examen_momentos(db, n: int = 80) -> list[dict]:
+    """Los momentos del examen. Se eligen una vez (al azar, fijos) y no cambian."""
+    guardados = await _ajuste(db, "examen_momentos")
+    if isinstance(guardados, list) and guardados:
+        return guardados
+    filas = (await db.execute(text(_MOMENTOS_SQL), {"n": n})).all()
+    momentos = [{"m": str(m), "c": str(c), "a": a.isoformat()} for m, c, a in filas]
+    await _guardar_ajuste(db, "examen_momentos", momentos)
+    return momentos
+
+
+def _mediana(xs: list[int]) -> int:
+    return sorted(xs)[len(xs) // 2] if xs else 0
+
+
+async def examen(cfg: dict | None = None, etiqueta: str = "diario", guardar: bool = True) -> dict:
+    """Corre el examen fijo con el cerebro de hoy (o con una variante `cfg`, para probar un
+    cambio antes de dejarlo). Nada se envía ni se guarda en los chats."""
+    from app.services import agente_whatsapp as ag
+
+    async with AsyncSessionLocal() as db:
+        momentos = await examen_momentos(db)
+    sem = asyncio.Semaphore(4)
+
+    async def uno(mo: dict) -> dict | None:
+        async with sem:
+            ag.CFG.set(cfg or {})
+            cid, at = uuid.UUID(mo["c"]), datetime.fromisoformat(mo["a"])
+            try:
+                async with AsyncSessionLocal() as db:
+                    conv = await db.get(WaConversacion, cid)
+                    r = await ag.responder(db, conv, enviar=False, sombra=True, hasta=at)
+                    if r is None or not (r.texto or "").strip():
+                        return None
+                    u = r.uso or {}
+                    h = {"fotos": u.get("fotos", []), "paso_a_diego": u.get("paso_a_diego"),
+                         "catalogo": _catalogo_visto(u.get("trazas", []))}
+                async with AsyncSessionLocal() as db:
+                    despues = (await db.execute(select(WaMensaje).where(
+                        WaMensaje.conversacion_id == cid, WaMensaje.created_at > at,
+                        WaMensaje.tipo != "reaction").order_by(WaMensaje.created_at).limit(40))).scalars().all()
+                    reales = []
+                    for m in despues:
+                        if m.direccion == "in":
+                            break
+                        if m.autor in ("diego", "admin"):
+                            reales.append(m)
+                    if not reales:
+                        return None
+                    j = await juzgar(db, cid, at, r.texto, h, reales)
+                    return {"m": mo["m"], "borrador": r.texto, "paso": bool(h["paso_a_diego"]), **j,
+                            "real_txt": " ".join(m.texto for m in reales if m.tipo == "text" and not _sin_contenido(m))}
+            except Exception:  # noqa: BLE001
+                log.exception("EXAMEN · falló el momento %s", mo["m"])
+                return None
+
+    filas = [x for x in await asyncio.gather(*(uno(mo) for mo in momentos)) if x]
+    cuenta: dict[str, int] = {}
+    for x in filas:
+        cuenta[x["veredicto"]] = cuenta.get(x["veredicto"], 0) + 1
+    medibles = sum(cuenta.get(k, 0) for k in MEDIBLES)
+    escritas = [x for x in filas if x["real_txt"]]  # la voz se compara solo contra lo que ella ESCRIBIÓ
+    res = {
+        "fecha": datetime.now(_tz()).isoformat(timespec="minutes"), "etiqueta": etiqueta, "cfg": cfg or {},
+        "momentos": len(momentos), "medibles": medibles, "cuenta": cuenta,
+        "copia": round(100 * sum(cuenta.get(k, 0) for k in BUENOS) / medibles, 1) if medibles else None,
+        "acierto": round(100 * (sum(cuenta.get(k, 0) for k in BUENOS) + cuenta.get("paso_bien", 0)) / medibles, 1) if medibles else None,
+        "errores": sum(1 for x in filas if x["error"]),
+        "largo_agente": _mediana([len(x["borrador"]) for x in escritas]),
+        "largo_ella": _mediana([len(x["real_txt"]) for x in escritas]),
+        "emojis_agente": round(100 * sum(1 for x in escritas if ag.EMOJI.search(x["borrador"])) / len(escritas)) if escritas else None,
+        "emojis_ella": round(100 * sum(1 for x in escritas if ag.EMOJI.search(x["real_txt"])) / len(escritas)) if escritas else None,
+    }
+    if guardar:
+        async with AsyncSessionLocal() as db:
+            corridas = await _ajuste(db, "examen_corridas")
+            await _guardar_ajuste(db, "examen_corridas", ((corridas if isinstance(corridas, list) else []) + [res])[-120:])
+    log.info("EXAMEN · %s", res)
+    return {**res, "filas": filas}
+
+
+async def examen_diario() -> dict | None:
+    """Una vez al día, con la tienda ya cerrada (después de las 8 pm), el agente presenta el
+    examen fijo. Lo llama el barrido de pendientes; queda en wa.ajustes 'examen_corridas'."""
+    ahora = datetime.now(_tz())
+    if ahora.hour < 20:
+        return None
+    async with AsyncSessionLocal() as db:
+        if not await activa(db):
+            return None
+        corridas = await _ajuste(db, "examen_corridas")
+    if any(c.get("etiqueta") == "diario" and str(c.get("fecha", ""))[:10] == f"{ahora:%Y-%m-%d}"
+           for c in (corridas if isinstance(corridas, list) else [])):
+        return None
+    return await examen()

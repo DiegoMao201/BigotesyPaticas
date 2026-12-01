@@ -2769,6 +2769,8 @@ export interface WaSombraResumen {
   activa: boolean; dias: number; estados: Record<string, number>; mejor: Record<string, number>; errores: number;
   calificaciones: Record<string, number>; comparadas: number; parecido: number | null; catalogo: number; filas: WaSombra[];
   por_dia: { dia: string; comparadas: number; parecido: number | null }[]; reglas_solas: number;
+  examen: { fecha: string; medibles: number; copia: number | null; acierto: number | null; errores: number;
+    largo_agente: number; largo_ella: number; emojis_agente: number | null; emojis_ella: number | null }[];
 }
 export interface WaJerga { dice: string; es: string; conversacion_id: string | null; por?: string; at?: string }
 export interface WaControl {

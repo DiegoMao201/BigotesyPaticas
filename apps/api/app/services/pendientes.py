@@ -664,6 +664,10 @@ async def bucle() -> None:
                         await esponja_horaria()
                     except Exception:  # noqa: BLE001
                         log.exception("ESPONJA · falló")
+                    try:
+                        await sombra.examen_diario()
+                    except Exception:  # noqa: BLE001
+                        log.exception("EXAMEN · falló")
                     await db.execute(text("SELECT pg_advisory_unlock(hashtext('pend:barrido'))"))
                     await db.commit()
         except asyncio.CancelledError:
