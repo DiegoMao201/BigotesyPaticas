@@ -1262,12 +1262,12 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
               Siempre los mismos {u.medibles} momentos reales, contestados con lo que el agente sabe ese día y comparados con lo que contestó Angela.
               Como las preguntas no cambian, si la barra sube es porque aprendió.
             </p>
-            <div className="flex items-end gap-1.5 h-24">
+            <div className="flex items-end gap-1.5 h-32">
               {data.examen.map((x) => (
-                <div key={x.fecha} className="flex-1 flex flex-col items-center gap-1" title={`${x.fecha.slice(0, 10)}: contesta lo mismo en ${x.copia ?? '—'}% · habría hecho daño en ${x.errores}`}>
+                <div key={x.fecha} className="flex-1 h-full flex flex-col items-center justify-end gap-1" title={`${x.fecha.slice(0, 10)}: contesta lo mismo en ${x.copia ?? '—'}% · habría hecho daño en ${x.errores}`}>
                   <span className="text-[10px] text-gray-500">{x.copia ?? '—'}%</span>
-                  <div className="w-full bg-[#187f77] rounded-t" style={{ height: `${Math.max(3, x.copia ?? 0)}%` }} />
-                  <span className="text-[10px] text-gray-400">{x.fecha.slice(8, 10)}</span>
+                  <div className="w-full bg-[#187f77] rounded-t" style={{ height: `${Math.max(3, (x.copia ?? 0) * 0.7)}%` }} />
+                  <span className="text-[10px] text-gray-400">{x.fecha.slice(8, 10)} · {x.fecha.slice(11, 16)}</span>
                 </div>
               ))}
             </div>
@@ -1282,10 +1282,11 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
         <div className="rounded-2xl bg-white shadow-sm p-4">
           <p className="text-sm font-semibold text-[#0d4a45]">En los chats de cada día (cambian a diario: mira el examen para la tendencia)</p>
           <p className="text-xs text-gray-500 mb-2">Reglas que aprendió sola y ya aplica: <b>{data.reglas_solas}</b></p>
-          <div className="flex items-end gap-1.5 h-24">
+          <div className="flex items-end gap-1.5 h-32">
             {data.por_dia.map((d) => (
-              <div key={d.dia} className="flex-1 flex flex-col items-center gap-1" title={`${d.dia}: ${d.parecido ?? '—'}% en ${d.comparadas} respuestas`}>
-                <div className="w-full bg-[#187f77]/70 rounded-t" style={{ height: `${Math.max(3, d.parecido ?? 0)}%` }} />
+              <div key={d.dia} className="flex-1 h-full flex flex-col items-center justify-end gap-1" title={`${d.dia}: ${d.parecido ?? '—'}% en ${d.comparadas} respuestas`}>
+                <span className="text-[10px] text-gray-500">{d.parecido ?? '—'}%</span>
+                <div className="w-full bg-[#187f77]/70 rounded-t" style={{ height: `${Math.max(3, (d.parecido ?? 0) * 0.7)}%` }} />
                 <span className="text-[10px] text-gray-400">{d.dia.slice(8)}</span>
               </div>
             ))}
