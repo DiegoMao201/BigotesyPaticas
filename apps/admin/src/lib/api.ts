@@ -2761,7 +2761,7 @@ export interface WaRevision {
 export interface WaSombra {
   id: number; conversacion_id?: string; mensaje_id?: string | null; at_cliente: string; borrador: string;
   herramientas?: { usadas?: string[]; fotos?: string[]; paso_a_diego?: string | null; catalogo?: string[] } | null;
-  respuesta_real?: string | null; veredicto: 'igual' | 'parecida' | 'distinta' | 'sin_respuesta' | 'reemplazado' | null;
+  respuesta_real?: string | null; veredicto: 'igual' | 'parecida' | 'distinta' | 'sin_respuesta' | 'reemplazado' | 'paso_bien' | 'no_comparable' | null;
   mejor: 'angela' | 'diego' | 'empate' | null; error_angela: string | null; leccion: string | null;
   calificacion_diego: 'bien' | 'mal' | null; nombre?: string; cliente_dijo?: string | null; catalogo_vs_diego?: string | null;
 }

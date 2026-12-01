@@ -1178,10 +1178,12 @@ const VEREDICTO: Record<string, { t: string; cls: string }> = {
   distinta: { t: 'Distinta', cls: 'bg-amber-100 text-amber-900' },
   sin_respuesta: { t: 'Nadie alcanzó a contestar', cls: 'bg-violet-100 text-violet-800' },
   reemplazado: { t: 'Reemplazada', cls: 'bg-gray-100 text-gray-500' },
+  paso_bien: { t: 'Solo ella lo sabía: el agente lo pasó', cls: 'bg-teal-100 text-teal-800' },
+  no_comparable: { t: 'No cuenta (sticker, recibo o chat personal)', cls: 'bg-gray-100 text-gray-500' },
 };
 
 function BurbujaSombra({ x }: { x: WaSombra }) {
-  const v = x.veredicto ? VEREDICTO[x.veredicto] : { t: 'Esperando tu respuesta', cls: 'bg-gray-100 text-gray-600' };
+  const v = (x.veredicto && VEREDICTO[x.veredicto]) || { t: 'Esperando tu respuesta', cls: 'bg-gray-100 text-gray-600' };
   return (
     <div className="flex justify-end">
       <div className="max-w-[85%] md:max-w-[70%] rounded-2xl px-3 py-2 border-2 border-dashed border-[#187f77]/40 bg-white/70">
@@ -1251,7 +1253,7 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
         <Dato t="Nadie alcanzó a contestar" v={String(e.sin_respuesta ?? 0)} sub="ahí el agente sí habría respondido" />
         <Dato t="Esperando la respuesta real" v={String(e.esperando ?? 0)} />
       </div>
-      {data.examen.length > 0 && (() => {
+      {(data.examen?.length ?? 0) > 0 && (() => {
         const u = data.examen[data.examen.length - 1];
         return (
           <div className="rounded-2xl bg-white shadow-sm p-4">
@@ -1308,7 +1310,7 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
       )}
       <div className="space-y-3">
         {data.filas.map((x) => {
-          const v = x.veredicto ? VEREDICTO[x.veredicto] : { t: 'Esperando tu respuesta', cls: 'bg-gray-100 text-gray-600' };
+          const v = (x.veredicto && VEREDICTO[x.veredicto]) || { t: 'Esperando tu respuesta', cls: 'bg-gray-100 text-gray-600' };
           return (
             <div key={x.id} className="rounded-2xl bg-white shadow-sm p-4">
               <div className="flex flex-wrap items-center gap-2">
