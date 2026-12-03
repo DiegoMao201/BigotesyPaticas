@@ -28,9 +28,11 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.app_name,
         version=__version__,
-        docs_url="/docs",
-        redoc_url="/redoc",
-        openapi_url="/openapi.json",
+        # En producción no se publica el mapa de la API (3-dic-2026): /docs, /redoc y
+        # /openapi.json le mostraban a cualquiera la lista completa de rutas del admin.
+        docs_url=None if settings.is_production else "/docs",
+        redoc_url=None if settings.is_production else "/redoc",
+        openapi_url=None if settings.is_production else "/openapi.json",
         default_response_class=__import__(
             "fastapi.responses", fromlist=["ORJSONResponse"]
         ).ORJSONResponse,
