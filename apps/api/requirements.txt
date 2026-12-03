@@ -1,5 +1,5 @@
 # API runtime
-fastapi==0.115.4
+fastapi==0.121.3
 uvicorn[standard]==0.32.0
 gunicorn==23.0.0
 
@@ -17,8 +17,8 @@ email-validator==2.2.0
 # Security
 passlib[bcrypt]==1.7.4
 bcrypt==3.2.2  # passlib 1.7.4 incompatible con bcrypt>=4
-python-jose[cryptography]==3.3.0
-python-multipart==0.0.17
+python-jose[cryptography]==3.5.0
+python-multipart==0.0.30
 
 # Cache / queue
 redis==5.2.0
@@ -52,7 +52,7 @@ weasyprint==69.0
 jinja2==3.1.4
 
 # Imagen — upload de foto de mascota (try/except si no está disponible)
-Pillow==10.4.0
+Pillow==13.0.0
 
 # Sprint 6A — Content Engine IA
 openai>=1.50.0
