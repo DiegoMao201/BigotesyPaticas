@@ -5,14 +5,17 @@ Sube todos los assets de marca a DO Spaces bajo bigotesypaticas/branding/
 import mimetypes
 from pathlib import Path
 
+import os
+
 import boto3
 from botocore.client import Config
 
 ENDPOINT = "https://nyc3.digitaloceanspaces.com"
 REGION = "nyc3"
 BUCKET = "catalogo-ferreinox"
-ACCESS_KEY = "***LLAVE-RETIRADA***"
-SECRET_KEY = "***SECRETO-RETIRADO***"
+# Las llaves NUNCA van escritas aquí (el repo es público): se leen del entorno.
+ACCESS_KEY = os.environ["S3_ACCESS_KEY"]
+SECRET_KEY = os.environ["S3_SECRET_KEY"]
 PREFIX = "bigotesypaticas/branding"
 CDN_BASE = "https://catalogo-ferreinox.nyc3.cdn.digitaloceanspaces.com"
 

@@ -15,6 +15,7 @@ Por defecto conecta al tunnel SSH en localhost:5433.
 
 from __future__ import annotations
 
+import os
 import argparse
 import re
 import unicodedata
@@ -28,7 +29,8 @@ import psycopg2.extras
 # ─── Configuración ───────────────────────────────────────────────────────────
 
 EXCEL_PATH = Path(__file__).parent.parent.parent / "Inventario Mayo actualizado con cambios.xlsx"
-DEFAULT_DB_URL = "postgresql://postgres:***CLAVE-RETIRADA***@127.0.0.1:5433/bp_prod"
+# Sin clave por defecto (el repo es público): se pasa con --db-url o con la variable BP_DB_URL.
+DEFAULT_DB_URL = os.environ.get("BP_DB_URL", "")
 
 # Prefijos de SKU por categoría para productos sin SKU
 CAT_SKU_PREFIX = {

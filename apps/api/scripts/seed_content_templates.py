@@ -14,10 +14,7 @@ import os
 import psycopg2
 
 DB_URL = (
-    os.environ.get(
-        "DATABASE_URL_SYNC",
-        "postgresql+psycopg://postgres:***CLAVE-RETIRADA***@l0k0kck8cwck4goskcs0scsg:5432/bp_prod",
-    )
+    os.environ["DATABASE_URL_SYNC"]  # sin valor por defecto: la clave nunca va en el repo (es público)
     .replace("postgresql+psycopg://", "postgresql://")
     .replace("postgresql+asyncpg://", "postgresql://")
 )
