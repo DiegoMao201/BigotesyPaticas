@@ -80,7 +80,7 @@ Debajo del chat viene "LO QUE DICE EL SISTEMA" (ventas en tienda, pedidos, citas
 Si hay varias cosas, júntalas en una sola frase. Lo que pasó DESPUÉS manda: si la tienda prometió y luego cumplió, no hay pendiente.
 {cerrado}
 Responde SOLO con JSON:
-{{"pendiente": true|false, "quien": "tienda"|"cliente", "que": "frase corta y concreta de qué hay que hacer (producto, cantidad, para qué)", "para": "AAAA-MM-DD si se dijo un día (mañana, el miércoles), si no null", "tipo": "disponibilidad"|"precio"|"despacho"|"encargo"|"cita"|"cobro"|"otro", "productos": ["nombre de cada producto que está esperando el cliente, como se diría en la tienda (marca, tipo, peso)"], "por_que": "en pocas palabras, qué te hizo decidir (o por qué se cerró)"}}"""
+{{"pendiente": true|false, "quien": "tienda"|"cliente", "que": "frase corta y concreta de qué hay que hacer (producto, cantidad, para qué)", "para": "AAAA-MM-DD si se dijo un día (mañana, el miércoles), si no null", "tipo": "disponibilidad"|"precio"|"despacho"|"encargo"|"cita"|"cobro"|"otro", "productos": ["nombre de cada producto que está esperando el cliente, como se diría en la tienda (marca, tipo, peso)"], "sugerencia": "lo SIGUIENTE que hay que hacer, en una frase corta que empieza con un verbo y nombra el producto o la cita (ej: 'Escríbele que ya llegó la arena de maíz y pregúntale si se la envías', 'Pide el Hills 16 lb al proveedor y dile cuándo llega', 'Despáchale el Agility 8 kg entre 5:30 y 6'). Solo con lo que está en el chat o en el sistema", "urgente": true|false (true SOLO si el cliente ya insistió o reclamó, ya pagó y no ha recibido, se le está acabando la comida o hay una mascota enferma), "por_que": "en pocas palabras, qué te hizo decidir (o por qué se cerró)"}}"""
 
 
 def _lanzar(coro) -> None:
@@ -255,6 +255,49 @@ async def lo_que_dice_el_sistema(db, conv: WaConversacion) -> str:
     for prod in p.get("productos_ids") or []:
         lineas.append(f"- Existencia hoy de {prod['nombre']}: {prod.get('existencia', '?')}")
     return "\n".join(lineas) or "- Nada registrado para este contacto en los últimos días."
+
+
+async def huella_sistema(db, conv: WaConversacion) -> str:
+    """Lo que el sistema sabía de este contacto la última vez que se leyó su chat (ventas,
+    pedidos, citas, compras). Si cambia —Angela facturó, entregó o atendió la cita sin
+    escribir nada por WhatsApp— el pendiente se vuelve a leer y se cierra solo (3-dic-2026).
+    La existencia no entra: de esa se encarga `vigilar_llegadas`, sin IA."""
+    import hashlib
+
+    txt = "\n".join(ln for ln in (await lo_que_dice_el_sistema(db, conv)).split("\n") if "Existencia hoy" not in ln)
+    return hashlib.md5(txt.encode()).hexdigest()[:12]
+
+
+async def releer_si_cambio_el_sistema(db) -> int:
+    """Chats con algo pendiente cuyo cruce con el sistema cambió: se leen otra vez."""
+    n = 0
+    convs = (await db.execute(select(WaConversacion).where(WaConversacion.datos.has_key("pendiente")))).scalars().all()  # noqa: W601
+    for c in convs:
+        d = c.datos or {}
+        if (d.get("pendiente") or {}).get("manual"):
+            continue
+        try:
+            if not d.get("pendiente_sistema"):  # primera vez: solo se toma la foto de cómo está el sistema
+                c.datos = {**d, "pendiente_sistema": await huella_sistema(db, c)}
+                flag_modified(c, "datos")
+                await db.commit()
+                continue
+            # también una vez al día cuando ya pasó la fecha prometida: "mañana" ya no significa lo mismo
+            hoy = datetime.now(_tz()).date().isoformat()
+            para = d["pendiente"].get("pospuesto") or d["pendiente"].get("para")
+            vencio = bool(para and para < hoy and d.get("pendiente_releido") != hoy)
+            if vencio or await huella_sistema(db, c) != d["pendiente_sistema"]:
+                await revisar(db, c, forzar=True)
+                c.datos = {**(c.datos or {}), "pendiente_releido": hoy}
+                flag_modified(c, "datos")
+                await db.commit()
+                n += 1
+        except Exception:  # noqa: BLE001
+            log.exception("PENDIENTES · releer por cambio del sistema falló en %s", c.telefono)
+            await db.rollback()
+    if n:
+        log.info("PENDIENTES · %s chats releídos porque cambió el sistema (venta, entrega o cita)", n)
+    return n
 
 
 # ── Jerga: cómo le dicen a los productos (30-nov-2026) ─────────────────────
@@ -438,6 +481,7 @@ async def revisar(db, conv: WaConversacion, forzar: bool = False) -> dict | None
         log.error("PENDIENTES · respuesta no es JSON: %s", crudo[:300])
         return datos.get("pendiente")  # no se marca como revisado: el barrido lo reintenta
     datos["pendiente_revisado"] = hasta
+    datos["pendiente_sistema"] = await huella_sistema(db, conv)
     previo = datos.get("pendiente") or {}
     if j.get("pendiente") and (j.get("que") or "").strip():
         para = j.get("para")
@@ -453,6 +497,8 @@ async def revisar(db, conv: WaConversacion, forzar: bool = False) -> dict | None
             "desde": previo.get("desde") or ult_tienda.created_at.isoformat(),
             "pospuesto": previo.get("pospuesto"),
             "por_que": (j.get("por_que") or "")[:300],
+            "sugerencia": (j.get("sugerencia") or "").strip()[:300] or None,
+            "urgente": j.get("urgente") is True,
         }
         if datos["pendiente"]["quien"] == "tienda" and datos["pendiente"]["tipo"] in ("disponibilidad", "encargo"):
             prods = await buscar_productos(db, j.get("productos") or [], jer)
@@ -597,6 +643,11 @@ async def esponja_horaria() -> int:
                 f"{'CLIENTE' if m.direccion == 'in' else ('ANGELA REAL' if m.autor in ('diego', 'admin') else 'AGENTE')}: "
                 + _linea(m).split(": ", 1)[-1] for m in msjs))
         texto = "\n\n".join(partes)
+        try:  # lo que ella SABE (precios de servicios, qué maneja, cómo opera), aparte de las reglas
+            for i in range(0, len(ids), 8):
+                await ag.aprender_saber(db, [(c, t.replace("--- chat ---\n", "")) for c, t in zip(ids[i:i + 8], partes[i:i + 8])])
+        except Exception:  # noqa: BLE001
+            log.exception("ESPONJA · no se pudo aprender lo que ella sabe")
         from app.services import sombra
         texto += await sombra.para_la_esponja(db, desde)
         n = 0
@@ -650,6 +701,11 @@ async def bucle() -> None:
                             except Exception:  # noqa: BLE001
                                 log.exception("PENDIENTES · barrido falló en %s", cid)
                                 await db2.rollback()
+                    try:  # Angela facturó, entregó o atendió la cita sin escribir: se cierra solo
+                        async with AsyncSessionLocal() as db4:
+                            await releer_si_cambio_el_sistema(db4)
+                    except Exception:  # noqa: BLE001
+                        log.exception("PENDIENTES · releer por sistema")
                     try:  # dentro del candado: un solo aviso "ya llegó" aunque haya 4 workers
                         async with AsyncSessionLocal() as db3:
                             await vigilar_llegadas(db3)

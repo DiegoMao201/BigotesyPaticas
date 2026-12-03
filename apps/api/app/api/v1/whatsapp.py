@@ -722,6 +722,48 @@ def _vencido(p: dict, ahora: datetime) -> bool:
     return (ahora - datetime.fromisoformat(p["desde"])) > timedelta(hours=20)
 
 
+_QUE_HACER = {
+    "disponibilidad": "Revisa si ya hay y confírmale.", "encargo": "Pídelo al proveedor y dile cuándo llega.",
+    "despacho": "Despáchalo o dile a qué hora sale.", "precio": "Dale el precio que quedaste de confirmar.",
+    "cita": "Confírmale el día y la hora.", "cobro": "Mándale los medios de pago o confirma el comprobante.",
+    "otro": "Abre el chat y cierra lo que quedó prometido.",
+}
+
+
+def _prioridad(p: dict, ahora: datetime) -> tuple[int, str, str]:
+    """(1 atiende ya · 2 hoy · 3 puede esperar, por qué, qué hacer). Sin IA: son reglas
+    fijas sobre lo que ya leyó la IA y lo que dice el sistema, para que el orden no baile."""
+    hoy, man = ahora.date().isoformat(), (ahora.date() + timedelta(days=1)).isoformat()
+    horas = (ahora - datetime.fromisoformat(p["desde"])).total_seconds() / 3600
+    sug = p.get("sugerencia")
+    if p.get("quien") == "cliente":
+        sug = sug or "Escríbele para rescatar la venta: pregúntale si todavía lo necesita."
+        if p.get("pospuesto") and p["pospuesto"] > hoy:
+            return 3, "lo dejaste para después", sug
+        if p.get("para") and p["para"] <= hoy:
+            return 1, "dijo que confirmaba para hoy" if p["para"] == hoy else "ya pasó el día en que iba a confirmar", sug
+        if 20 <= horas <= 96:
+            return 2, "buen momento para rescatar la venta (ya pasó un día)", sug
+        return 3, "acaba de quedar en confirmar: dale tiempo" if horas < 20 else "lleva más de 4 días sin volver", sug
+    sug = sug or _QUE_HACER.get(p.get("tipo") or "otro", _QUE_HACER["otro"])
+    if p.get("pospuesto") and p["pospuesto"] > hoy:
+        return 3, "lo dejaste para mañana", sug
+    if p.get("listo"):
+        return 1, "ya llegó a la tienda lo que espera", p.get("sugerencia") or "Ya llegó: escríbele y ofrécele enviárselo."
+    if p.get("urgente"):
+        return 1, "el cliente insistió, ya pagó o es urgente", sug
+    para = p.get("pospuesto") or p.get("para")
+    if para:
+        if para < hoy:
+            return 1, "se pasó la fecha prometida", sug
+        if para == hoy:
+            return 1, "es para hoy", sug
+        return (2, "es para mañana", sug) if para == man else (3, "es para más adelante", sug)
+    if horas > 20:
+        return 1, "lleva más de un día esperando tu respuesta", sug
+    return 2, "prometido hoy, sin fecha", sug
+
+
 @router.get("/pendientes")
 async def por_cumplir(db: DBSession) -> dict:
     ahora = datetime.now(TZ)
@@ -771,8 +813,22 @@ async def por_cumplir(db: DBSession) -> dict:
         select(WaConversacion, Customer.full_name).outerjoin(Customer, Customer.id == WaConversacion.customer_id)
         .where(WaConversacion.datos.has_key("ventas_sin_cliente")))).all()  # noqa: W601
         if (c.datos or {}).get("ventas_sin_cliente")]
+    # Una sola lista: primero lo que hay que atender ya, y dentro de cada prioridad del más
+    # antiguo al más nuevo (Diego, 3-dic: "no que me queden revueltos… por prioridad y sugerencia").
+    lista = []
+    for f in prometidos + seguimiento:
+        pr, motivo, sug = _prioridad(f["pendiente"], ahora)
+        lista.append({**f, "clase": "seguimiento" if f["pendiente"].get("quien") == "cliente" else "prometido",
+                      "prioridad": pr, "motivo": motivo, "sugerencia": sug, "espera_desde": f["pendiente"]["desde"]})
+    for f in sin_responder:
+        horas = (ahora - datetime.fromisoformat(f["espera_desde"])).total_seconds() / 3600
+        # de noche o en domingo nadie contesta: lo de anoche es para hoy, no una emergencia de 14 horas
+        lista.append({**f, "clase": "sin_responder", "prioridad": 1,
+                      "motivo": f"te escribió y nadie le ha contestado ({'más de un día' if horas > 24 else 'hoy' if horas < 12 else 'desde ayer'})",
+                      "sugerencia": "Contéstale: es una venta que está esperando."})
+    lista.sort(key=lambda f: (f["prioridad"], datetime.fromisoformat(f["espera_desde"])))
     return {"prometidos": prometidos, "seguimiento": seguimiento, "sin_responder": sin_responder,
-            "ventas_sin_cliente": ventas}
+            "ventas_sin_cliente": ventas, "lista": lista}
 
 
 class PendienteIn(BaseModel):
@@ -991,8 +1047,25 @@ async def ver_sombra(db: DBSession, dias: int = 7, filtro: str = "todas") -> dic
         "examen": [{k: c.get(k) for k in ("fecha", "medibles", "copia", "acierto", "errores", "largo_agente",
                                           "largo_ella", "emojis_agente", "emojis_ella", "corridas", "copia_min", "copia_max")}
                    for c in (corridas if isinstance(corridas, list) else []) if c.get("etiqueta") == "diario"][-30:],
+        # Lo que sabe la tienda: hechos que la Angela real dijo en sus chats (sin el chat de origen).
+        "saber": [{k: h.get(k) for k in ("t", "h", "f")} for h in (await sombra._ajuste(db, "saber") or [])],
         "filas": [dict(f) | {"at_cliente": f["at_cliente"].isoformat()} for f in filas],
     }
+
+
+class SaberBorrarIn(BaseModel):
+    h: str
+
+
+@router.post("/saber/borrar")
+async def borrar_saber(payload: SaberBorrarIn, db: DBSession) -> dict:
+    """Diego quita un hecho que el agente aprendió mal."""
+    from app.services import sombra
+
+    sabido = await sombra._ajuste(db, "saber") or []
+    await sombra._guardar_ajuste(db, "saber", [h for h in sabido if h.get("h") != payload.h])
+    await db.commit()
+    return {"ok": True}
 
 
 class SombraOnIn(BaseModel):

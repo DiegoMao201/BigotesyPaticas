@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import uuid
 from datetime import datetime, timedelta
 
@@ -223,8 +224,10 @@ async def comparar_pendientes(limite: int = 30) -> dict:
 def _sin_contenido(m: WaMensaje) -> bool:
     """Un sticker, una foto, el recibo automático de la compra o un mensaje vacío: no es una
     respuesta que el agente pueda copiar."""
-    return (m.tipo not in ("text", "audio") or not (m.texto or "").strip()
-            or "Gracias por visitarnos" in (m.texto or ""))
+    t = m.texto or ""
+    return (m.tipo not in ("text", "audio") or not t.strip() or "Gracias por visitarnos" in t
+            # un saludo pelado ("Hola buenas tardes!!"): lo que contestó de verdad viene después
+            or not re.sub(r"hola+|muy|buen[oa]s?|d[ií]as?|tardes?|noches?|[\W_]", "", t.lower()))
 
 
 async def juzgar(db, conv_id, at_cliente, borrador: str, h: dict, reales: list[WaMensaje]) -> dict:

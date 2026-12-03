@@ -2772,6 +2772,7 @@ export interface WaSombraResumen {
   examen: { fecha: string; medibles: number; copia: number | null; acierto: number | null; errores: number;
     largo_agente: number; largo_ella: number; emojis_agente: number | null; emojis_ella: number | null;
     corridas?: number | null; copia_min?: number | null; copia_max?: number | null }[];
+  saber?: { t: string; h: string; f: string }[];
 }
 export interface WaJerga { dice: string; es: string; conversacion_id: string | null; por?: string; at?: string }
 export interface WaControl {
@@ -2791,6 +2792,10 @@ export interface WaPorCumplir {
   seguimiento: (WaConversacion & { pendiente: WaPendiente; vencido: boolean })[];
   sin_responder: (WaConversacion & { espera_desde: string; texto: string })[];
   ventas_sin_cliente: WaConversacion[];
+  lista?: (WaConversacion & {
+    clase: 'prometido' | 'seguimiento' | 'sin_responder'; prioridad: 1 | 2 | 3; motivo: string; sugerencia: string;
+    espera_desde: string; pendiente?: WaPendiente; vencido?: boolean; texto?: string;
+  })[];
 }
 export interface WaMensaje {
   id: string;
@@ -2889,6 +2894,7 @@ export const whatsapp = {
   crearRegla: (texto: string) => api<{ id: string }>('/v1/admin/whatsapp/reglas', { method: 'POST', body: JSON.stringify({ texto, activa: true }) }),
   editarRegla: (id: string, texto: string, activa: boolean) =>
     api<{ ok: boolean }>(`/v1/admin/whatsapp/reglas/${id}`, { method: 'PUT', body: JSON.stringify({ texto, activa }) }),
+  borrarSaber: (h: string) => api<{ ok: boolean }>('/v1/admin/whatsapp/saber/borrar', { method: 'POST', body: JSON.stringify({ h }) }),
   borrarRegla: (id: string) => api<{ ok: boolean }>(`/v1/admin/whatsapp/reglas/${id}`, { method: 'DELETE' }),
   ajustes: () => api<WaAjustes>('/v1/admin/whatsapp/ajustes'),
   guardarAjustes: (a: Pick<WaAjustes, 'modo' | 'numeros_prueba' | 'horas_pausa'> & { modo_web?: WaAjustes['modo_web'] }) =>

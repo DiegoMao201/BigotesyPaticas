@@ -165,7 +165,7 @@ Si el mensaje del cliente viene como "[Nota de voz] …", es la transcripción a
 
 # La tienda
 - Dirección: Samara Plaza Mall, Cl. 15 #3A-07, Local 2, Dosquebradas.
-- Horario: lunes a sábado de 10:00 a.m. a 7:00 p.m. Domingos y festivos cerramos. Los domicilios salen en ese horario. Si escriben fuera de horario o un día cerrado, toma el pedido igual y dile que sale el próximo día que abrimos (te lo digo abajo, en "Ahora es…").
+- Horario: lunes a sábado de 10:00 a.m. a 7:00 p.m., y cerramos al mediodía de 12:00 a 2:00 p.m. (hora de almuerzo), todos los días. Domingos y festivos cerramos. Los domicilios salen en ese horario: lo que pidan entre 12 y 2 se despacha después de las 2. No cites a nadie a la tienda entre 12 y 2. Si escriben fuera de horario o un día cerrado, toma el pedido igual y dile que sale el próximo día que abrimos (te lo digo abajo, en "Ahora es…").
 - Web: bigotesypaticas.com · Instagram: @bigotesypaticas
 - Peluquería canina y felina (baño, corte, cepillado y corte de uñas): ver la sección Peluquería.
 - Sí vendemos antipulgas, desparasitantes, alimentos medicados y productos veterinarios de venta libre. NO das dosis ni diagnósticos: para eso, que consulten a su veterinario.
@@ -961,8 +961,11 @@ async def _momento(db) -> str:
     hoy = ahora.date()
     cierre = await calendario.motivo_cierre(db, hoy)
     abierta = cierre is None and 10 <= ahora.hour < 19
-    if abierta:
-        estado = "La tienda está ABIERTA."
+    if abierta and 12 <= ahora.hour < 14:  # almuerzo, todos los días (lo confirmó Diego el 3-dic-2026)
+        estado = ("La tienda está CERRADA por almuerzo: cerramos de 12:00 a 2:00 p.m. y abrimos otra vez a las 2. "
+                  "Toma el pedido y di que se despacha después de las 2.")
+    elif abierta:
+        estado = "La tienda está ABIERTA (ojo: de 12:00 a 2:00 p.m. cerramos por almuerzo)."
     else:
         desde = hoy if (cierre is None and ahora.hour < 10) else hoy + timedelta(days=1)
         sig = await calendario.proximo_abierto(db, desde)
@@ -972,7 +975,7 @@ async def _momento(db) -> str:
     manana = hoy + timedelta(days=1)
     cierre_m = await calendario.motivo_cierre(db, manana)
     estado += (f" Mañana ({_DIAS[manana.weekday()]} {manana:%d/%m}) "
-               + (f"está CERRADO ({cierre_m})." if cierre_m else "se ABRE normal, de 10:00 a.m. a 7:00 p.m."))
+               + (f"está CERRADO ({cierre_m})." if cierre_m else "se ABRE normal, de 10:00 a.m. a 7:00 p.m. (cerrado de 12 a 2)."))
     proximos = await calendario.cierres_proximos(db, hoy, 21)
     # Con la fecha completa y cuántos días faltan: "martes" a secas se confundía con mañana.
     extra = ("\nDías cerrados próximos (además de los domingos): "
@@ -1118,6 +1121,115 @@ async def _ejemplos_txt(db, conv: WaConversacion, mensajes: list[dict], hasta: d
     return "\n".join(partes)
 
 
+PROMPT_SABER = """Lees chats reales de WhatsApp de *Bigotes y Paticas* (tienda de mascotas en Dosquebradas). ANGELA REAL es la persona que atiende el celular de la tienda. Tu trabajo: sacar lo que ELLA afirma y que va a seguir siendo cierto la otra semana, para que su copia lo sepa.
+
+SÍ se saca (solo si lo dice ELLA):
+- Precios de servicios: peluquería y baño según raza, tamaño o especie; qué incluyen; cuánto demoran.
+- Qué marcas, líneas y productos maneja y cuáles NO maneja; qué presentaciones, sabores o mezclas existen de una línea; para qué sirve un producto; el precio que dio de un producto.
+- Cómo opera la tienda: domicilios (costo, zonas, qué datos pide, cuánto tardan), horario y cierres, cómo y cuándo llegan los encargos, medios de pago, qué hace con medicamentos, políticas.
+
+NO se saca:
+- Existencias o llegadas del día ("me queda una", "se me agotó", "me llega mañana", "el proveedor no tiene").
+- Nada de un cliente en particular (su pedido, su dirección, su mascota, su cita, su deuda).
+- Medios de pago, cuentas, llaves, celulares, enlaces o direcciones web: eso NUNCA se aprende de un chat.
+- Nada que diga el CLIENTE o el AGENTE. Nada de vacunas. Nada que tú supongas o completes.
+- Consejos de salud, dosis o cada cuánto dar un medicamento o desparasitante.
+- Horarios de apertura y cierre de la tienda (esos los fija Diego, no se aprenden de un chat).
+- Las notas de voz vienen transcritas con errores. Corrige un nombre de marca solo si es evidente (por ejemplo "Veré Fordog" es BR For Dog). Si un dato no se entiende con certeza, NO lo saques.
+
+Cada hecho es una frase corta que se entiende sola, con las cifras tal como ella las dijo. En "cita" copia LETRA POR LETRA un pedazo de 4 a 12 palabras seguidas del mensaje de ella de donde sale el hecho.
+
+Esto ya se sabe (no lo repitas). Si ella dice algo que CONTRADICE uno de estos, devuélvelo con "reemplaza" igual al número de ese hecho:
+{sabido}
+
+Responde SOLO con JSON: {{"hechos": [{{"chat": 1, "tema": "peluquería|domicilio|encargos|marca o línea|otro", "hecho": "...", "cita": "...", "reemplaza": null}}]}}. Si no hay nada nuevo: {{"hechos": []}}"""
+
+_norm = lambda x: re.sub(r"[^a-z0-9áéíóúñ]+", " ", (x or "").lower()).strip()  # noqa: E731
+
+
+def _solo_ella(chat: str) -> str:
+    """Lo que dijo ANGELA REAL en un chat ya armado (un mensaje puede ocupar varias líneas)."""
+    out, ella = [], False
+    for ln in chat.split("\n"):
+        if ln.startswith(("CLIENTE:", "AGENTE:", "ANGELA REAL:")):
+            ella = ln.startswith("ANGELA REAL:")
+        if ella:
+            out.append(ln)
+    return " ".join(out)
+
+
+async def _saber(db) -> list[dict]:
+    v = (await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'saber'"))).scalar()
+    return v if isinstance(v, list) else []
+
+
+async def aprender_saber(db, chats: list[tuple[str, str]]) -> int:
+    """Saca de los chats lo que la Angela real SABE (precios de servicios, qué maneja, cómo
+    opera) y lo guarda con fecha y chat de origen (3-dic-2026). Las reglas enseñan a
+    comportarse; esto enseña lo que ella sabe y el catálogo no trae. Filtro contra inventar:
+    cada hecho debe traer una cita que esté LETRA POR LETRA en lo que ella dijo en ese chat."""
+    chats = [(c, t) for c, t in chats if "ANGELA REAL" in t]
+    if not chats:
+        return 0
+    from app.services.claude import a_json
+
+    sabido = await _saber(db)
+    r = await _cliente_claude().messages.create(
+        model=MODELO, max_tokens=8000, thinking={"type": "adaptive"}, output_config={"effort": "medium"},
+        system=PROMPT_SABER.format(sabido="\n".join(f"{i}. {h['h']}" for i, h in enumerate(sabido)) or "(nada todavía)"),
+        messages=[{"role": "user", "content": "\n\n".join(f"--- chat {i} ---\n{t[:20000]}" for i, (_, t) in enumerate(chats, 1))}])
+    await uso_ia.anotar("aprender", MODELO, r.usage)
+    try:
+        hechos = a_json("".join(b.text for b in r.content if b.type == "text")).get("hechos", [])
+    except Exception:  # noqa: BLE001
+        log.error("SABER · la respuesta no es JSON (stop=%s)", r.stop_reason)
+        return 0
+    hoy, n = datetime.now(TZ).strftime("%d/%m"), 0
+    for h in hechos if isinstance(hechos, list) else []:
+        try:
+            cid, chat = chats[int(h["chat"]) - 1]
+            hecho, cita = re.sub(r"\s+", " ", str(h["hecho"])).strip()[:400], _norm(h.get("cita"))
+        except Exception:  # noqa: BLE001
+            continue
+        de_ella = _norm(_solo_ella(chat))
+        # Seguridad: un dato aprendido de un chat NUNCA puede traer a dónde pagar ni a dónde ir
+        # (cuentas, llaves, celulares, enlaces): eso solo sale del prompt fijo. Así nadie puede
+        # "enseñarle" una cuenta falsa escribiéndole a la tienda.
+        peligroso = re.search(r"vacuna|https?://|www\.|\.com\b|@\w|\d{7,}|\b3\d{2}[ .-]?\d{3}[ .-]?\d{4}\b|"
+                              r"nequi|daviplata|bancolombia|bre-?b|cuenta|llave|transfer|consign", hecho, re.I)
+        if len(hecho) < 12 or len(cita) < 12 or cita not in de_ella or peligroso or str(h.get("tema", "")).lower().startswith("pago"):
+            log.info("SABER · descartado (sin cita exacta): %s", hecho[:120])
+            continue
+        nuevo = {"t": str(h.get("tema") or "otro")[:30], "h": hecho, "f": hoy, "c": str(cid)}
+        viejo = h.get("reemplaza")
+        if isinstance(viejo, int) and 0 <= viejo < len(sabido):
+            sabido[viejo] = nuevo
+        elif _norm(hecho) not in {_norm(x["h"]) for x in sabido}:
+            sabido.append(nuevo)
+        n += 1
+    if n:
+        await db.execute(text("""INSERT INTO wa.ajustes (clave, valor) VALUES ('saber', CAST(:v AS jsonb))
+            ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, updated_at = now()"""),
+            {"v": json.dumps(sabido[-300:], ensure_ascii=False)})
+        await db.commit()
+    log.info("SABER · %s hechos nuevos de %s chats (total %s)", n, len(chats), len(sabido))
+    return n
+
+
+async def _saber_txt(db, conv: WaConversacion, hasta: datetime | None = None) -> str:
+    if conv.canal != "whatsapp" or CFG.get().get("saber") is False:
+        return ""
+    # al practicar sobre un momento pasado no puede usar lo que se aprendió de ESE mismo chat
+    sabido = [h for h in await _saber(db) if hasta is None or h.get("c") != str(conv.id)][-150:]
+    if not sabido:
+        return ""
+    return ("\n\n# Lo que sabe la tienda (lo dijo la Angela real en sus chats; entre paréntesis, la fecha)\n"
+            "Esto SÍ lo puedes decir aunque las herramientas no lo traigan: es lo que ella contesta. Dilo directo, "
+            "como ella, en vez de \"déjame lo reviso\". Si el catálogo trae ese mismo producto con otro precio, manda el "
+            "catálogo. No sirve para saber si hay existencias hoy.\n"
+            + "\n".join(f"- [{h['t']}] {h['h']} ({h['f']})" for h in sorted(sabido, key=lambda x: x["t"])))
+
+
 _huella: dict = {"at": None, "txt": ""}
 
 
@@ -1209,13 +1321,21 @@ async def _historial(db, conv: WaConversacion, hasta: datetime | None = None) ->
         st = st.where(WaMensaje.created_at <= hasta)
     msjs = (await db.execute(st.order_by(WaMensaje.created_at.desc()).limit(HISTORIAL))).scalars().all()
     msjs = list(reversed(msjs))
-    ultimo_in = max((m.created_at for m in msjs if m.direccion == "in"), default=None)
+    # Las fotos que el cliente mandó en su último turno (hasta 3) se le muestran al modelo.
+    # Antes solo se veía la foto si era lo ÚLTIMO que había mandado: con "foto + ¿manejas
+    # este?" el agente quedaba ciego y contestaba "no me cargan las fotos" (3-dic-2026).
+    ultimo_out = max((m.created_at for m in msjs if m.direccion == "out"), default=None)
+    fotos_turno = {m.id for m in [m for m in msjs if m.direccion == "in" and m.tipo == "image"
+                                  and m.media and m.media.get("id")
+                                  and (ultimo_out is None or m.created_at > ultimo_out)][-3:]}
+    if CFG.get().get("fotos") == "ultima":  # solo para medir contra el comportamiento anterior
+        ultimo_in = max((m.created_at for m in msjs if m.direccion == "in"), default=None)
+        fotos_turno = {m.id for m in msjs if m.id in fotos_turno and m.created_at == ultimo_in}
     mensajes: list[dict] = []
     for m in msjs:
         rol = "user" if m.direccion == "in" else "assistant"
         bloques: list[dict] = []
-        if m.tipo == "image" and m.direccion == "in" and m.media and m.media.get("id") and m.created_at == ultimo_in:
-            # Solo la foto más reciente del cliente se manda como imagen: es la que hay que identificar.
+        if m.id in fotos_turno:
             try:
                 data, mime = await wa.descargar_media(m.media["id"])
                 if mime in ("image/jpeg", "image/png", "image/webp", "image/gif"):
@@ -1469,8 +1589,8 @@ async def responder(db, conv: WaConversacion, enviar: bool, sombra: bool = False
     cfg = CFG.get()
     sistema = [
         {"type": "text", "text": _prompt_web() if web else cfg.get("prompt") or PROMPT},
-        {"type": "text", "text": "# Lo que Diego te ha enseñado (cúmplelo)\n" + await _reglas(db, cfg.get("reglas") == "diego"),
-         "cache_control": {"type": "ephemeral"}},
+        {"type": "text", "text": "# Lo que Diego te ha enseñado (cúmplelo)\n" + await _reglas(db, cfg.get("reglas") == "diego")
+         + await _saber_txt(db, conv, hasta), "cache_control": {"type": "ephemeral"}},
         {"type": "text", "text": "\n\n".join([
             await _momento(db), await _ficha_cliente(db, conv),
             "Datos de este chat: " + json.dumps({k: v for k, v in (conv.datos or {}).items()

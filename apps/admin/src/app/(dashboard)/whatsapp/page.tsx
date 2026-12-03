@@ -818,7 +818,7 @@ function PorCumplir({ onAbrir }: { onAbrir: (id: string) => void }) {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white shadow-sm p-4">
         <p className="text-sm text-gray-600 max-w-2xl">
           Leo tus chats y te junto aquí lo que quedó en <i>“ya te confirmo”</i>, <i>“apenas me llegue te escribo”</i> o <i>“mañana te lo envío”</i>.
-          Cruzo cada chat con lo que ya está en el admin: ventas, pedidos, citas, compras al proveedor y existencias. Si ya cumpliste, se cierra solo; si llega lo que un cliente espera, te aviso.
+          Cruzo cada chat con lo que ya está en el admin: ventas, pedidos, citas, compras al proveedor y existencias. Apenas Angela factura, entrega, atiende la cita o lo cierra por WhatsApp, el pendiente sale solo de la lista; si llega lo que un cliente espera, te aviso.
           Solo lee: <b>no gasta de los 1.000 mensajes</b>.
         </p>
         <button onClick={revisar} disabled={revisando} className="flex items-center gap-1.5 rounded-xl border border-gray-200 text-xs font-semibold px-3 py-2 disabled:opacity-50">
@@ -830,11 +830,36 @@ function PorCumplir({ onAbrir }: { onAbrir: (id: string) => void }) {
 
       {nada && <div className="bg-white rounded-2xl shadow-sm p-8 text-center text-sm text-gray-400">No quedó nada pendiente. 🐾</div>}
 
-      <Seccion titulo="Le prometiste algo" sub="Lo que quedaste de confirmar, enviar o averiguar. Lo vencido, arriba." n={data.prometidos.length}>
-        {data.prometidos.map((c) => (
-          <TarjetaPendiente key={c.id} c={c} p={c.pendiente} vencido={c.vencido} onAbrir={onAbrir} onMarcar={marcar} />
-        ))}
-      </Seccion>
+      {([[1, '🔴 Atiende ya', 'Vencido, para hoy, ya llegó lo que esperan, o te escribieron y nadie contestó.'],
+         [2, '🟡 Hoy', 'Prometido hoy sin fecha, para mañana, o ventas que ya es buen momento de rescatar.'],
+         [3, '⚪ Puede esperar', 'Para más adelante, o clientes que apenas quedaron en confirmar.']] as const).map(([pr, titulo, sub]) => {
+        const items = (data.lista ?? []).filter((x) => x.prioridad === pr);
+        return (
+          <Seccion key={pr} titulo={titulo} sub={`${sub} Del más antiguo al más nuevo.`} n={items.length}>
+            {items.map((c) => (
+              <div key={`${c.clase}-${c.id}`} className="space-y-1">
+                <p className="text-[11px] text-gray-500 px-1">
+                  <b>{new Date(c.espera_desde).toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'America/Bogota' })}{' '}
+                  {new Date(c.espera_desde).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Bogota' })}</b>
+                  {' · '}{c.clase === 'sin_responder' ? 'sin contestar' : c.clase === 'seguimiento' ? 'quedó en confirmarte' : 'le prometiste'} · {c.motivo}
+                </p>
+                <p className="rounded-lg bg-[#187f77]/10 text-[#0d4a45] text-xs font-semibold px-2.5 py-1.5">👉 {c.sugerencia}</p>
+                {c.clase === 'sin_responder' || !c.pendiente ? (
+                  <div className="rounded-2xl bg-white shadow-sm p-4 flex flex-wrap items-start gap-3 border-l-4 border-red-400">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold text-gray-800">{c.nombre || telefono(c.telefono)} <span className="text-xs font-normal text-gray-400">· {haceCuanto(c.espera_desde)}</span></p>
+                      <p className="text-sm text-gray-600 mt-1 line-clamp-2">“{c.texto}”</p>
+                    </div>
+                    <Acciones c={c} onAbrir={onAbrir} />
+                  </div>
+                ) : (
+                  <TarjetaPendiente c={c} p={c.pendiente} vencido={!!c.vencido} onAbrir={onAbrir} onMarcar={marcar} />
+                )}
+              </div>
+            ))}
+          </Seccion>
+        );
+      })}
 
       <Seccion titulo="Ventas que quedaron sin cliente" sub="El recibo se mandó por WhatsApp, pero en el POS no se escogió el cliente. Un clic y queda a su nombre (no se anula nada)." n={data.ventas_sin_cliente.length}>
         {data.ventas_sin_cliente.map((c) => (
@@ -861,23 +886,6 @@ function PorCumplir({ onAbrir }: { onAbrir: (id: string) => void }) {
         ))}
       </Seccion>
 
-      <Seccion titulo="Te escribieron y nadie contestó" sub="El último mensaje del chat es del cliente y lleva más de 10 minutos esperando." n={data.sin_responder.length}>
-        {data.sin_responder.map((c) => (
-          <div key={c.id} className="rounded-2xl bg-white shadow-sm p-4 flex flex-wrap items-start gap-3">
-            <div className="min-w-0 flex-1">
-              <p className="font-semibold text-gray-800">{c.nombre || telefono(c.telefono)} <span className="text-xs font-normal text-gray-400">· {haceCuanto(c.espera_desde)}</span></p>
-              <p className="text-sm text-gray-600 mt-1 line-clamp-2">“{c.texto}”</p>
-            </div>
-            <Acciones c={c} onAbrir={onAbrir} />
-          </div>
-        ))}
-      </Seccion>
-
-      <Seccion titulo="Quedaron en confirmarte" sub="Les cotizaste y dijeron “ya te confirmo” o “lo pienso”. Una venta por rescatar." n={data.seguimiento.length}>
-        {data.seguimiento.map((c) => (
-          <TarjetaPendiente key={c.id} c={c} p={c.pendiente} vencido={c.vencido} onAbrir={onAbrir} onMarcar={marcar} />
-        ))}
-      </Seccion>
     </div>
   );
 }
@@ -1293,6 +1301,27 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
             ))}
           </div>
         </div>
+      )}
+      {(data.saber?.length ?? 0) > 0 && (
+        <details className="rounded-2xl bg-white shadow-sm p-4">
+          <summary className="text-sm font-semibold text-[#0d4a45] cursor-pointer">
+            Lo que ya sabe de la tienda: {data.saber!.length} datos sacados de lo que Angela dijo en los chats
+          </summary>
+          <p className="text-xs text-gray-500 my-2">
+            Precios de servicios, qué marcas maneja y cómo opera la tienda. Cada dato salió de palabras exactas de ella; no entran existencias
+            del día, horarios ni vacunas. Si alguno está mal, quítalo con la ✕.
+          </p>
+          <ul className="space-y-1 max-h-96 overflow-y-auto">
+            {data.saber!.map((h) => (
+              <li key={h.h} className="flex items-start gap-2 text-xs text-gray-700">
+                <span className="shrink-0 rounded bg-[#187f77]/10 text-[#0d4a45] px-1.5 py-0.5">{h.t}</span>
+                <span className="flex-1">{h.h} <span className="text-gray-400">({h.f})</span></span>
+                <button className="shrink-0 text-gray-400 hover:text-red-600" title="Quitar este dato"
+                  onClick={async () => { await whatsapp.borrarSaber(h.h); refetch(); }}>✕</button>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       <p className="text-xs text-gray-500">
         Mejor respuesta según la comparación: la Angela real {data.mejor.diego ?? 0} · el agente {data.mejor.angela ?? 0} · empate {data.mejor.empate ?? 0}.

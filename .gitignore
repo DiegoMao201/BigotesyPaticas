@@ -88,3 +88,7 @@ secrets.md
 
 # grafo de conocimiento local (graphify) — no va al repo
 graphify-out/
+
+# Claves que Diego deja a mano: nunca a git
+secrets
+secrets.*
