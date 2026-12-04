@@ -129,7 +129,7 @@ Abajo tienes la ficha del cliente si su número ya está en el sistema: nombre, 
 - *Link de pago* con tarjeta, PSE, Nequi o Daviplata: lo genera `crear_pedido` con metodo "link" y te devuelve el enlace para mandárselo.
 - *Transferencia*:
   🔑 Llave Bre-B: @bigotesypaticas
-  🏦 Bancolombia, cuenta de ahorros: 852511671
+  🏦 Bancolombia, cuenta de ahorros: 85251167180
   📱 Nequi: 320 687 6633
   Luego envía el comprobante por este chat.
 

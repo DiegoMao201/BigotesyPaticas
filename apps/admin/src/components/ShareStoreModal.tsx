@@ -15,7 +15,7 @@ interface Scenario {
 // Datos de pago dictados por Diego (10-nov-2026). Cambiar solo con su confirmación.
 const PAGOS = [
   { id: 'llave', icono: '🔑', titulo: 'Llave Bre-B', valor: '@bigotesypaticas', nota: 'Desde cualquier banco o billetera' },
-  { id: 'bancolombia', icono: '🏦', titulo: 'Bancolombia · Ahorros', valor: '852511671', nota: 'Transferencia' },
+  { id: 'bancolombia', icono: '🏦', titulo: 'Bancolombia · Ahorros', valor: '85251167180', nota: 'Transferencia' },
   { id: 'nequi', icono: '📱', titulo: 'Nequi', valor: '3206876633', nota: 'Transferencia' },
   { id: 'link', icono: '💳', titulo: 'Link de pago', valor: 'https://bigotesypaticas.com/pagar', nota: 'Tarjeta, PSE, Nequi o Daviplata' },
 ];
@@ -40,7 +40,7 @@ const SCENARIOS: Scenario[] = [
       '¡Hola! 🐾 Estos son los *medios de pago* de *Bigotes y Paticas*:\n\n' +
       '🔑 *Llave Bre-B:* @bigotesypaticas\n\n' +
       '🏦 *Bancolombia* · Cuenta de ahorros\n' +
-      '  852511671\n\n' +
+      '  85251167180\n\n' +
       '📱 *Nequi:* 320 687 6633\n\n' +
       '💳 *Link de pago* (tarjeta, PSE, Nequi o Daviplata):\n' +
       '  https://bigotesypaticas.com/pagar\n\n' +
