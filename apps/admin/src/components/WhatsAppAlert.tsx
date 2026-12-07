@@ -79,10 +79,13 @@ export function WhatsAppAlert() {
     const visto = localStorage.getItem(CLAVE);
     if (visto && visto >= data.ultimo_pendiente_at) return;
     localStorage.setItem(CLAVE, data.ultimo_pendiente_at);
-    const titulo = `💬 ${data.pendientes} chat${data.pendientes === 1 ? '' : 's'} de WhatsApp te necesita${data.pendientes === 1 ? '' : 'n'}`;
+    const u = data.ultimo_pendiente;
+    const titulo = u
+      ? `💬 Necesito tu ayuda con ${u.nombre}${data.pendientes > 1 ? ` (y ${data.pendientes - 1} más)` : ''}`
+      : `💬 ${data.pendientes} chat${data.pendientes === 1 ? '' : 's'} de WhatsApp te necesita${data.pendientes === 1 ? '' : 'n'}`;
     sonar();
     toast.warning(titulo, {
-      description: 'El agente le dijo al cliente que ya le confirmas.',
+      description: u?.motivo || 'El agente necesita que confirmes algo.',
       duration: 20_000,
       action: { label: 'Ver', onClick: () => router.push('/whatsapp') },
     });

@@ -191,6 +191,8 @@ function Chat({ id, onVolver, volverTexto }: { id: string; onVolver: () => void;
   });
   const [texto, setTexto] = useState('');
   const [enviando, setEnviando] = useState(false);
+  // Copiloto: de qué borrador del agente salió lo que hay en la caja (para saber si se corrigió).
+  const [desde, setDesde] = useState<number | null>(null);
   const fin = useRef<HTMLDivElement>(null);
   useEffect(() => { fin.current?.scrollIntoView({ block: 'end' }); }, [data?.mensajes.length]);
 
@@ -204,13 +206,16 @@ function Chat({ id, onVolver, volverTexto }: { id: string; onVolver: () => void;
     qc.invalidateQueries({ queryKey: ['wa-resumen'] });
   }
 
-  async function enviar() {
-    if (!texto.trim()) return;
+  async function enviar(directo?: { texto: string; sombra: number }) {
+    const t = (directo?.texto ?? texto).trim();
+    if (!t) return;
     setEnviando(true);
     try {
-      await whatsapp.responder(id, texto.trim());
+      await whatsapp.responder(id, t, directo?.sombra ?? desde);
       setTexto('');
+      setDesde(null);
       refetch();
+      qc.invalidateQueries({ queryKey: ['wa-resumen'] });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'No se pudo enviar');
     } finally {
@@ -301,6 +306,37 @@ function Chat({ id, onVolver, volverTexto }: { id: string; onVolver: () => void;
       </div>
 
       <div className="p-3 border-t border-gray-100">
+        {data.propuesta && data.ventana_abierta && desde !== data.propuesta.id && (
+          <div className="mb-2 rounded-xl border border-[#187f77]/30 bg-[#187f77]/5 p-3">
+            <p className="text-[11px] font-bold uppercase tracking-wide text-[#0d4a45] flex items-center gap-1">
+              <Bot className="h-3.5 w-3.5" /> El agente contestaría esto
+            </p>
+            {data.propuesta.duda && (
+              <p className="mt-1 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
+                <b>Necesita tu ayuda:</b> {data.propuesta.duda}
+              </p>
+            )}
+            <p className="mt-1 text-sm text-gray-800 whitespace-pre-wrap">{data.propuesta.texto}</p>
+            {data.propuesta.fotos > 0 && (
+              <p className="mt-1 text-[11px] text-gray-500">También mandaría {data.propuesta.fotos} foto(s) de producto: esas envíalas tú.</p>
+            )}
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button
+                onClick={() => enviar({ texto: data.propuesta!.texto, sombra: data.propuesta!.id })}
+                disabled={enviando}
+                className="flex items-center gap-1 rounded-xl bg-[#25D366] text-white text-xs font-semibold px-3 py-2 disabled:opacity-40"
+              >
+                <Send className="h-3.5 w-3.5" /> Enviar tal cual
+              </button>
+              <button
+                onClick={() => { setTexto(data.propuesta!.texto); setDesde(data.propuesta!.id); }}
+                className="flex items-center gap-1 rounded-xl border border-gray-200 bg-white text-xs font-semibold px-3 py-2"
+              >
+                <Pencil className="h-3.5 w-3.5" /> Corregir y enviar
+              </button>
+            </div>
+          </div>
+        )}
         {!data.ventana_abierta && (
           <p className="text-xs text-amber-700 mb-2">
             Pasaron más de 24 horas desde el último mensaje del cliente: WhatsApp no deja escribirle desde aquí. Hazlo desde el celular.
@@ -316,7 +352,7 @@ function Chat({ id, onVolver, volverTexto }: { id: string; onVolver: () => void;
             className="flex-1 rounded-xl border border-gray-200 px-3 py-2 text-sm resize-none"
           />
           <button
-            onClick={enviar}
+            onClick={() => enviar()}
             disabled={enviando || !texto.trim()}
             className="rounded-xl bg-[#25D366] text-white px-4 disabled:opacity-40"
             aria-label="Enviar"
@@ -1299,6 +1335,26 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
                 <span className="text-[10px] text-gray-400">{d.dia.slice(8)}</span>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+      {(data.copiloto?.length ?? 0) > 0 && (
+        <div className="rounded-2xl bg-white shadow-sm p-4">
+          <p className="text-sm font-semibold text-[#0d4a45]">Copiloto: lo que enviaste desde un borrador del agente (30 días)</p>
+          <p className="text-xs text-gray-500 mb-2">Cuando un tema llegue a 95 de cada 100 enviados sin tocar, se puede soltar solo. Hoy nada sale solo.</p>
+          <div className="space-y-1">
+            {data.copiloto!.map((t) => {
+              const n = t.tal_cual + t.corregido;
+              return (
+                <div key={t.tema} className="flex items-center gap-2 text-xs">
+                  <span className="w-44 shrink-0 text-gray-700">{t.tema.replace(/_/g, ' ')}</span>
+                  <div className="flex-1 h-2 rounded-full bg-gray-100 overflow-hidden">
+                    <div className="h-full bg-[#25D366]" style={{ width: `${n ? (100 * t.tal_cual) / n : 0}%` }} />
+                  </div>
+                  <span className="w-40 shrink-0 text-right text-gray-600">{t.tal_cual} sin tocar · {t.corregido} corregidos</span>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

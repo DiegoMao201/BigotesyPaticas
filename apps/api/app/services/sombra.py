@@ -102,6 +102,16 @@ async def _borrador_luego(conv_id: uuid.UUID, msj_id: uuid.UUID) -> None:
             VALUES (:c, :m, :a, :b, CAST(:h AS jsonb))"""),
             {"c": conv_id, "m": msj_id, "a": at_cliente, "b": m.texto[:4000],
              "h": json.dumps(herramientas, ensure_ascii=False, default=str)})
+        # Copiloto (7-dic-2026): si el agente habría pedido ayuda, el chat queda marcado y suena
+        # el aviso del admin con el motivo, salvo que la tienda ya haya contestado mientras tanto.
+        if herramientas.get("paso_a_diego"):
+            ya = (await db.execute(select(WaMensaje.id).where(
+                WaMensaje.conversacion_id == conv_id, WaMensaje.direccion == "out",
+                WaMensaje.created_at > at_cliente).limit(1))).first()
+            conv = await db.get(WaConversacion, conv_id)
+            if conv is not None and not ya:
+                conv.necesita_humano = True
+                conv.motivo_humano = str(herramientas["paso_a_diego"])[:1000]
         await db.commit()
     log.info("SOMBRA · borrador para %s", conv_id)
 
@@ -150,7 +160,12 @@ MUY IMPORTANTE:
 REGLAS DE DIEGO VIGENTES:
 {reglas}
 
-Responde SOLO con JSON: {{"comparable": true, "motivo": "", "solo_ella": false, "veredicto": "...", "mejor": "...", "error_grave": "...", "leccion": "...", "catalogo_vs_diego": "..."}}"""
+8. "tema": de qué se trata lo que el cliente pidió en ese momento, UNO de: "saludo", "precio_o_disponibilidad", "pedido_o_domicilio", "pago", "peluqueria", "horario_o_ubicacion", "seguimiento_de_pedido", "salud_o_medicamentos", "reclamo_o_devolucion", "otro".
+
+Responde SOLO con JSON: {{"comparable": true, "motivo": "", "solo_ella": false, "veredicto": "...", "mejor": "...", "error_grave": "...", "leccion": "...", "catalogo_vs_diego": "...", "tema": "..."}}"""
+
+TEMAS = ("saludo", "precio_o_disponibilidad", "pedido_o_domicilio", "pago", "peluqueria", "horario_o_ubicacion",
+         "seguimiento_de_pedido", "salud_o_medicamentos", "reclamo_o_devolucion", "otro")
 
 BUENOS = ("igual", "parecida")                       # contestó lo mismo que ella
 MEDIBLES = ("igual", "parecida", "distinta", "paso_bien")  # lo demás no cuenta para el puntaje
@@ -211,9 +226,11 @@ async def comparar_pendientes(limite: int = 30) -> dict:
                 j = await juzgar(db, f["conversacion_id"], f["at_cliente"], f["borrador"], f["herramientas"] or {}, reales)
                 await db.execute(text("""
                     UPDATE wa.sombra SET respuesta_real = :r, at_real = :ar, veredicto = :v, mejor = :m,
-                        error_angela = :e, leccion = :l, catalogo_vs_diego = :cd, comparado_at = now() WHERE id = :i"""),
+                        error_angela = :e, leccion = :l, catalogo_vs_diego = :cd, comparado_at = now(),
+                        herramientas = coalesce(herramientas, '{}'::jsonb) || jsonb_build_object('tema', CAST(:t AS text))
+                    WHERE id = :i"""),
                     {"r": j["real"][:4000], "ar": reales[0].created_at, "v": j["veredicto"], "m": j["mejor"],
-                     "e": j["error"], "l": j["leccion"], "cd": j["catalogo"], "i": f["id"]})
+                     "e": j["error"], "l": j["leccion"], "cd": j["catalogo"], "t": j.get("tema") or "otro", "i": f["id"]})
                 await db.commit()
                 r["comparados"] += 1
             except Exception:  # noqa: BLE001
@@ -240,7 +257,7 @@ async def juzgar(db, conv_id, at_cliente, borrador: str, h: dict, reales: list[W
     from app.services.claude import a_json
 
     real = "\n".join(_txt(m) for m in reales)
-    out = {"real": real, "veredicto": "no_comparable", "mejor": "empate", "error": None, "leccion": None, "catalogo": None}
+    out = {"real": real, "veredicto": "no_comparable", "mejor": "empate", "error": None, "leccion": None, "catalogo": None, "tema": None}
     if all(_sin_contenido(m) for m in reales):
         return out
     antes = list(reversed((await db.execute(select(WaMensaje).where(
@@ -265,6 +282,7 @@ async def juzgar(db, conv_id, at_cliente, borrador: str, h: dict, reales: list[W
         messages=[{"role": "user", "content": entrada}])
     await uso_ia.anotar("sombra_comparar", MODELO, resp.usage, conv_id)
     j = a_json("".join(b.text for b in resp.content if b.type == "text"))
+    out["tema"] = j.get("tema") if j.get("tema") in TEMAS else "otro"
     if j.get("comparable") is False:
         out["leccion"] = ("no comparable: " + (j.get("motivo") or ""))[:600]
         return out
@@ -274,7 +292,7 @@ async def juzgar(db, conv_id, at_cliente, borrador: str, h: dict, reales: list[W
         v = "paso_bien"  # no lo podía saber y no lo inventó: se lo pasó a la persona
     return {"real": real, "veredicto": v, "mejor": j.get("mejor") if j.get("mejor") in ("angela", "diego", "empate") else "diego",
             "error": error, "leccion": (j.get("leccion") or "")[:600] or None,
-            "catalogo": (j.get("catalogo_vs_diego") or "")[:600] or None}
+            "catalogo": (j.get("catalogo_vs_diego") or "")[:600] or None, "tema": out["tema"]}
 
 
 async def _reglas_clave(db) -> str:

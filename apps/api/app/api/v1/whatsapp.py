@@ -314,7 +314,13 @@ async def resumen(db: DBSession) -> dict:
         func.max(WaConversacion.updated_at).filter(WaConversacion.necesita_humano.is_(True)),
     ).where(~WaConversacion.telefono.startswith("sim")))).one()
     aj = await agente.ajustes(db)
+    ult = (await db.execute(select(WaConversacion).where(
+        WaConversacion.necesita_humano.is_(True), ~WaConversacion.telefono.startswith("sim"))
+        .order_by(WaConversacion.updated_at.desc()).limit(1))).scalar_one_or_none() if fila[0] else None
     return {"pendientes": fila[0], "no_leidos": int(fila[1]), "ultimo_pendiente_at": fila[2].isoformat() if fila[2] else None,
+            "ultimo_pendiente": ({"id": str(ult.id), "motivo": (ult.motivo_humano or "")[:300],
+                                  "nombre": (ult.datos or {}).get("contacto") or ult.nombre_perfil or ult.telefono}
+                                 if ult else None),
             "modo": aj["modo"], "conectado": wa.esta_configurado(), "mensajes_mes": await mensajes_del_mes(db),
             "gratis_mes": GRATIS_MES, "ultimo_evento": await _ultimo_evento(db),
             "por_cumplir": (await db.execute(select(func.count()).select_from(WaConversacion).where(
@@ -394,6 +400,23 @@ async def _conv_o_404(db, conv_id: uuid.UUID) -> WaConversacion:
     return c
 
 
+async def _propuesta(db, c: WaConversacion) -> dict | None:
+    """Copiloto: lo que el agente contestaría AHORA en este chat. Solo si es para lo último
+    que escribió el cliente y la tienda todavía no ha contestado."""
+    if c.canal != "whatsapp":
+        return None
+    f = (await db.execute(text("""
+        SELECT s.id, s.borrador, s.at_cliente, s.herramientas->>'paso_a_diego' AS duda,
+               coalesce(jsonb_array_length(s.herramientas->'fotos'), 0) AS fotos
+        FROM wa.sombra s WHERE s.conversacion_id = :c AND s.veredicto IS NULL
+          AND NOT (coalesce(s.herramientas, '{}'::jsonb) ? 'copiloto')
+          AND NOT EXISTS (SELECT 1 FROM wa.mensajes m WHERE m.conversacion_id = s.conversacion_id
+                          AND m.created_at > s.at_cliente AND m.tipo <> 'reaction')
+        ORDER BY s.at_cliente DESC LIMIT 1"""), {"c": c.id})).mappings().first()
+    return {"id": f["id"], "texto": f["borrador"], "duda": f["duda"], "fotos": f["fotos"],
+            "at": f["at_cliente"].isoformat()} if f else None
+
+
 @router.get("/conversaciones/{conv_id}")
 async def conversacion(conv_id: uuid.UUID, db: DBSession) -> dict:
     c = await _conv_o_404(db, conv_id)
@@ -408,6 +431,7 @@ async def conversacion(conv_id: uuid.UUID, db: DBSession) -> dict:
             "cliente": ({"id": str(cliente.id), "nombre": cliente.full_name, "cedula": cliente.document_id,
                          "correo": cliente.email, "direccion": cliente.address} if cliente else None),
             "ventana_abierta": ventana,
+            "propuesta": await _propuesta(db, c),
             "mensajes": [_msj_out(m) for m in reversed(msjs)],
             "sombras": [dict(x) | {"at_cliente": x["at_cliente"].isoformat()} for x in (await db.execute(text("""
                 SELECT id, mensaje_id::text AS mensaje_id, at_cliente, borrador, veredicto, mejor, error_angela, leccion,
@@ -417,6 +441,25 @@ async def conversacion(conv_id: uuid.UUID, db: DBSession) -> dict:
 
 class TextoIn(BaseModel):
     texto: str = Field(min_length=1, max_length=4000)
+    sombra_id: int | None = None  # copiloto: el borrador del agente del que salió esta respuesta
+
+
+def _plano(t: str) -> str:
+    return " ".join((t or "").split()).lower()
+
+
+async def _anotar_copiloto(db, c: WaConversacion, payload: TextoIn, por: str) -> None:
+    """Cada envío desde un borrador es la calificación de Angela: tal cual o corregido."""
+    if payload.sombra_id is None:
+        return
+    b = (await db.execute(text("SELECT borrador FROM wa.sombra WHERE id = :i AND conversacion_id = :c"),
+                          {"i": payload.sombra_id, "c": c.id})).scalar_one_or_none()
+    if b is None:
+        return
+    como = "tal_cual" if _plano(b) == _plano(payload.texto) else "corregido"
+    await db.execute(text("""UPDATE wa.sombra SET herramientas = coalesce(herramientas, '{}'::jsonb)
+        || jsonb_build_object('copiloto', jsonb_build_object('como', CAST(:k AS text), 'por', CAST(:p AS text), 'at', now()))
+        WHERE id = :i"""), {"k": como, "p": por, "i": payload.sombra_id})
 
 
 @router.post("/conversaciones/{conv_id}/responder")
@@ -452,6 +495,7 @@ async def responder_admin(conv_id: uuid.UUID, payload: TextoIn, db: DBSession, u
     c.necesita_humano = False
     if c.modo != "humano":
         c.pausado_hasta = ahora + timedelta(hours=float(aj.get("horas_pausa") or 12))
+    await _anotar_copiloto(db, c, payload, user.email)
     await db.commit()
     pend.revisar_luego(c.id)
     return {"ok": True}
@@ -1059,6 +1103,14 @@ async def ver_sombra(db: DBSession, dias: int = 7, filtro: str = "todas") -> dic
                                           "largo_ella", "emojis_agente", "emojis_ella", "corridas", "copia_min", "copia_max")}
                    for c in (corridas if isinstance(corridas, list) else []) if c.get("etiqueta") == "diario"][-30:],
         # Lo que sabe la tienda: hechos que la Angela real dijo en sus chats (sin el chat de origen).
+        # Copiloto: lo que Angela envió desde un borrador, por tema. Con eso un tema se gana el
+        # permiso de salir solo (todavía no sale nada solo).
+        "copiloto": [dict(x) for x in (await db.execute(text("""
+            SELECT coalesce(herramientas->>'tema', 'sin clasificar') AS tema,
+                   count(*) FILTER (WHERE herramientas->'copiloto'->>'como' = 'tal_cual') AS tal_cual,
+                   count(*) FILTER (WHERE herramientas->'copiloto'->>'como' = 'corregido') AS corregido
+            FROM wa.sombra WHERE herramientas ? 'copiloto' AND at_cliente > now() - interval '30 days'
+            GROUP BY 1 ORDER BY 2 DESC, 3 DESC"""))).mappings().all()],
         "saber": [{k: h.get(k) for k in ("t", "h", "f")} for h in (await sombra._ajuste(db, "saber") or [])],
         "filas": [dict(f) | {"at_cliente": f["at_cliente"].isoformat()} for f in filas],
     }

@@ -2768,6 +2768,7 @@ export interface WaSombra {
 export interface WaSombraResumen {
   activa: boolean; dias: number; estados: Record<string, number>; mejor: Record<string, number>; errores: number;
   calificaciones: Record<string, number>; comparadas: number; parecido: number | null; catalogo: number; filas: WaSombra[];
+  copiloto?: { tema: string; tal_cual: number; corregido: number }[];
   por_dia: { dia: string; comparadas: number; parecido: number | null }[]; reglas_solas: number;
   examen: { fecha: string; medibles: number; copia: number | null; acierto: number | null; errores: number;
     largo_agente: number; largo_ella: number; emojis_agente: number | null; emojis_ella: number | null;
@@ -2817,6 +2818,8 @@ export interface WaDetalle extends WaConversacion {
   ventana_abierta: boolean;
   mensajes: WaMensaje[];
   sombras?: WaSombra[];
+  /** Copiloto: lo que el agente contestaría ahora (si la tienda aún no ha contestado). */
+  propuesta?: { id: number; texto: string; duda: string | null; fotos: number; at: string } | null;
 }
 export interface WaRegla { id: string; texto: string; activa: boolean; creada_por: string | null; created_at: string }
 export interface WaAjustes {
@@ -2841,6 +2844,7 @@ export interface WaCalendario {
 export const whatsapp = {
   resumen: () => api<{
     pendientes: number; no_leidos: number; ultimo_pendiente_at: string | null; modo: string; conectado: boolean;
+    ultimo_pendiente?: { id: string; nombre: string; motivo: string } | null;
     por_cumplir: number;
     ultimo_evento: { tipo: string; titulo: string; cuerpo: string; at: string; conversacion_id: string | null } | null;
   }>('/v1/admin/whatsapp/resumen'),
@@ -2867,8 +2871,8 @@ export const whatsapp = {
   conversaciones: (filtro: string, q = '') =>
     api<WaConversacion[]>(`/v1/admin/whatsapp/conversaciones?filtro=${filtro}&q=${encodeURIComponent(q)}`),
   conversacion: (id: string) => api<WaDetalle>(`/v1/admin/whatsapp/conversaciones/${id}`),
-  responder: (id: string, texto: string) =>
-    api<{ ok: boolean }>(`/v1/admin/whatsapp/conversaciones/${id}/responder`, { method: 'POST', body: JSON.stringify({ texto }) }),
+  responder: (id: string, texto: string, sombraId?: number | null) =>
+    api<{ ok: boolean }>(`/v1/admin/whatsapp/conversaciones/${id}/responder`, { method: 'POST', body: JSON.stringify({ texto, sombra_id: sombraId ?? null }) }),
   modo: (id: string, accion: 'tomar' | 'soltar' | 'resuelto') =>
     api<WaConversacion>(`/v1/admin/whatsapp/conversaciones/${id}/modo`, { method: 'POST', body: JSON.stringify({ accion }) }),
   corregir: (msjId: string, correccion: string, regla: string | null) =>
