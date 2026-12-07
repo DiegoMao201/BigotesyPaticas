@@ -1612,16 +1612,16 @@ async def responder(db, conv: WaConversacion, enviar: bool, sombra: bool = False
     for _ in range(MAX_VUELTAS + 1):
         try:
             r = await cliente.messages.create(
-                model=MODELO, max_tokens=4000, system=sistema, tools=_herramientas_web() if web else HERRAMIENTAS,
-                messages=mensajes,
-                thinking={"type": "adaptive"}, output_config={"effort": ESFUERZO},
+                model=cfg.get("modelo") or MODELO, max_tokens=4000, system=sistema,
+                tools=_herramientas_web() if web else HERRAMIENTAS, messages=mensajes,
+                thinking={"type": "adaptive"}, output_config={"effort": cfg.get("esfuerzo") or ESFUERZO},
             )
         except anthropic.APIStatusError as exc:
             log.error("WHATSAPP · Claude %s: %s", exc.status_code, exc.message)
             raise
         uso["vueltas"] += 1
         await uso_ia.anotar("sombra" if sombra else "simulador" if conv.telefono.startswith("sim") else ("don_bigotes" if web else "agente"),
-                            MODELO, r.usage, conv.id)
+                            cfg.get("modelo") or MODELO, r.usage, conv.id)
         uso["input"] += r.usage.input_tokens
         uso["output"] += r.usage.output_tokens
         uso["cache_read"] += r.usage.cache_read_input_tokens or 0

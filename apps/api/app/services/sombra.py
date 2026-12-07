@@ -143,6 +143,7 @@ Decide, en este orden:
 
 MUY IMPORTANTE:
 - Lo que aparece en "LO QUE EL AGENTE VIO EN EL CATÁLOGO" es real (productos, precios y existencias del sistema). Usar esos datos NO es inventar.
+- El horario oficial que conoce el agente es real: lunes a sábado de 10 a.m. a 7 p.m., cerrado de 12 a 2 por almuerzo, domingos y festivos cerrado. Que el agente lo diga NO es inventar. Si la persona real atendió, citó o despachó por fuera de ese horario, fue una decisión suya ("solo_ella": true).
 - La persona real a veces responde con acciones fuera del chat (manda el domicilio, llama): júzgalo por lo que se ve.
 - La lección no puede contradecir las REGLAS DE DIEGO de abajo. Si lo que hizo la persona real choca con una de ellas, no lo conviertas en lección, y que el agente cumpla esa regla no lo hace "distinta" ni es error.
 
@@ -257,7 +258,10 @@ async def juzgar(db, conv_id, at_cliente, borrador: str, h: dict, reales: list[W
                f"RESPUESTA QUE HABRÍA DADO EL AGENTE:\n{borrador}\n" + "\n".join(extra))
     resp = await _cliente_claude().messages.create(
         model=MODELO, max_tokens=3000, thinking={"type": "adaptive"}, output_config={"effort": "low"},
-        system=PROMPT_COMPARAR.format(hoy=f"{datetime.now(_tz()):%A %d/%m/%Y}", reglas=await _reglas_clave(db)),
+        # Las instrucciones y las reglas (unos 9.000 tokens) son las mismas en toda la tanda:
+        # en caché cuestan la décima parte. Antes se pagaban completas en cada comparación.
+        system=[{"type": "text", "cache_control": {"type": "ephemeral"},
+                 "text": PROMPT_COMPARAR.format(hoy=f"{datetime.now(_tz()):%A %d/%m/%Y}", reglas=await _reglas_clave(db))}],
         messages=[{"role": "user", "content": entrada}])
     await uso_ia.anotar("sombra_comparar", MODELO, resp.usage, conv_id)
     j = a_json("".join(b.text for b in resp.content if b.type == "text"))
@@ -458,7 +462,10 @@ async def examen_diario() -> dict | None:
     """Una vez al día, con la tienda ya cerrada (después de las 8 pm), el agente presenta el
     examen fijo. Lo llama el barrido de pendientes; queda en wa.ajustes 'examen_corridas'."""
     ahora = datetime.now(_tz())
-    if ahora.hour < 20:
+    # Solo los domingos (7-dic-2026): tres corridas cada noche costaban US$0,67 al día
+    # (unos US$20 al mes de un saldo de US$100 que comparten otros agentes) y el puntaje
+    # no se mueve de un día para otro más que su propio ruido.
+    if ahora.hour < 20 or ahora.weekday() != 6:
         return None
     async with AsyncSessionLocal() as db:
         if not await activa(db):

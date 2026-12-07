@@ -748,6 +748,10 @@ def _prioridad(p: dict, ahora: datetime) -> tuple[int, str, str]:
     sug = sug or _QUE_HACER.get(p.get("tipo") or "otro", _QUE_HACER["otro"])
     if p.get("pospuesto") and p["pospuesto"] > hoy:
         return 3, "lo dejaste para mañana", sug
+    if p.get("proveedor"):
+        return 3, "es un proveedor, no un cliente", sug
+    if pend.vigilado(p):
+        return 3, "esperando a que llegue: te aviso apenas entre a la tienda", "No hay que hacer nada todavía."
     if p.get("listo"):
         return 1, "ya llegó a la tienda lo que espera", p.get("sugerencia") or "Ya llegó: escríbele y ofrécele enviárselo."
     if p.get("urgente"):
@@ -806,6 +810,13 @@ async def por_cumplir(db: DBSession) -> dict:
         if ((c.datos or {}).get("pendiente") or {}).get("quien") == "tienda":
             continue  # ya sale arriba, en "Le prometiste algo"
         if tipo == "text" and pend.es_cortesia(texto or ""):
+            continue
+        # La IA ya leyó el chat después de ese mensaje: si había algo por contestar quedó
+        # arriba como pendiente; si no, era un "ok" o un cierre. Aquí solo sale lo que
+        # todavía nadie ha leído, y nunca lo de hace más de dos días (7-dic-2026: 32 de
+        # los 39 "sin responder" tenían más de 48 horas).
+        rev = (c.datos or {}).get("pendiente_revisado")
+        if (rev and datetime.fromisoformat(rev) >= at) or ahora - at > timedelta(hours=48):
             continue
         sin_responder.append({**_conv_out(c, nombre), "espera_desde": at.isoformat(),
                               "texto": (texto or f"[{tipo}]")[:200]})

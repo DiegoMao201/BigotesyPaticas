@@ -65,6 +65,7 @@ PROMPT = """Lees un chat de WhatsApp de *Bigotes y Paticas* (tienda de mascotas 
 Tu trabajo: decir si quedó algo PENDIENTE que se pueda olvidar.
 
 1. "tienda": la tienda prometió algo y en el chat NO aparece que ya lo cumplió. Ejemplos: "ya te confirmo", "apenas me llegue te escribo", "mañana te lo envío", "ya reviso y te digo el precio", "te confirmo la hora", un domicilio acordado para otro día, un encargo que hay que pedir, una cita acordada que hay que recordar.
+   También es "tienda" si lo último del chat es del cliente y espera respuesta: una pregunta, un pedido o un reclamo concreto que la tienda no contestó. Un "gracias", "ok", "listo", "dale", un comprobante que ya se agradeció o una despedida NO esperan respuesta.
 2. "cliente": la tienda ya respondió o cotizó y el cliente quedó en decidir ("ok ya te confirmo", "lo pienso", "más tarde te digo") y no volvió. Es una venta por rescatar.
 3. Nada pendiente: se cumplió (ya dio el precio, ya confirmó, ya llegó, el pedido se entregó), el cliente desistió ("no gracias, lo pedí en otra parte"), o es solo saludo/cortesía.
 
@@ -80,7 +81,7 @@ Debajo del chat viene "LO QUE DICE EL SISTEMA" (ventas en tienda, pedidos, citas
 Si hay varias cosas, júntalas en una sola frase. Lo que pasó DESPUÉS manda: si la tienda prometió y luego cumplió, no hay pendiente.
 {cerrado}
 Responde SOLO con JSON:
-{{"pendiente": true|false, "quien": "tienda"|"cliente", "que": "frase corta y concreta de qué hay que hacer (producto, cantidad, para qué)", "para": "AAAA-MM-DD si se dijo un día (mañana, el miércoles), si no null", "tipo": "disponibilidad"|"precio"|"despacho"|"encargo"|"cita"|"cobro"|"otro", "productos": ["nombre de cada producto que está esperando el cliente, como se diría en la tienda (marca, tipo, peso)"], "sugerencia": "lo SIGUIENTE que hay que hacer, en una frase corta que empieza con un verbo y nombra el producto o la cita (ej: 'Escríbele que ya llegó la arena de maíz y pregúntale si se la envías', 'Pide el Hills 16 lb al proveedor y dile cuándo llega', 'Despáchale el Agility 8 kg entre 5:30 y 6'). Solo con lo que está en el chat o en el sistema", "urgente": true|false (true SOLO si el cliente ya insistió o reclamó, ya pagó y no ha recibido, se le está acabando la comida o hay una mascota enferma), "por_que": "en pocas palabras, qué te hizo decidir (o por qué se cerró)"}}"""
+{{"pendiente": true|false, "quien": "tienda"|"cliente", "que": "frase corta y concreta de qué hay que hacer (producto, cantidad, para qué)", "para": "AAAA-MM-DD si se dijo un día (mañana, el miércoles), si no null", "tipo": "disponibilidad"|"precio"|"despacho"|"encargo"|"cita"|"cobro"|"otro", "productos": ["nombre de cada producto que está esperando el cliente, como se diría en la tienda (marca, tipo, peso)"], "sugerencia": "lo SIGUIENTE que hay que hacer, en una frase corta que empieza con un verbo y nombra el producto o la cita (ej: 'Escríbele que ya llegó la arena de maíz y pregúntale si se la envías', 'Pide el Hills 16 lb al proveedor y dile cuándo llega', 'Despáchale el Agility 8 kg entre 5:30 y 6'). Solo con lo que está en el chat o en el sistema", "otro_es": "cliente"|"proveedor" ("proveedor" si OTRO le VENDE a la tienda: un proveedor, un distribuidor, un vendedor de una marca o el bot de pedidos de una marca), "urgente": true|false (true SOLO si el cliente ya insistió o reclamó, ya pagó y no ha recibido, se le está acabando la comida o hay una mascota enferma), "por_que": "en pocas palabras, qué te hizo decidir (o por qué se cerró)"}}"""
 
 
 def _lanzar(coro) -> None:
@@ -300,6 +301,77 @@ async def releer_si_cambio_el_sistema(db) -> int:
     return n
 
 
+# ── Caducidad: lo que nadie reclamó se da por cumplido (7-dic-2026) ─────────
+# Diego: "sigo viendo más de 40 pendientes cuando eso no es así… la mayoría ya están
+# solucionados y ejecutados". Medido ese día: 29 pendientes vivos, y los viejos eran casi
+# todos domicilios y pagos que se cumplieron en la calle, sin dejar rastro en el chat ni
+# en el sistema. Un domicilio de hace dos días por el que el cliente no reclamó, se
+# entregó. Sin IA: horas de silencio (desde el último mensaje del chat, la fecha
+# prometida o el "mañana") después de las cuales el pendiente se cierra solo.
+VIDA_HORAS = {
+    ("tienda", "despacho"): 36, ("tienda", "cobro"): 36, ("tienda", "cita"): 12,
+    ("tienda", "precio"): 72, ("tienda", "disponibilidad"): 72, ("tienda", "otro"): 72,
+    ("tienda", "encargo"): 168, ("cliente", "cobro"): 240,
+}
+VIDA_CLIENTE = 96        # venta por rescatar: después de 4 días ya no se rescata
+VIDA_VIGILADO = 21 * 24  # espera un producto que el sistema vigila: avisa solo cuando entra
+
+
+def vida_de(p: dict) -> int:
+    quien, tipo = p.get("quien") or "tienda", p.get("tipo") or "otro"
+    if vigilado(p):
+        return VIDA_VIGILADO
+    if quien == "cliente":
+        return VIDA_HORAS.get(("cliente", tipo), VIDA_CLIENTE)
+    return VIDA_HORAS.get((quien, tipo), 72)
+
+
+def vigilado(p: dict) -> bool:
+    """Espera un producto que está en el catálogo y todavía no llega: lo cuida `vigilar_llegadas`."""
+    return (p.get("quien") != "cliente" and not p.get("listo")
+            and any(x.get("id") for x in p.get("productos_ids") or []))
+
+
+def caduca_el(p: dict, ultimo_mensaje: datetime | None) -> datetime:
+    """Cuándo se da por cumplido si nadie dice nada más."""
+    tz = _tz()
+    refs = [datetime.fromisoformat(p["desde"])]
+    if ultimo_mensaje:
+        refs.append(ultimo_mensaje)
+    for k in ("para", "pospuesto"):  # una fecha prometida cuenta desde que ese día se acaba
+        if p.get(k):
+            try:
+                refs.append(datetime.combine(date.fromisoformat(p[k]) + timedelta(days=1), datetime.min.time(), tz))
+            except ValueError:
+                pass
+    if p.get("listo_desde"):
+        refs.append(datetime.fromisoformat(p["listo_desde"]))
+    return max(r if r.tzinfo else r.replace(tzinfo=tz) for r in refs) + timedelta(hours=vida_de(p))
+
+
+async def caducar(db) -> int:
+    """Cierra solos los pendientes que ya pasaron su tiempo sin novedad. Lo que Diego anotó
+    a mano no caduca: solo él lo cierra. Queda en la bitácora como "cerrado_solo"."""
+    ahora, n = datetime.now(_tz()), 0
+    convs = (await db.execute(select(WaConversacion).where(WaConversacion.datos.has_key("pendiente")))).scalars().all()  # noqa: W601
+    for c in convs:
+        p = (c.datos or {}).get("pendiente") or {}
+        if not p.get("que") or p.get("manual") or ahora < caduca_el(p, c.ultimo_mensaje_at):
+            continue
+        datos = dict(c.datos)
+        datos["pendiente_cerrado"] = {"que": p["que"], "at": ahora.isoformat(), "como": "caduco"}
+        datos.pop("pendiente", None)
+        c.datos = datos
+        flag_modified(c, "datos")
+        await evento(db, c.id, "cerrado_solo", p["que"], por="sistema",
+                     motivo=f"pasaron más de {vida_de(p)} h sin novedad en el chat ni reclamo del cliente: se da por cumplido")
+        n += 1
+    await db.commit()
+    if n:
+        log.info("PENDIENTES · %s se dieron por cumplidos por tiempo", n)
+    return n
+
+
 # ── Jerga: cómo le dicen a los productos (30-nov-2026) ─────────────────────
 # Diego: "es Pro Plan esterilizado, no Agility, y las carnitas son comida húmeda Pro Plan…
 # el agente debe ir reconociendo los productos: la jerga y lo que cada cliente maneja".
@@ -458,8 +530,12 @@ async def revisar(db, conv: WaConversacion, forzar: bool = False) -> dict | None
     from app.services.claude import a_json
 
     cerrado = datos.get("pendiente_cerrado")
-    nota = (f"\nOJO: Diego ya cerró esto: «{cerrado['que']}» ({cerrado['at'][:10]}). "
-            "No lo vuelvas a abrir salvo que después haya una promesa NUEVA.\n") if cerrado else ""
+    nota = ""
+    if cerrado:
+        como = ("Esto ya se dio por cumplido porque pasó el tiempo sin que el cliente reclamara"
+                if cerrado.get("como") == "caduco" else "Diego ya cerró esto")
+        nota = (f"\nOJO: {como}: «{cerrado['que']}» ({cerrado['at'][:10]}). No lo vuelvas a abrir salvo que "
+                "DESPUÉS de esa fecha haya una promesa NUEVA o el cliente reclame que no le cumplieron.\n")
     nota += await _correcciones(db)
     jer = await jerga(db, conv.id)
     if jer:
@@ -499,6 +575,7 @@ async def revisar(db, conv: WaConversacion, forzar: bool = False) -> dict | None
             "por_que": (j.get("por_que") or "")[:300],
             "sugerencia": (j.get("sugerencia") or "").strip()[:300] or None,
             "urgente": j.get("urgente") is True,
+            "proveedor": tipo == "proveedor" or j.get("otro_es") == "proveedor",
         }
         if datos["pendiente"]["quien"] == "tienda" and datos["pendiente"]["tipo"] in ("disponibilidad", "encargo"):
             prods = await buscar_productos(db, j.get("productos") or [], jer)
@@ -611,6 +688,8 @@ async def vigilar_llegadas(db) -> int:
             await evento(db, c.id, "cambio", p["que"], motivo="llegó a la tienda", por="sistema")
             avisos += 1
         if cambio or listo != bool(p.get("listo")):
+            if listo and not p.get("listo"):
+                p["listo_desde"] = datetime.now(_tz()).isoformat()
             p["productos_ids"], p["listo"] = prods, listo
             c.datos = {**c.datos, "pendiente": p}
             flag_modified(c, "datos")
@@ -706,6 +785,11 @@ async def bucle() -> None:
                             await releer_si_cambio_el_sistema(db4)
                     except Exception:  # noqa: BLE001
                         log.exception("PENDIENTES · releer por sistema")
+                    try:  # lo que nadie reclamó en su tiempo se da por cumplido (sin IA)
+                        async with AsyncSessionLocal() as db5:
+                            await caducar(db5)
+                    except Exception:  # noqa: BLE001
+                        log.exception("PENDIENTES · caducar")
                     try:  # dentro del candado: un solo aviso "ya llegó" aunque haya 4 workers
                         async with AsyncSessionLocal() as db3:
                             await vigilar_llegadas(db3)
