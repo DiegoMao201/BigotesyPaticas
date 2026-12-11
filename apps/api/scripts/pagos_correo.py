@@ -10,6 +10,7 @@ import sys
 
 sys.path.insert(0, "/app")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)   # no anotar cada consulta a Gmail
 
 
 async def main(dias: int) -> None:
