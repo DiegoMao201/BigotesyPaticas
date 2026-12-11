@@ -6,7 +6,7 @@ import {
   LayoutDashboard, Package, ShoppingCart, Boxes, Users, BarChart3,
   Settings, LogOut, AlertTriangle, TrendingUp, CreditCard, Tag,
   Building2, ChevronRight, ShoppingBag, Wallet, Truck, ReceiptText, Brain, PawPrint, Star, CalendarDays, Film, Share2,
-  Handshake, LifeBuoy, Heart, Music2, Search, MessageSquare, Calculator, BadgeDollarSign, MessageCircle,
+  Handshake, LifeBuoy, Heart, Music2, Search, MessageSquare, Calculator, BadgeDollarSign, MessageCircle, Landmark,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Logo } from '@/components/brand/Logo';
@@ -71,6 +71,7 @@ const NAV_GROUPS = [
     label: 'Finanzas',
     items: [
       { href: '/finance', label: 'P&L y Cash Flow', icon: TrendingUp },
+      { href: '/movimientos', label: 'Movimientos del correo', icon: Landmark, highlight: true },
       { href: '/expenses', label: 'Gastos', icon: Wallet },
       { href: '/nomina', label: 'Nómina', icon: BadgeDollarSign },
       { href: '/equilibrio', label: 'Punto de equilibrio', icon: Calculator },

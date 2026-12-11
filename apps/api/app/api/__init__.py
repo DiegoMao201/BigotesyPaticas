@@ -53,6 +53,7 @@ from app.api.v1 import (
     purchases,
     purchases_xml,
     purchases_inbox,
+    movimientos_correo,
     rescues,
     reviews,
     sales,
@@ -86,6 +87,7 @@ api_router.include_router(analytics.router, prefix="/v1")
 api_router.include_router(intelligence.router, prefix="/v1")
 api_router.include_router(customers.router, prefix="/v1")
 api_router.include_router(admin_etl.router, prefix="/v1")
+api_router.include_router(movimientos_correo.router, prefix="/v1")
 api_router.include_router(finance.router, prefix="/v1")
 api_router.include_router(finance.expenses_router, prefix="/v1")
 api_router.include_router(nomina.router, prefix="/v1")

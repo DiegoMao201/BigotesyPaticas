@@ -14,6 +14,8 @@ while true; do
   python3 scripts/radar_noticias.py >> /tmp/radar_noticias.log 2>&1
   # Facturas DIAN del correo de Bigotes → bandeja "Facturas por cargar" del admin
   python3 scripts/facturas_correo.py >> /tmp/facturas_correo.log 2>&1
+  # Avisos de pago de los dos correos → Finanzas → Movimientos del correo
+  python3 scripts/pagos_correo.py >> /tmp/pagos_correo.log 2>&1
   sleep 300
 done &
 
