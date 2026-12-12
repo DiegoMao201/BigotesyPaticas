@@ -1125,10 +1125,12 @@ PROMPT_SABER = """Lees chats reales de WhatsApp de *Bigotes y Paticas* (tienda d
 
 SÍ se saca (solo si lo dice ELLA):
 - Precios de servicios: peluquería y baño según raza, tamaño o especie; qué incluyen; cuánto demoran.
-- Qué marcas, líneas y productos maneja y cuáles NO maneja; qué presentaciones, sabores o mezclas existen de una línea; para qué sirve un producto; el precio que dio de un producto.
+- Qué marcas, líneas y productos maneja y cuáles NO maneja; qué presentaciones, sabores o mezclas existen de una línea; para qué sirve un producto.
 - Cómo opera la tienda: domicilios (costo, zonas, qué datos pide, cuánto tardan), horario y cierres, cómo y cuándo llegan los encargos, medios de pago, qué hace con medicamentos, políticas.
 
 NO se saca:
+- Precios de PRODUCTOS: cambian y el agente los toma siempre del catálogo (12-dic-2026: la mitad de lo aprendido eran precios sueltos que podían contradecirlo). Los precios de servicios sí.
+- Horas o tiempos de un día concreto ("hoy entrego a las 5:30", "el domiciliario tarda 40 minutos", "el proveedor llega el sábado").
 - Existencias o llegadas del día ("me queda una", "se me agotó", "me llega mañana", "el proveedor no tiene").
 - Nada de un cliente en particular (su pedido, su dirección, su mascota, su cita, su deuda).
 - Medios de pago, cuentas, llaves, celulares, enlaces o direcciones web: eso NUNCA se aprende de un chat.
@@ -1197,7 +1199,9 @@ async def aprender_saber(db, chats: list[tuple[str, str]]) -> int:
         # "enseñarle" una cuenta falsa escribiéndole a la tienda.
         peligroso = re.search(r"vacuna|https?://|www\.|\.com\b|@\w|\d{7,}|\b3\d{2}[ .-]?\d{3}[ .-]?\d{4}\b|"
                               r"nequi|daviplata|bancolombia|bre-?b|cuenta|llave|transfer|consign", hecho, re.I)
-        if len(hecho) < 12 or len(cita) < 12 or cita not in de_ella or peligroso or str(h.get("tema", "")).lower().startswith("pago"):
+        tema = str(h.get("tema", "")).lower()
+        precio_producto = "$" in hecho and not tema.startswith("pelu")  # los precios salen del catálogo
+        if len(hecho) < 12 or len(cita) < 12 or cita not in de_ella or peligroso or precio_producto or tema.startswith("pago"):
             log.info("SABER · descartado (sin cita exacta): %s", hecho[:120])
             continue
         nuevo = {"t": str(h.get("tema") or "otro")[:30], "h": hecho, "f": hoy, "c": str(cid)}
@@ -1790,7 +1794,7 @@ async def atender(conv_id: uuid.UUID, mensaje_id: uuid.UUID) -> None:
         ahora = datetime.now(TZ)
         if conv.modo == "humano" or (conv.pausado_hasta and conv.pausado_hasta > ahora):
             return
-        if (conv.datos or {}).get("tipo", "cliente") != "cliente":
+        if (conv.datos or {}).get("tipo", "cliente") != "cliente" or (conv.datos or {}).get("parece_proveedor"):
             return  # proveedor, equipo o personal: eso lo maneja Diego
         try:
             # Las notas de voz de este turno se transcriben antes de pensar la respuesta.

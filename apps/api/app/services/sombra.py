@@ -77,7 +77,8 @@ async def _borrador_luego(conv_id: uuid.UUID, msj_id: uuid.UUID) -> None:
                 log.warning("SOMBRA · tope diario alcanzado")
                 return
             conv = await db.get(WaConversacion, conv_id)
-            if conv is None or conv.canal != "whatsapp" or (conv.datos or {}).get("tipo", "cliente") != "cliente":
+            if (conv is None or conv.canal != "whatsapp" or (conv.datos or {}).get("tipo", "cliente") != "cliente"
+                    or (conv.datos or {}).get("parece_proveedor")):
                 return
             # Notas de voz recientes: que Angela las "oiga" igual que lo haría de verdad.
             for a in (await db.execute(select(WaMensaje).where(

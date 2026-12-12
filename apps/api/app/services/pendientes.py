@@ -558,6 +558,13 @@ async def revisar(db, conv: WaConversacion, forzar: bool = False) -> dict | None
         return datos.get("pendiente")  # no se marca como revisado: el barrido lo reintenta
     datos["pendiente_revisado"] = hasta
     datos["pendiente_sistema"] = await huella_sistema(db, conv)
+    # Quien le VENDE a la tienda no es un cliente: el agente no le redacta ni le contesta
+    # (12-dic-2026: le ofrecía camas a un proveedor que avisaba que el pedido estaba listo).
+    if tipo == "cliente":
+        if j.get("otro_es") == "proveedor":
+            datos["parece_proveedor"] = True
+        elif j.get("otro_es") == "cliente":
+            datos.pop("parece_proveedor", None)
     previo = datos.get("pendiente") or {}
     if j.get("pendiente") and (j.get("que") or "").strip():
         para = j.get("para")
