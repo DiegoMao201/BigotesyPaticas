@@ -134,6 +134,7 @@ class Employee(UUIDPKMixin, Base):
     nombre: Mapped[str] = mapped_column(String(160), nullable=False)
     documento: Mapped[str] = mapped_column(String(30), nullable=False, unique=True)
     email: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    telefono: Mapped[str | None] = mapped_column(String(20), nullable=True)  # WhatsApp
     cargo: Mapped[str] = mapped_column(String(80), nullable=False, default="Auxiliar")
     fecha_ingreso: Mapped[date] = mapped_column(Date, nullable=False)
     fecha_retiro: Mapped[date | None] = mapped_column(Date, nullable=True)

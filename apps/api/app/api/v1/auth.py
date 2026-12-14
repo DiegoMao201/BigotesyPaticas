@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import select
 
 from app.config import get_settings
@@ -17,24 +17,30 @@ from app.security import (
     decode_token,
     verify_password,
 )
+from app.services.actividad import anotar, ip_de
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 settings = get_settings()
 
 
 @router.post("/login", response_model=TokenResponse)
-async def login(payload: LoginRequest, db: DBSession) -> TokenResponse:
+async def login(payload: LoginRequest, db: DBSession, request: Request) -> TokenResponse:
     result = await db.execute(select(User).where(User.email == payload.email))
     user = result.scalar_one_or_none()
+    ip = ip_de(request.headers)
     if (
         user is None
         or user.deleted_at is not None
         or not user.is_active
         or not verify_password(payload.password, user.password_hash)
     ):
+        if user is not None:  # bitácora: alguien intentó entrar con esa cuenta
+            motivo = "acceso desactivado" if not user.is_active else "clave errada"
+            await anotar(user.id, f"Intentó entrar ({motivo})", ruta="/v1/auth/login", estado=401, ip=ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Credenciales inválidas"
         )
+    await anotar(user.id, "Entró al admin", ruta="/v1/auth/login", estado=200, ip=ip)
 
     user.last_login_at = datetime.now(UTC)
     await db.commit()
@@ -59,8 +65,9 @@ async def login(payload: LoginRequest, db: DBSession) -> TokenResponse:
             is_active=user.is_active,
             is_superadmin=user.is_superadmin,
             last_login_at=user.last_login_at,
-            roles=[],
-            permissions=[],
+            # el admin esconde lo que el usuario no puede usar: necesita los permisos ya
+            roles=[r.name for r in user.roles],
+            permissions=sorted({p for r in user.roles for p in (r.permissions or [])}),
         ),
     )
 

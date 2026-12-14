@@ -17,6 +17,7 @@ import { Dialog, DialogBody, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Pagination } from '@/components/ui/pagination';
 import { formatCurrency, formatDate } from '@/lib/utils';
+import { usePuede } from '@/lib/auth-store';
 
 const STATUS_BADGE: Record<string, 'success' | 'warning' | 'danger' | 'neutral'> = {
   Pagado: 'success',
@@ -46,6 +47,7 @@ function OrderDetailModal({ order, onClose, onCancelDone, onPaymentDone }: { ord
   const qc = useQueryClient();
   const [cancelReason, setCancelReason] = useState('');
   const [showCancel, setShowCancel] = useState(false);
+  const anula = usePuede()('sales:refund'); // anular o devolver a pendiente: solo el administrador
 
   const cancelMut = useMutation({
     mutationFn: () => sales.cancel(order.id, cancelReason),
@@ -236,7 +238,7 @@ function OrderDetailModal({ order, onClose, onCancelDone, onPaymentDone }: { ord
             {/* Volver a pendiente. Aparece solo si hay algo que revertir, y pide el
                 motivo antes de tocar nada: el rastro de POR QUÉ se revirtió es lo
                 que hace que el cambio sea control y no un parche. */}
-            {order.status !== 'cancelled' && order.payment_status === 'Pagado' && (
+            {anula && order.status !== 'cancelled' && order.payment_status === 'Pagado' && (
               <Button
                 variant="outline"
                 size="sm"
@@ -253,7 +255,7 @@ function OrderDetailModal({ order, onClose, onCancelDone, onPaymentDone }: { ord
                 {markPendingMut.isPending ? 'Revirtiendo…' : 'Volver a pendiente'}
               </Button>
             )}
-            {order.status !== 'cancelled' && (
+            {anula && order.status !== 'cancelled' && (
               <Button variant="outline" size="sm" onClick={() => setShowCancel(true)} className="text-rose-600 border-rose-200 hover:bg-rose-50">
                 <XCircle className="w-4 h-4 mr-1" /> Anular venta
               </Button>
@@ -269,6 +271,7 @@ function OrderDetailModal({ order, onClose, onCancelDone, onPaymentDone }: { ord
 export default function SalesPage() {
   const qc = useQueryClient();
   const [showDateWarning, setShowDateWarning] = useState(true);
+  const jefe = usePuede()('sales:refund');
   const [page, setPage] = useState(1);
   const [search, setSearch] = useBorrador('vista:ventas:buscar', '');
 
@@ -332,7 +335,7 @@ export default function SalesPage() {
       </div>
 
       {/* Date warning banner */}
-      {showDateWarning && (
+      {jefe && showDateWarning && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">
             <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />

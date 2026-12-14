@@ -20,10 +20,13 @@ from app.models.finance import Expense
 from app.models.ops import LegacyIdMap
 from app.services import contabilidad
 
-router = APIRouter(prefix="/finance", tags=["finance"])
-expenses_router = APIRouter(prefix="/expenses", tags=["finance"])
-suppliers_router = APIRouter(prefix="/suppliers", tags=["finance"])
-closings_router = APIRouter(prefix="/cash-closings", tags=["finance"])
+# Leer finanzas pide finance:read (14-dic-2026: antes bastaba con estar logueado, y con el
+# colaborador eso le abría el P&L, los gastos y los cierres de caja).
+_LEER = [Depends(require_permission("finance:read"))]
+router = APIRouter(prefix="/finance", tags=["finance"], dependencies=_LEER)
+expenses_router = APIRouter(prefix="/expenses", tags=["finance"], dependencies=_LEER)
+suppliers_router = APIRouter(prefix="/suppliers", tags=["finance"], dependencies=_LEER)
+closings_router = APIRouter(prefix="/cash-closings", tags=["finance"], dependencies=_LEER)
 
 
 # ────────────────── Schemas ──────────────────────

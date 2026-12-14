@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from slugify import slugify
 from sqlalchemy import func, or_, select, update
 
-from app.deps import DBSession, require_permission
+from app.deps import DBSession, marcar_costos, require_permission
 from app.models.catalog import Brand, Category, Product, ProductBarcode, ProductReview
 from app.models.crm import Customer
 from app.models.inventory import Stock
@@ -33,7 +33,7 @@ from app.services.claude import a_json, completar_async, hay_claude
 from app.services.codigos_barras import es_gtin_unidad
 from app.services.seo_notifications import notify_indexnow
 
-router = APIRouter(prefix="/products", tags=["catalog"])
+router = APIRouter(prefix="/products", tags=["catalog"], dependencies=[Depends(marcar_costos)])
 brands_router = APIRouter(prefix="/brands", tags=["catalog"])
 categories_router = APIRouter(prefix="/categories", tags=["catalog"])
 admin_products_router = APIRouter(
@@ -530,7 +530,7 @@ async def get_product_by_barcode(code: str, db: DBSession):
 
 @router.get(
     "/{product_id}/barcodes",
-    dependencies=[Depends(require_permission("catalog:write"))],
+    dependencies=[Depends(require_permission("catalog:write", "catalog:barcode"))],
 )
 async def list_barcodes(product_id: uuid.UUID, db: DBSession):
     rows = (
@@ -546,7 +546,7 @@ async def list_barcodes(product_id: uuid.UUID, db: DBSession):
 @router.post(
     "/{product_id}/barcodes",
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_permission("catalog:write"))],
+    dependencies=[Depends(require_permission("catalog:write", "catalog:barcode"))],
 )
 async def add_barcode(product_id: uuid.UUID, db: DBSession, code: str = Body(..., embed=True)):
     """Guarda el código que leyó la pistola. Un código es de un solo producto."""

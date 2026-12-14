@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import datetime
 
 from sqlalchemy import Boolean, Column, DateTime, ForeignKey, String, Table, UniqueConstraint
@@ -46,6 +47,8 @@ class User(UUIDPKMixin, TimestampMixin, SoftDeleteMixin, AuditMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_superadmin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # El empleado de nómina dueño de este acceso (colaboradores; Diego no tiene)
+    employee_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
 
     roles: Mapped[list[Role]] = relationship(
         "Role", secondary=user_roles, back_populates="users", lazy="selectin"
@@ -80,20 +83,25 @@ PERMISSIONS = {
     # catalog
     "catalog:read",
     "catalog:write",
+    "catalog:barcode",  # asociar un código de barras (no borrarlo)
     # inventory
     "inventory:read",
     "inventory:write",
     "inventory:adjust",
+    "inventory:count",  # contar en una sesión de conteo (aplicarlo es inventory:adjust)
     # sales
     "sales:read",
     "sales:write",
-    "sales:refund",
+    "sales:refund",  # anular / devolver una venta a pendiente
+    "sales:override",  # cambiar precio, descuento o fecha al facturar
     # purchasing
     "purchasing:read",
     "purchasing:write",
     # crm
     "crm:read",
     "crm:write",
+    "customers:read",  # solo la ficha de clientes (crm:* abre además WhatsApp, portal, pagos)
+    "customers:write",
     # finance
     "finance:read",
     "finance:write",
@@ -114,6 +122,7 @@ ROLE_DEFAULTS = {
         "sales:read",
         "sales:write",
         "sales:refund",
+        "sales:override",
         "purchasing:read",
         "purchasing:write",
         "crm:read",
@@ -130,6 +139,7 @@ ROLE_DEFAULTS = {
         "inventory:adjust",
         "sales:read",
         "sales:write",
+        "sales:override",
         "purchasing:read",
         "purchasing:write",
         "crm:read",
@@ -143,6 +153,18 @@ ROLE_DEFAULTS = {
         "sales:write",
         "crm:read",
         "crm:write",
+    ],
+    # Colaborador de tienda (Camilo, dic-2026): factura, cuenta inventario, consulta
+    # precios y asocia códigos de barras. No cambia precios, no anula, no ajusta stock.
+    "colaborador": [
+        "catalog:read",
+        "catalog:barcode",
+        "inventory:read",
+        "inventory:count",
+        "sales:read",
+        "sales:write",
+        "customers:read",
+        "customers:write",
     ],
     "viewer": [
         "catalog:read",

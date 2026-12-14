@@ -477,7 +477,8 @@ class StockAlertOut(BaseModel):
 @router.get(
     "/stock-alerts",
     response_model=list[StockAlertOut],
-    dependencies=[Depends(require_permission("analytics:read"))],
+    # sin costos: también para quien cuida el inventario (colaborador)
+    dependencies=[Depends(require_permission("analytics:read", "inventory:read"))],
 )
 async def stock_alerts(db: DBSession, threshold: int = 10) -> list[StockAlertOut]:
     rows = (

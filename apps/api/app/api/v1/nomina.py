@@ -70,6 +70,7 @@ class EmployeeIn(BaseModel):
     nombre: str = Field(min_length=3, max_length=160)
     documento: str = Field(min_length=5, max_length=30)
     email: str | None = None
+    telefono: str | None = Field(default=None, max_length=20)  # WhatsApp, para mandarle el acceso
     cargo: str = Field(default="Auxiliar", max_length=80)
     fecha_ingreso: date
     fecha_retiro: date | None = None
@@ -171,6 +172,7 @@ def _employee_out(emp: Employee, param: PayrollParam) -> dict:
         "nombre": emp.nombre,
         "documento": emp.documento,
         "email": emp.email,
+        "telefono": emp.telefono,
         "cargo": emp.cargo,
         "fecha_ingreso": emp.fecha_ingreso.isoformat(),
         "fecha_retiro": emp.fecha_retiro.isoformat() if emp.fecha_retiro else None,
@@ -609,9 +611,18 @@ async def editar_empleado(
     for k, v in _employee_fields(payload).items():
         setattr(emp, k, v)
     emp.updated_at = datetime.now(UTC)
+    if not emp.activo or emp.fecha_retiro:
+        await _quitar_acceso(db, emp.id)
     await db.commit()
     await db.refresh(emp)
     return _employee_out(emp, await _param_vigente(db, _hoy()))
+
+
+async def _quitar_acceso(db, employee_id) -> None:
+    """Quien sale de nómina deja de entrar al admin en ese mismo instante."""
+    await db.execute(
+        text("UPDATE auth.users SET is_active = false WHERE employee_id = :e"), {"e": employee_id}
+    )
 
 
 def _employee_fields(p: EmployeeIn) -> dict:
@@ -619,6 +630,7 @@ def _employee_fields(p: EmployeeIn) -> dict:
         "nombre": p.nombre.strip(),
         "documento": p.documento.strip(),
         "email": (p.email or "").strip() or None,
+        "telefono": (p.telefono or "").strip() or None,
         "cargo": p.cargo.strip() or "Auxiliar",
         "fecha_ingreso": p.fecha_ingreso,
         "fecha_retiro": p.fecha_retiro,
@@ -947,6 +959,7 @@ async def liquidacion_final_registrar(
     db.add(s)
     emp.fecha_retiro = payload.fecha_retiro
     emp.activo = False
+    await _quitar_acceso(db, emp.id)
     nota = f"Retirado el {payload.fecha_retiro:%d/%m/%Y} · liquidación final L-{consecutivo:05d} por {_cop(total)}."
     emp.notas = f"{emp.notas}\n{nota}" if emp.notas else nota
     emp.updated_at = datetime.now(UTC)

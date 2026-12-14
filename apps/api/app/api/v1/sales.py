@@ -12,14 +12,14 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
 
-from app.deps import CurrentUser, DBSession, require_permission
+from app.deps import CurrentUser, DBSession, marcar_costos, require_permission
 from app.models.catalog import Product
 from app.models.inventory import Stock, StockLocation, StockMovement
 from app.models.sales import Order, OrderItem, Payment
 from app.schemas.sales import OrderCreate, OrderOut
 from app.services import bono_bienvenida, correo_satisfaccion
 
-router = APIRouter(prefix="/sales", tags=["sales"])
+router = APIRouter(prefix="/sales", tags=["sales"], dependencies=[Depends(marcar_costos)])
 
 
 class MarkPaidPayload(BaseModel):
@@ -69,6 +69,11 @@ async def create_order(payload: OrderCreate, db: DBSession, user: CurrentUser) -
     """Crea una orden de manera ATÓMICA: descuenta stock + registra movimientos + payments."""
     if not payload.items:
         raise HTTPException(status_code=400, detail="La orden requiere al menos un ítem")
+    # Colaborador: factura al precio del catálogo, sin descuento a mano ni fecha atrás.
+    # El bono PRIMERAPATA no pasa por aquí (va por bono_email).
+    libre = user.has_permission("sales:override")
+    if not libre and payload.occurred_at:
+        raise HTTPException(status_code=403, detail="Solo el administrador puede cambiar la fecha.")
 
     # Resolver location default (fallback: primera disponible si ninguna tiene is_default=1)
     loc = (
@@ -117,6 +122,11 @@ async def create_order(payload: OrderCreate, db: DBSession, user: CurrentUser) -
     for item_in in payload.items:
         prod = products[item_in.product_id]
         unit_price = item_in.unit_price if item_in.unit_price is not None else Decimal(prod.price)
+        if not libre and (unit_price != Decimal(prod.price) or item_in.discount):
+            raise HTTPException(
+                status_code=403,
+                detail=f"{prod.name}: solo el administrador puede cambiar el precio o poner descuento.",
+            )
         unit_cost = Decimal(prod.cost)
         line_total = (unit_price * item_in.quantity) - Decimal(item_in.discount)
         if line_total < 0:
@@ -459,7 +469,7 @@ async def list_orders(
 
 @router.post(
     "/orders/{order_id}/cancel",
-    dependencies=[Depends(require_permission("sales:write"))],
+    dependencies=[Depends(require_permission("sales:refund"))],
 )
 async def cancel_order(
     order_id: uuid.UUID,
@@ -533,7 +543,7 @@ class MarkPendingPayload(BaseModel):
 
 @router.post(
     "/orders/{order_id}/mark-pending",
-    dependencies=[Depends(require_permission("sales:write"))],
+    dependencies=[Depends(require_permission("sales:refund"))],
 )
 async def mark_order_pending(
     order_id: uuid.UUID,
@@ -694,7 +704,7 @@ async def mark_order_paid(
     }
 
 
-@router.get("/orders/{order_id}/invoice")
+@router.get("/orders/{order_id}/invoice", dependencies=[Depends(require_permission("sales:read"))])
 async def get_invoice_pdf(
     order_id: uuid.UUID,
     db: DBSession,

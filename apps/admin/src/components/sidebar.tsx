@@ -35,6 +35,24 @@ function EnCurso({ prefijo }: { prefijo: string }) {
   );
 }
 
+// Lo que ve un colaborador (no superadmin): solo estas pantallas, cada una con el permiso que
+// pide la API. Todo lo demás del menú es solo para el superadmin.
+const PANTALLA_PERMISO: Record<string, string> = {
+  '/pos': 'sales:write',
+  '/sales': 'sales:read',
+  '/customers': 'customers:read',
+  '/products': 'catalog:read',
+  '/inventory': 'inventory:read',
+};
+
+/** ¿Este usuario puede abrir esta ruta del admin? */
+export function pantallaPermitida(pathname: string, user: { is_superadmin: boolean; permissions?: string[] } | null) {
+  if (!user) return false;
+  if (user.is_superadmin) return true;
+  const base = Object.keys(PANTALLA_PERMISO).find((h) => pathname === h || pathname.startsWith(h + '/'));
+  return !!base && (user.permissions ?? []).includes(PANTALLA_PERMISO[base]);
+}
+
 const NAV_GROUPS = [
   {
     label: 'Principal',
@@ -117,9 +135,11 @@ export function Sidebar({
   const [shareOpen, setShareOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
+  const jefe = !!user?.is_superadmin; // los avisos de abajo son de pantallas que solo él abre
 
   const { data: pendingNotifs } = useQuery({
     queryKey: ['pending-notifs'],
+    enabled: jefe,
     queryFn: () => adminPortal.pendingNotifications(60),
     refetchInterval: 5 * 60 * 1000,
     staleTime: 4 * 60 * 1000,
@@ -127,6 +147,7 @@ export function Sidebar({
   // + citas por confirmar (misma consulta que PendingAppointmentsAlert, comparten caché)
   const { data: pendingAppts } = useQuery({
     queryKey: ['admin-pending-appointments'],
+    enabled: jefe,
     queryFn: async () => {
       const rows = await adminPortal.appointments({ status: 'pending', date_from: new Date().toISOString() });
       return rows.sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at));
@@ -137,6 +158,7 @@ export function Sidebar({
 
   const { data: pendingStories } = useQuery({
     queryKey: ['stories-pending-count'],
+    enabled: jefe,
     queryFn: async () => {
       const { stories: s } = await import('@/lib/api');
       return s.list('pending_approval');
@@ -146,7 +168,7 @@ export function Sidebar({
   });
   const storiesPendingCount = pendingStories?.stories?.length ?? 0;
   // misma consulta que WhatsAppAlert: comparten caché
-  const { data: waResumen } = useQuery({ queryKey: ['wa-resumen'], queryFn: whatsapp.resumen, refetchInterval: 30_000 });
+  const { data: waResumen } = useQuery({ queryKey: ['wa-resumen'], queryFn: whatsapp.resumen, refetchInterval: 30_000, enabled: jefe });
 
   function logout() {
     setToken(null);
@@ -164,7 +186,7 @@ export function Sidebar({
     >
       {/* Logo */}
       <div className="p-5 border-b border-border/60">
-        <Link href="/dashboard" className="flex items-center gap-3 group" onClick={onNavigate}>
+        <Link href={jefe ? '/dashboard' : '/pos'} className="flex items-center gap-3 group" onClick={onNavigate}>
           <Logo size={36} priority />
           <div>
             <div className="font-display font-bold text-sm leading-tight">Bigotes y Paticas</div>
@@ -175,7 +197,9 @@ export function Sidebar({
 
       {/* Navigation */}
       <nav className="flex-1 px-3 py-3 space-y-4 overflow-y-auto scrollbar-thin">
-        {NAV_GROUPS.map((group) => (
+        {NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => pantallaPermitida(i.href, user)) }))
+          .filter((g) => g.items.length > 0)
+          .map((group) => (
           <div key={group.label}>
             <div className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60">
               {group.label}

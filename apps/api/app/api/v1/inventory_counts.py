@@ -8,6 +8,11 @@ Flujo completo:
   5. GET  /inventory-counts               → Historial de sesiones con métricas
   6. GET  /inventory-counts/{id}          → Detalle completo sesión + items + diferencias
   7. DELETE /inventory-counts/{id}        → Eliminar sesión (solo si no aplicada)
+  8. POST /inventory-counts/{id}/contar   → Contar con la pistola, producto por producto
+
+Permisos (14-dic-2026): contar (crear sesión, ver, pistola) = inventory:count, que tiene el
+colaborador; aplicar, borrar, plantilla/Excel y reporte con costos = inventory:adjust (Diego).
+El colaborador cuenta "a ciegas": no ve cuánto dice el sistema, para que cuente de verdad.
 """
 
 from __future__ import annotations
@@ -20,11 +25,11 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_serializer
 from sqlalchemy import func, select
 
-from app.deps import CurrentUser, DBSession, require_permission
-from app.models.catalog import Product
+from app.deps import CurrentUser, DBSession, marcar_costos, require_permission, sin_costo
+from app.models.catalog import Product, ProductBarcode
 from app.models.inventory import (
     CountItem,
     CountSession,
@@ -33,7 +38,11 @@ from app.models.inventory import (
     StockMovement,
 )
 
-router = APIRouter(prefix="/inventory-counts", tags=["inventory-counts"])
+router = APIRouter(
+    prefix="/inventory-counts", tags=["inventory-counts"], dependencies=[Depends(marcar_costos)]
+)
+
+_CONTAR = require_permission("inventory:adjust", "inventory:count")
 
 
 # ─── Schemas ─────────────────────────────────────────────────────────────────
@@ -64,6 +73,10 @@ class CountSessionOut(BaseModel):
     class Config:
         from_attributes = True
 
+    @field_serializer("total_value_impact")
+    def _costo(self, v):
+        return sin_costo(v)
+
 
 class CountItemOut(BaseModel):
     id: uuid.UUID
@@ -72,7 +85,7 @@ class CountItemOut(BaseModel):
     product_name: str
     category_name: str | None
     unit_cost: float
-    system_qty: int
+    system_qty: int | None  # None = conteo a ciegas (colaborador)
     counted_qty: int | None
     delta: int | None
     value_impact: float | None
@@ -80,6 +93,10 @@ class CountItemOut(BaseModel):
 
     class Config:
         from_attributes = True
+
+    @field_serializer("unit_cost", "value_impact")
+    def _costo(self, v):
+        return sin_costo(v)
 
 
 class CountSessionDetail(CountSessionOut):
@@ -146,7 +163,7 @@ async def _get_default_location(db) -> StockLocation:
     "",
     response_model=CountSessionOut,
     status_code=201,
-    dependencies=[Depends(require_permission("inventory:adjust"))],
+    dependencies=[Depends(_CONTAR)],
 )
 async def create_count_session(
     payload: CountSessionCreate,
@@ -222,7 +239,7 @@ async def create_count_session(
 
 @router.get(
     "",
-    dependencies=[Depends(require_permission("inventory:adjust"))],
+    dependencies=[Depends(_CONTAR)],
 )
 async def list_count_sessions(
     db: DBSession,
@@ -285,14 +302,17 @@ async def list_count_sessions(
 @router.get(
     "/{session_id}",
     response_model=CountSessionDetail,
-    dependencies=[Depends(require_permission("inventory:adjust"))],
+    dependencies=[Depends(_CONTAR)],
 )
-async def get_count_session(session_id: uuid.UUID, db: DBSession):
+async def get_count_session(session_id: uuid.UUID, db: DBSession, user: CurrentUser):
     session = _session_or_404(
         (
             await db.execute(select(CountSession).where(CountSession.id == session_id))
         ).scalar_one_or_none()
     )
+    # A ciegas: quien solo cuenta ve lo que ya contó, sin el número del sistema.
+    ciego = not user.has_permission("inventory:adjust")
+    items = [it for it in session.items if it.counted_qty is not None] if ciego else session.items
     return CountSessionDetail(
         id=session.id,
         name=session.name,
@@ -317,13 +337,13 @@ async def get_count_session(session_id: uuid.UUID, db: DBSession):
                 product_name=it.product_name,
                 category_name=it.category_name,
                 unit_cost=float(it.unit_cost),
-                system_qty=it.system_qty,
+                system_qty=None if ciego else it.system_qty,
                 counted_qty=it.counted_qty,
-                delta=it.delta,
+                delta=None if ciego else it.delta,
                 value_impact=float(it.value_impact) if it.value_impact is not None else None,
                 notes=it.notes,
             )
-            for it in session.items
+            for it in items
         ],
     )
 
@@ -656,6 +676,72 @@ async def upload_count_excel(
         total_value_impact=round(total_value, 2),
         rows=rows_preview,
     )
+
+
+class ContarIn(BaseModel):
+    codigo: str = Field(min_length=1, max_length=64)  # código de barras o SKU
+    cantidad: int = Field(ge=0, le=100_000)
+    sumar: bool = True  # True: suma a lo ya contado (pistola); False: fija el total contado
+
+
+@router.post("/{session_id}/contar", dependencies=[Depends(_CONTAR)])
+async def contar(session_id: uuid.UUID, payload: ContarIn, db: DBSession, user: CurrentUser):
+    """Cuenta un producto con la pistola (o su SKU). Toma la foto del sistema EN ESE MOMENTO,
+    así un conteo que dura varios días no se descuadra con lo que se vendió entre tanto."""
+    session = _session_or_404(
+        (
+            await db.execute(select(CountSession).where(CountSession.id == session_id))
+        ).scalar_one_or_none()
+    )
+    _require_status(session, "draft", "in_progress")
+    codigo = payload.codigo.strip()
+    pid = (
+        await db.execute(select(ProductBarcode.product_id).where(ProductBarcode.code == codigo))
+    ).scalar_one_or_none()
+    if pid is None:
+        pid = (
+            await db.execute(
+                select(Product.id).where(
+                    func.upper(Product.sku) == codigo.upper(), Product.deleted_at.is_(None)
+                )
+            )
+        ).scalar_one_or_none()
+    if pid is None:
+        raise HTTPException(404, f"No encontré el código {codigo}. Búscalo por nombre.")
+    prod = (await db.execute(select(Product).where(Product.id == pid))).scalar_one()
+
+    item = next((it for it in session.items if it.product_id == pid), None)
+    if item is None:  # producto creado después de abrir la sesión
+        item = CountItem(
+            session_id=session.id,
+            product_id=pid,
+            sku=prod.sku,
+            product_name=prod.name,
+            category_name=prod.category.name if prod.category else None,
+            unit_cost=Decimal(str(prod.cost or 0)),
+            system_qty=0,
+        )
+        db.add(item)
+    item.system_qty = int(
+        (
+            await db.execute(
+                select(func.coalesce(func.sum(Stock.quantity), 0)).where(Stock.product_id == pid)
+            )
+        ).scalar_one()
+    )
+    item.counted_qty = (item.counted_qty or 0) + payload.cantidad if payload.sumar else payload.cantidad
+    item.delta = item.counted_qty - item.system_qty
+    item.value_impact = Decimal(str(round(item.delta * float(item.unit_cost), 2)))
+    item.notes = f"Contó {user.full_name}"
+    session.status = "in_progress"
+    await db.commit()
+    return {
+        "product_id": str(pid),
+        "sku": prod.sku,
+        "nombre": prod.name,
+        "imagen": prod.primary_image_url,
+        "contado": item.counted_qty,
+    }
 
 
 @router.post(

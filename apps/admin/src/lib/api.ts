@@ -650,7 +650,7 @@ export interface NominaLiquidacion {
 }
 export interface NominaProvision { cesantias: number; intereses_cesantias: number; prima: number; vacaciones: number; total: number }
 export interface NominaEmpleado {
-  id: string; nombre: string; documento: string; email: string | null; cargo: string;
+  id: string; nombre: string; documento: string; email: string | null; telefono: string | null; cargo: string;
   fecha_ingreso: string; fecha_retiro: string | null; salario_base: number; aux_transporte: number; usa_minimo: boolean;
   tipo_contrato: string; activo: boolean; notas: string | null;
   contrato_enviado_at: string | null; contrato_enviado_a: string | null;
@@ -690,7 +690,7 @@ export interface NominaResumen {
   historial: NominaPago[];
 }
 export interface NominaEmpleadoIn {
-  nombre: string; documento: string; email: string | null; cargo: string; fecha_ingreso: string; fecha_retiro: string | null;
+  nombre: string; documento: string; email: string | null; telefono: string | null; cargo: string; fecha_ingreso: string; fecha_retiro: string | null;
   salario_base: number | null; aux_transporte: number | null; tipo_contrato: string; activo: boolean; notas: string | null;
 }
 export interface NominaPagarIn {
@@ -725,7 +725,15 @@ export const nomina = {
   finalPdf: (liqId: string) => apiPdf(`/v1/nomina/liquidaciones/${liqId}/pdf`),
   finalEnviar: (liqId: string) => api<NominaLiquidacionFinal>(`/v1/nomina/liquidaciones/${liqId}/enviar`, { method: 'POST' }),
   guardarParametro: (payload: NominaParametro) => api<{ ok: boolean }>('/v1/nomina/parametros', { method: 'POST', body: JSON.stringify(payload) }),
+  // Acceso al admin del colaborador (solo superadmin)
+  acceso: (id: string) => api<AccesoAdmin | null>(`/v1/nomina/empleados/${id}/acceso`),
+  darAcceso: (id: string) =>
+    api<AccesoAdmin & { clave: string; mensaje: string; telefono: string | null }>(`/v1/nomina/empleados/${id}/acceso`, { method: 'POST' }),
+  quitarAcceso: (id: string) => api<AccesoAdmin>(`/v1/nomina/empleados/${id}/acceso`, { method: 'DELETE' }),
+  actividad: (id: string) =>
+    api<{ accion: string; estado: number | null; ip: string | null; creado: string }[]>(`/v1/nomina/empleados/${id}/actividad`),
 };
+export interface AccesoAdmin { usuario: string; activo: boolean; rol: string | null; ultimo_ingreso: string | null }
 
 export interface CashClosing {
   id: string;
@@ -2286,7 +2294,7 @@ export interface CountItemOut {
   product_name: string;
   category_name: string | null;
   unit_cost: number;
-  system_qty: number;
+  system_qty: number | null; // null = conteo a ciegas (colaborador)
   counted_qty: number | null;
   delta: number | null;
   value_impact: number | null;
@@ -2339,6 +2347,13 @@ export const inventoryCounts = {
 
   delete: (id: string) =>
     api(`/v1/inventory-counts/${id}`, { method: 'DELETE' }),
+
+  /** Cuenta un producto por código de barras o SKU. sumar=true suma (pistola); false fija el total. */
+  contar: (id: string, payload: { codigo: string; cantidad: number; sumar: boolean }) =>
+    api<{ product_id: string; sku: string; nombre: string; imagen: string | null; contado: number }>(
+      `/v1/inventory-counts/${id}/contar`,
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
 
   apply: (id: string) =>
     api<{ status: string; products_counted: number; products_adjusted: number; total_positive_delta: number; total_negative_delta: number; total_value_impact: number }>(

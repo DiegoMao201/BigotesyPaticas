@@ -18,8 +18,9 @@ import { BorradorAviso } from '@/components/BorradorAviso';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle, BadgeDollarSign, CheckCircle2, Download, FileText, Loader2, Mail,
-  Pencil, PiggyBank, Plus, RefreshCw, Send, User, XCircle,
+  Pencil, PiggyBank, Plus, RefreshCw, Send, User, XCircle, KeyRound, MessageCircle, Copy, History, Ban,
 } from 'lucide-react';
+import { buildWhatsAppUrl } from '@/lib/phone';
 import { toast } from 'sonner';
 import {
   nomina, type NominaEmpleado, type NominaEmpleadoIn, type NominaLiquidacion, type NominaPago,
@@ -366,6 +367,7 @@ function EmpleadoCard({ empleado, onEditar, onCambio }: { empleado: NominaEmplea
         <dt className="text-muted-foreground">Salario</dt><dd>{formatCurrency(empleado.salario_base)} {empleado.usa_minimo && <span className="text-xs text-muted-foreground">(mínimo)</span>}</dd>
         <dt className="text-muted-foreground">Auxilio</dt><dd>{formatCurrency(empleado.aux_transporte)}</dd>
         <dt className="text-muted-foreground">Correo</dt><dd className="truncate">{empleado.email || '—'}</dd>
+        <dt className="text-muted-foreground">WhatsApp</dt><dd>{empleado.telefono || '—'}</dd>
         <dt className="text-muted-foreground">Quincenas</dt><dd>{empleado.acumulado.quincenas_pagadas} pagadas · {formatCurrency(empleado.acumulado.neto_pagado)}</dd>
       </dl>
       <div className="pt-2 border-t border-border space-y-2">
@@ -387,6 +389,7 @@ function EmpleadoCard({ empleado, onEditar, onCambio }: { empleado: NominaEmplea
           ? <div className="text-xs text-emerald-700 flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Enviado a {empleado.contrato_enviado_a} el {fechaCorta(empleado.contrato_enviado_at)}</div>
           : <div className="text-xs text-muted-foreground">Todavía no se ha enviado por correo.</div>}
       </div>
+      <AccesoCard empleado={empleado} />
 
       <Dialog open={confirmarEnvio} onClose={() => setConfirmarEnvio(false)} title="Enviar contrato" size="sm">
         <DialogBody className="text-sm space-y-2">
@@ -402,12 +405,118 @@ function EmpleadoCard({ empleado, onEditar, onCambio }: { empleado: NominaEmplea
   );
 }
 
+// ───────────────────────── Acceso al admin ─────────────────────────
+// Diego: "dame usuario y contraseña para pasársela por WhatsApp desde su perfil de nómina, y así
+// cada colaborador queda con logs y con todo controlado desde el admin".
+// La clave la genera el servidor y se ve UNA sola vez (en la base solo queda cifrada).
+
+function AccesoCard({ empleado }: { empleado: NominaEmpleado }) {
+  const qc = useQueryClient();
+  const key = ['nomina-acceso', empleado.id];
+  const { data: acceso, isLoading } = useQuery({ queryKey: key, queryFn: () => nomina.acceso(empleado.id) });
+  const [nuevo, setNuevo] = useState<{ usuario: string; clave: string; mensaje: string; telefono: string | null } | null>(null);
+  const [verLog, setVerLog] = useState(false);
+  const [confirmarQuitar, setConfirmarQuitar] = useState(false);
+  const { data: log } = useQuery({ queryKey: ['nomina-actividad', empleado.id], queryFn: () => nomina.actividad(empleado.id), enabled: verLog });
+  const dar = useMutation({
+    mutationFn: () => nomina.darAcceso(empleado.id),
+    onSuccess: (r) => { setNuevo(r); qc.invalidateQueries({ queryKey: key }); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const quitar = useMutation({
+    mutationFn: () => nomina.quitarAcceso(empleado.id),
+    onSuccess: () => { toast.success('Acceso quitado: ya no puede entrar'); setConfirmarQuitar(false); qc.invalidateQueries({ queryKey: key }); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const puedeDar = empleado.activo && !empleado.fecha_retiro && !!empleado.email;
+
+  return (
+    <div className="pt-2 border-t border-border space-y-2">
+      <div className="text-xs uppercase tracking-wider text-muted-foreground flex items-center gap-1"><KeyRound className="w-3.5 h-3.5" /> Acceso al admin</div>
+      {isLoading ? <div className="text-xs text-muted-foreground">Cargando…</div> : acceso ? (
+        <div className="text-sm space-y-0.5">
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-xs truncate">{acceso.usuario}</span>
+            {acceso.activo ? <Badge variant="success">Activo</Badge> : <Badge variant="danger">Sin acceso</Badge>}
+          </div>
+          <div className="text-xs text-muted-foreground">
+            Perfil {acceso.rol ?? '—'} · {acceso.ultimo_ingreso ? `último ingreso ${new Date(acceso.ultimo_ingreso).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' })}` : 'todavía no ha entrado'}
+          </div>
+        </div>
+      ) : <div className="text-xs text-muted-foreground">{puedeDar ? 'Todavía no tiene usuario para entrar al admin.' : !empleado.email ? 'Ponle un correo en la ficha: es su usuario.' : 'Está retirado o inactivo.'}</div>}
+      <div className="flex flex-wrap gap-2">
+        {puedeDar && (
+          <Button variant="outline" size="sm" disabled={dar.isPending} onClick={() => dar.mutate()}>
+            <KeyRound className="w-3.5 h-3.5" /> {dar.isPending ? 'Generando…' : acceso ? (acceso.activo ? 'Nueva contraseña' : 'Devolver acceso') : 'Crear acceso'}
+          </Button>
+        )}
+        {acceso && (
+          <Button variant="outline" size="sm" onClick={() => setVerLog(true)}><History className="w-3.5 h-3.5" /> Actividad</Button>
+        )}
+        {acceso?.activo && (
+          <Button variant="outline" size="sm" className="text-rose-600 border-rose-200 hover:bg-rose-50" onClick={() => setConfirmarQuitar(true)}>
+            <Ban className="w-3.5 h-3.5" /> Quitar acceso
+          </Button>
+        )}
+      </div>
+
+      <Dialog open={!!nuevo} onClose={() => setNuevo(null)} title={`Acceso de ${empleado.nombre.split(' ')[0]}`} size="sm">
+        {nuevo && (
+          <DialogBody className="space-y-3 text-sm">
+            <div className="rounded-lg border border-border bg-muted/40 p-3 space-y-1">
+              <div><span className="text-muted-foreground">Usuario:</span> <span className="font-mono">{nuevo.usuario}</span></div>
+              <div><span className="text-muted-foreground">Contraseña:</span> <span className="font-mono text-base font-bold">{nuevo.clave}</span></div>
+            </div>
+            <p className="text-xs text-amber-700">Esta contraseña solo se ve ahora. Si se pierde, genera una nueva.</p>
+            <div className="flex flex-wrap gap-2">
+              <a href={buildWhatsAppUrl(nuevo.telefono, nuevo.mensaje)} target="_blank" rel="noopener noreferrer">
+                <Button className="bg-[#25D366] hover:bg-[#20b358] text-white"><MessageCircle className="w-4 h-4" /> Enviar por WhatsApp</Button>
+              </a>
+              <Button variant="outline" onClick={() => { navigator.clipboard.writeText(nuevo.mensaje); toast.success('Mensaje copiado'); }}>
+                <Copy className="w-4 h-4" /> Copiar
+              </Button>
+            </div>
+            {!nuevo.telefono && <p className="text-xs text-muted-foreground">No tiene WhatsApp en la ficha: WhatsApp te pedirá elegir el contacto.</p>}
+          </DialogBody>
+        )}
+      </Dialog>
+
+      <Dialog open={confirmarQuitar} onClose={() => setConfirmarQuitar(false)} title="Quitar acceso" size="sm">
+        <DialogBody className="text-sm">{empleado.nombre} no podrá volver a entrar al admin, y si está adentro lo saca de inmediato. Su actividad queda guardada.</DialogBody>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setConfirmarQuitar(false)}>Cancelar</Button>
+          <Button variant="destructive" disabled={quitar.isPending} onClick={() => quitar.mutate()}>Quitar acceso</Button>
+        </DialogFooter>
+      </Dialog>
+
+      <Dialog open={verLog} onClose={() => setVerLog(false)} title={`Actividad de ${empleado.nombre.split(' ')[0]}`} size="lg">
+        <DialogBody>
+          {!log ? <div className="text-sm text-muted-foreground">Cargando…</div> : log.length === 0 ? <div className="text-sm text-muted-foreground">Sin actividad todavía.</div> : (
+            <div className="max-h-[60vh] overflow-y-auto divide-y divide-border text-sm">
+              {log.map((a, i) => (
+                <div key={i} className="py-1.5 flex items-start justify-between gap-3">
+                  <span className={a.estado && a.estado >= 400 ? 'text-rose-600' : ''}>{a.accion}</span>
+                  <span className="text-xs text-muted-foreground shrink-0 text-right">
+                    {new Date(a.creado).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' })}
+                    {a.ip && <span className="block font-mono">{a.ip}</span>}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </DialogBody>
+      </Dialog>
+    </div>
+  );
+}
+
 function EmpleadoForm({ inicial, minimo, onListo }: { inicial: NominaEmpleado | null; minimo: NominaParametro; onListo: () => void }) {
   const claveForm = `nomina:empleado:${inicial?.id ?? 'nuevo'}`;
   const [f, setF] = useBorrador<NominaEmpleadoIn>(claveForm, {
     nombre: inicial?.nombre ?? '',
     documento: inicial?.documento ?? '',
     email: inicial?.email ?? '',
+    telefono: inicial?.telefono ?? '',
     cargo: inicial?.cargo ?? 'Auxiliar',
     fecha_ingreso: inicial?.fecha_ingreso ?? new Date().toISOString().slice(0, 10),
     fecha_retiro: inicial?.fecha_retiro ?? null,
@@ -431,7 +540,8 @@ function EmpleadoForm({ inicial, minimo, onListo }: { inicial: NominaEmpleado | 
           <div className="col-span-2"><label className="text-xs font-medium mb-1 block">Nombre completo</label><Input value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} required /></div>
           <div><label className="text-xs font-medium mb-1 block">Cédula</label><Input value={f.documento} onChange={(e) => setF({ ...f, documento: e.target.value })} required /></div>
           <div><label className="text-xs font-medium mb-1 block">Cargo</label><Input value={f.cargo} onChange={(e) => setF({ ...f, cargo: e.target.value })} required /></div>
-          <div className="col-span-2"><label className="text-xs font-medium mb-1 block">Correo (recibe el desprendible)</label><Input type="email" value={f.email ?? ''} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
+          <div><label className="text-xs font-medium mb-1 block">Correo (desprendible y usuario del admin)</label><Input type="email" value={f.email ?? ''} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
+          <div><label className="text-xs font-medium mb-1 block">WhatsApp</label><Input inputMode="tel" placeholder="3001234567" value={f.telefono ?? ''} onChange={(e) => setF({ ...f, telefono: e.target.value })} /></div>
           <div><label className="text-xs font-medium mb-1 block">Fecha de ingreso</label><Input type="date" value={f.fecha_ingreso} onChange={(e) => setF({ ...f, fecha_ingreso: e.target.value })} required /></div>
           <div><label className="text-xs font-medium mb-1 block">Fecha de retiro</label><Input type="date" value={f.fecha_retiro ?? ''} onChange={(e) => setF({ ...f, fecha_retiro: e.target.value || null })} /></div>
           <div><label className="text-xs font-medium mb-1 block">Tipo de contrato</label>

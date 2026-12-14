@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy import and_, func, select
 
-from app.deps import CurrentUser, DBSession
+from app.deps import CurrentUser, DBSession, require_permission
 from app.models.portal import (
     Appointment,
     LoyaltyPoint,
@@ -16,7 +16,9 @@ from app.models.portal import (
     PortalSession,
 )
 
-router = APIRouter(prefix="/admin/pet-monitor", tags=["admin"])
+router = APIRouter(
+    prefix="/admin/pet-monitor", tags=["admin"], dependencies=[Depends(require_permission("crm:read"))]
+)
 
 
 # ── schemas ───────────────────────────────────────────────────────────

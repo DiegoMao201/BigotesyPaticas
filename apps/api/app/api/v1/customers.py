@@ -84,7 +84,7 @@ class PaginatedCustomers(BaseModel):
 @router.get(
     "",
     response_model=PaginatedCustomers,
-    dependencies=[Depends(require_permission("crm:read"))],
+    dependencies=[Depends(require_permission("crm:read", "customers:read"))],
 )
 async def list_customers(
     db: DBSession,
@@ -135,7 +135,7 @@ async def list_customers(
 @router.get(
     "/{customer_id}",
     response_model=CustomerOut,
-    dependencies=[Depends(require_permission("crm:read"))],
+    dependencies=[Depends(require_permission("crm:read", "customers:read"))],
 )
 async def get_customer(customer_id: uuid.UUID, db: DBSession) -> CustomerOut:
     c = (
@@ -171,7 +171,7 @@ async def _cedula_libre(db, document_id: str | None, excepto: uuid.UUID | None =
     "",
     response_model=CustomerOut,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_permission("crm:write"))],
+    dependencies=[Depends(require_permission("crm:write", "customers:write"))],
 )
 async def create_customer(payload: CustomerCreate, db: DBSession) -> CustomerOut:
     await _cedula_libre(db, payload.document_id)
@@ -221,7 +221,7 @@ class CustomerUpdate(BaseModel):
 @router.patch(
     "/{customer_id}",
     response_model=CustomerOut,
-    dependencies=[Depends(require_permission("crm:write"))],
+    dependencies=[Depends(require_permission("crm:write", "customers:write"))],
 )
 async def update_customer(
     customer_id: uuid.UUID, payload: CustomerUpdate, db: DBSession
@@ -257,7 +257,7 @@ async def update_customer(
 
 @router.get(
     "/{customer_id}/orders",
-    dependencies=[Depends(require_permission("crm:read"))],
+    dependencies=[Depends(require_permission("crm:read", "customers:read"))],
 )
 async def customer_orders(customer_id: uuid.UUID, db: DBSession) -> list[dict]:
     orders = (

@@ -18,7 +18,7 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogBody, DialogFooter } from '@/components/ui/dialog';
 import { cn, formatCurrency, formatDate } from '@/lib/utils';
 import { products, customers, pos, sales, intelligence, API_BASE, type Product, type Customer, type Order, type BonoBienvenida } from '@/lib/api';
-import { useAuth } from '@/lib/auth-store';
+import { useAuth, usePuede } from '@/lib/auth-store';
 import { buildWhatsAppUrl } from '@/lib/phone';
 import { toast } from 'sonner';
 
@@ -399,6 +399,7 @@ function BonoSelector({ value, onChange }: { value: BonoBienvenida | null; onCha
 // ─── Order Detail Modal ───────────────────────────────────────────
 function OrderDetailModal({ order, onClose, onCancel }: { order: Order; onClose: () => void; onCancel: (id: string) => void }) {
   const token = useAuth((s) => s.token);
+  const puede = usePuede();
 
   function openInvoice() {
     fetch(`${API_BASE}/v1/sales/orders/${order.id}/invoice`, {
@@ -460,7 +461,7 @@ function OrderDetailModal({ order, onClose, onCancel }: { order: Order; onClose:
               <MessageCircle className="w-4 h-4 mr-1" /> WhatsApp
             </Button>
           </a>
-          {order.status !== 'cancelled' && (
+          {order.status !== 'cancelled' && puede('sales:refund') && (
             <Button variant="outline" size="sm" className="text-rose-600 border-rose-200 hover:bg-rose-50" onClick={() => { onCancel(order.id); onClose(); }}>
               <XCircle className="w-4 h-4 mr-1" /> Anular
             </Button>
@@ -582,6 +583,7 @@ function SalesHistoryPanel() {
 // ─── Success Screen ───────────────────────────────────────────────
 function SuccessScreen({ order, customer, onNew }: { order: Order; customer: Customer | null; onNew: () => void }) {
   const token = useAuth((s) => s.token);
+  const puede = usePuede();
   const qc = useQueryClient();
   const [cancelled, setCancelled] = useState(false);
 
@@ -701,7 +703,7 @@ function SuccessScreen({ order, customer, onNew }: { order: Order; customer: Cus
       </div>
 
       <div className="flex gap-2 flex-wrap justify-center">
-        {!cancelled && (
+        {!cancelled && puede('sales:refund') && (
           <Button
             variant="outline"
             onClick={() => cancelMut.mutate()}
@@ -755,6 +757,7 @@ function ComboSuggestions({ cartIds, onAdd }: { cartIds: string[]; onAdd: (p: Pr
 // ─── POS Main ─────────────────────────────────────────────────────
 export default function POSPage() {
   const qc = useQueryClient();
+  const libre = usePuede()('sales:override'); // cambiar precio y descuento: solo el administrador
   const [activeTab, setActiveTab] = useState<'venta' | 'historial'>('venta');
   // la venta en curso sobrevive a salir de la pantalla (ver lib/borradores.ts)
   const [cart, setCart] = useBorrador<CartItem[]>('pos:carrito', []);
@@ -856,8 +859,8 @@ export default function POSPage() {
         items: cart.map((i) => ({
           product_id: i.product.id,
           quantity: i.quantity,
-          unit_price: i.unit_price,
-          discount: i.discount,
+          // sin permiso no se manda: la API toma el precio vigente del catálogo
+          ...(libre ? { unit_price: i.unit_price, discount: i.discount } : {}),
         })),
         payments: payments
           .filter((p) => parseFloat(p.amount) > 0)
@@ -958,6 +961,10 @@ export default function POSPage() {
                         <div className="flex-1 min-w-0">
                           <div className="font-medium text-sm leading-tight">{item.product.name}</div>
                           <div className="text-xs text-muted-foreground font-mono">{item.product.sku}</div>
+                          {!libre ? (
+                            // colaborador: precio del catálogo, sin descuento a mano (la API tampoco lo deja)
+                            <div className="text-sm mt-1 font-medium">{formatCurrency(item.unit_price)}</div>
+                          ) : (
                           <div className="flex gap-2 mt-2">
                             {/* Price input */}
                             <div className="flex flex-col gap-0.5">
@@ -980,6 +987,7 @@ export default function POSPage() {
                               />
                             </div>
                           </div>
+                          )}
                         </div>
                         {/* Qty + Total + Remove */}
                         <div className="flex flex-col items-end gap-2 shrink-0">

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
@@ -9,7 +10,7 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db import get_db
+from app.db import AsyncSessionLocal, get_db
 from app.models.auth import User
 from app.security import decode_token
 
@@ -49,18 +50,50 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 DBSession = Annotated[AsyncSession, Depends(get_db)]
 
 
-def require_permission(permission: str):
-    """Factory de dependencia para RBAC."""
+def require_permission(*permissions: str):
+    """Factory de dependencia para RBAC. Con varios permisos basta con tener UNO."""
 
     async def _check(user: CurrentUser) -> User:
-        if not user.has_permission(permission):
+        if not any(user.has_permission(p) for p in permissions):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Permiso requerido: {permission}",
+                detail=f"Permiso requerido: {' o '.join(permissions)}",
             )
         return user
 
     return _check
+
+
+# Costos y márgenes: solo los ve quien puede ponerle precio a un producto
+# (catalog:write). El público de la tienda y el colaborador de caja no.
+# 14-dic-2026: /v1/products, sin sesión, le mostraba a cualquiera el costo de cada producto.
+ver_costos: ContextVar[bool] = ContextVar("ver_costos", default=False)
+
+
+async def marcar_costos(token: Annotated[str | None, Depends(oauth2_scheme)]) -> None:
+    """Dependencia de router: deja dicho en `ver_costos` si quien pregunta puede ver costos.
+
+    Es async a propósito: así corre en la misma tarea que serializa la respuesta.
+    """
+    ver_costos.set(False)
+    if not token:
+        return
+    try:
+        payload = decode_token(token)
+        if payload.get("type") != "access" or payload.get("scope"):
+            return
+        user_id = payload["sub"]
+    except (ValueError, KeyError):
+        return
+    async with AsyncSessionLocal() as db:
+        user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+        if user is not None and user.is_active and user.has_permission("catalog:write"):
+            ver_costos.set(True)
+
+
+def sin_costo(valor):
+    """Para field_serializer: el valor si quien pregunta puede ver costos, si no None."""
+    return valor if ver_costos.get() else None
 
 
 async def require_superadmin(user: CurrentUser) -> User:

@@ -6,7 +6,9 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_serializer
+
+from app.deps import sin_costo
 
 
 class OrderItemIn(BaseModel):
@@ -47,6 +49,10 @@ class OrderItemOut(BaseModel):
     unit_cost: Decimal
     discount: Decimal
     line_total: Decimal
+
+    @field_serializer("unit_cost")
+    def _ocultar_costo(self, v):
+        return sin_costo(v)
 
 
 class PaymentOut(BaseModel):

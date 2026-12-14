@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ScanLine, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { products } from '@/lib/api';
+import { usePuede } from '@/lib/auth-store';
 // Códigos de barras del producto: se pasa la pistola una vez y queda guardado.
 // Va fuera del <form> del producto: la pistola termina con Enter y ahí guardaría
 // la ficha entera.
@@ -12,6 +13,7 @@ const ORIGEN: Record<string, string> = { lector: 'lector', xml: 'factura', ficha
 
 export function CodigosBarras({ productId, autoFocus, onSaved }: { productId: string; autoFocus?: boolean; onSaved?: () => void }) {
   const qc = useQueryClient();
+  const puedeQuitar = usePuede()('catalog:write'); // el colaborador agrega, no quita
   const [code, setCode] = useState('');
   const key = ['product-barcodes', productId];
   const { data: codigos } = useQuery({ queryKey: key, queryFn: () => products.barcodes(productId) });
@@ -65,14 +67,14 @@ export function CodigosBarras({ productId, autoFocus, onSaved }: { productId: st
             <span key={c.code} className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/40 pl-2 pr-1 py-0.5 text-xs font-mono">
               {c.code}
               <span className="font-sans text-muted-foreground">· {ORIGEN[c.source] ?? c.source}</span>
-              <button
+              {puedeQuitar && <button
                 type="button"
                 aria-label={`Quitar ${c.code}`}
                 onClick={() => confirm(`¿Quitar el código ${c.code}?`) && delMut.mutate(c.code)}
                 className="p-0.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
               >
                 <X className="h-3 w-3" />
-              </button>
+              </button>}
             </span>
           ))}
         </div>

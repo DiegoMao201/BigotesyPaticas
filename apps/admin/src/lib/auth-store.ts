@@ -26,3 +26,10 @@ export const useAuth = create<AuthState>()(
     { name: 'bp_admin_session' },
   ),
 );
+
+/** ¿El usuario de la sesión tiene este permiso? (superadmin: todos). Para esconder lo que no puede usar;
+ *  quien de verdad lo impide es la API. */
+export function usePuede() {
+  const user = useAuth((s) => s.user);
+  return (perm: string) => !!user && (user.is_superadmin || (user.permissions ?? []).includes(perm));
+}

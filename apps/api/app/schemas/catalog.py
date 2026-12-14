@@ -6,7 +6,9 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
+
+from app.deps import sin_costo
 
 
 class BrandOut(BaseModel):
@@ -119,6 +121,10 @@ class ProductOut(ProductBase):
     rating_count: int = 0
     rating_distribution: dict | None = None
     recent_reviews: list[RecentReviewOut] = []
+
+    @field_serializer("cost", "margin_pct")
+    def _ocultar_costo(self, v):
+        return sin_costo(v)
 
     @model_validator(mode="after")
     def _sync_image_url(self) -> ProductOut:

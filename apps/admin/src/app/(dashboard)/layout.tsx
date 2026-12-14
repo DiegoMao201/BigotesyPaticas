@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { Menu, X } from 'lucide-react';
-import { Sidebar } from '@/components/sidebar';
+import { Sidebar, pantallaPermitida } from '@/components/sidebar';
 import { PendingPortalOrdersAlert } from '@/components/PendingPortalOrdersAlert';
 import { PendingAppointmentsAlert } from '@/components/PendingAppointmentsAlert';
 import { WhatsAppAlert } from '@/components/WhatsAppAlert';
@@ -13,11 +13,17 @@ import { useAuth } from '@/lib/auth-store';
 export default function DashboardLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const token = useAuth((s) => s.token);
+  const user = useAuth((s) => s.user);
+  const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const jefe = !!user?.is_superadmin;
+  const permitida = pantallaPermitida(pathname, user);
 
   useEffect(() => {
     if (!token) router.replace('/login');
-  }, [token, router]);
+    // colaborador: si entra a una pantalla que no es suya (el inicio es /dashboard), va a la caja
+    else if (user && !permitida) router.replace('/pos');
+  }, [token, user, permitida, router]);
 
   useEffect(() => {
     if (!token) setMobileOpen(false);
@@ -25,9 +31,9 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-screen bg-background">
-      {token && <PendingPortalOrdersAlert />}
-      {token && <PendingAppointmentsAlert />}
-      {token && <WhatsAppAlert />}
+      {token && jefe && <PendingPortalOrdersAlert />}
+      {token && jefe && <PendingAppointmentsAlert />}
+      {token && jefe && <WhatsAppAlert />}
       <WhatsAppLinkInterceptor />
       <Sidebar />
 
@@ -45,7 +51,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
         </header>
 
         <main className="overflow-x-hidden">
-          <div className="container max-w-7xl px-3 sm:px-6 py-4 sm:py-8 animate-slide-up">{children}</div>
+          <div className="container max-w-7xl px-3 sm:px-6 py-4 sm:py-8 animate-slide-up">{user && !permitida ? null : children}</div>
         </main>
       </div>
 

@@ -55,6 +55,30 @@ def create_app() -> FastAPI:
                 )
 
     app.add_middleware(_ErrorLegible)
+
+    # Bitácora de colaboradores (14-dic-2026): toda petición del admin que cambia algo queda
+    # anotada con quién, qué, resultado e IP. Se anota después de responder, sin demorar.
+    class _Actividad(BaseHTTPMiddleware):
+        async def dispatch(self, request: Request, call_next):
+            response = await call_next(request)
+            auth = request.headers.get("authorization", "")
+            if (
+                request.method in ("POST", "PUT", "PATCH", "DELETE")
+                and request.url.path.startswith("/v1/")
+                and auth[:7].lower() == "bearer "
+            ):
+                from app.services.actividad import anotar_peticion, ip_de
+
+                tarea = asyncio.create_task(
+                    anotar_peticion(auth[7:], request.method, request.url.path,
+                                    response.status_code, ip_de(request.headers))
+                )
+                _tareas.add(tarea)
+                tarea.add_done_callback(_tareas.discard)
+            return response
+
+    _tareas: set = set()
+    app.add_middleware(_Actividad)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins_list,

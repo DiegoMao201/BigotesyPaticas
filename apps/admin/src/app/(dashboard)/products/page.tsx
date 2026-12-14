@@ -17,6 +17,7 @@ import { Pagination } from '@/components/ui/pagination';
 import { Dialog, DialogBody, DialogFooter } from '@/components/ui/dialog';
 
 import { formatCurrency } from '@/lib/utils';
+import { usePuede } from '@/lib/auth-store';
 
 // P4: margen real y alerta de venta por debajo del costo
 function renderMargin(p: Product) {
@@ -37,6 +38,7 @@ function renderMargin(p: Product) {
 
 export default function ProductsPage() {
   const qc = useQueryClient();
+  const edita = usePuede()('catalog:write'); // el colaborador consulta y asocia códigos, no edita
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [filterPublished, setFilterPublished] = useState<string>('all');
@@ -68,6 +70,7 @@ export default function ProductsPage() {
   const { data: suppliersData } = useQuery({
     queryKey: ['suppliers-all'],
     queryFn: () => suppliers.list({ is_active: true, page_size: 200 }),
+    enabled: edita, // proveedores: solo quien compra
   });
   const supplierList = suppliersData?.items ?? [];
 
@@ -144,7 +147,7 @@ export default function ProductsPage() {
             {data?.total ?? 0} productos · {data?.items.filter((p) => p.is_published).length ?? 0} publicados
           </p>
         </div>
-        <div className="flex gap-2 flex-wrap">
+        {edita && <div className="flex gap-2 flex-wrap">
           <Button variant="outline" onClick={handleExport} disabled={exporting}>
             <Download className="h-4 w-4" /> {exporting ? 'Exportando…' : 'Exportar Excel'}
           </Button>
@@ -155,7 +158,7 @@ export default function ProductsPage() {
           <Button onClick={() => setOpenCreate(true)}>
             <Plus className="h-4 w-4" /> Nuevo producto
           </Button>
-        </div>
+        </div>}
       </div>
 
       {/* Filtros */}
@@ -174,11 +177,11 @@ export default function ProductsPage() {
           <option value="published">Publicados</option>
           <option value="draft">Borradores</option>
         </Select>
-        <Select value={filterSupplier} onChange={(e) => { setFilterSupplier(e.target.value); setPage(1); }} className="w-52">
+        {edita && <Select value={filterSupplier} onChange={(e) => { setFilterSupplier(e.target.value); setPage(1); }} className="w-52">
           <option value="all">Todos los proveedores</option>
           <option value="none">⚠️ Sin proveedor</option>
           {supplierList.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </Select>
+        </Select>}
         <Button variant={sinCodigo ? 'default' : 'outline'} size="sm" onClick={() => { setSinCodigo(!sinCodigo); setPage(1); }}>
           <ScanLine className="w-4 h-4 mr-1" /> Sin código de barras
         </Button>
@@ -202,9 +205,9 @@ export default function ProductsPage() {
                   <th className="text-left p-4">Producto</th>
                   <th className="text-left p-4">SKU</th>
                   <th className="text-left p-4">Proveedor</th>
-                  <th className="text-right p-4">Costo</th>
+                  {edita && <th className="text-right p-4">Costo</th>}
                   <th className="text-right p-4">Precio</th>
-                  <th className="text-center p-4">Margen</th>
+                  {edita && <th className="text-center p-4">Margen</th>}
                   <th className="text-center p-4">Estado</th>
                   <th className="text-center p-4">Acciones</th>
                 </tr>
@@ -243,9 +246,9 @@ export default function ProductsPage() {
                         </span>
                       )}
                     </td>
-                    <td className="p-4 text-right text-muted-foreground">{formatCurrency(p.cost)}</td>
+                    {edita && <td className="p-4 text-right text-muted-foreground">{formatCurrency(p.cost)}</td>}
                     <td className="p-4 text-right font-semibold">{formatCurrency(p.price)}</td>
-                    <td className="p-4 text-center">{renderMargin(p)}</td>
+                    {edita && <td className="p-4 text-center">{renderMargin(p)}</td>}
                     <td className="p-4 text-center">
                       <Badge variant={p.is_published ? 'success' : 'neutral'}>
                         {p.is_published ? 'Publicado' : 'Borrador'}
@@ -260,6 +263,7 @@ export default function ProductsPage() {
                         >
                           <ScanLine className="w-3.5 h-3.5" />
                         </button>
+                        {edita && <>
                         <button
                           title="Editar"
                           onClick={() => setEditProduct(p)}
@@ -288,6 +292,7 @@ export default function ProductsPage() {
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
+                        </>}
                       </div>
                     </td>
                   </tr>

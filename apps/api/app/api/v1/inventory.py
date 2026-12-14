@@ -6,16 +6,16 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_serializer
 from sqlalchemy import and_, case, func, select
 
-from app.deps import CurrentUser, DBSession, require_permission
+from app.deps import CurrentUser, DBSession, marcar_costos, require_permission, sin_costo
 from app.models.catalog import Product, ProductBarcode
 from app.models.inventory import Stock, StockLocation, StockMovement
 from app.models.sales import Order
 from app.services.busqueda import filtro_busqueda
 
-router = APIRouter(prefix="/inventory", tags=["inventory"])
+router = APIRouter(prefix="/inventory", tags=["inventory"], dependencies=[Depends(marcar_costos)])
 
 
 class StockOut(BaseModel):
@@ -247,6 +247,10 @@ class StockRowOut(BaseModel):
     stock_value_cost: float
     stock_value_price: float
 
+    @field_serializer("cost", "margin_pct", "stock_value_cost")
+    def _costo(self, v):
+        return sin_costo(v)
+
 
 class StockListResponse(BaseModel):
     items: list[StockRowOut]
@@ -258,8 +262,12 @@ class StockListResponse(BaseModel):
     out_of_stock: int
     low_stock: int
 
+    @field_serializer("total_value_cost")
+    def _costo(self, v):
+        return sin_costo(v)
 
-@router.get("/stock", response_model=StockListResponse)
+
+@router.get("/stock", response_model=StockListResponse, dependencies=[Depends(require_permission("inventory:read"))])
 async def list_stock(
     db: DBSession,
     user: CurrentUser,
@@ -401,6 +409,11 @@ class MovementOut(BaseModel):
     quantity_after: int
     unit_cost: float | None = None
     reference_type: str | None = None
+
+    @field_serializer("unit_cost")
+    def _costo(self, v):
+        return sin_costo(v)
+
     reference_id: str | None = None
     order_number: str | None = None  # nro de factura cuando movement_type = SALE
     notes: str | None = None
@@ -408,7 +421,7 @@ class MovementOut(BaseModel):
     created_by: str | None = None
 
 
-@router.get("/movements", response_model=dict)
+@router.get("/movements", response_model=dict, dependencies=[Depends(require_permission("inventory:read"))])
 async def list_movements(
     db: DBSession,
     user: CurrentUser,
@@ -518,7 +531,7 @@ async def update_product_pricing(
 # ─── Analytics: movements per product, ABC, reorder suggestions ───
 
 
-@router.get("/movements/by-product/{product_id}")
+@router.get("/movements/by-product/{product_id}", dependencies=[Depends(require_permission("inventory:read"))])
 async def product_movements(
     product_id: uuid.UUID,
     db: DBSession,
@@ -558,7 +571,7 @@ async def product_movements(
     }
 
 
-@router.get("/analytics/velocity")
+@router.get("/analytics/velocity", dependencies=[Depends(require_permission("inventory:adjust"))])
 async def velocity_analysis(
     db: DBSession,
     user: CurrentUser,
@@ -715,7 +728,7 @@ async def velocity_analysis(
     }
 
 
-@router.get("/export/excel")
+@router.get("/export/excel", dependencies=[Depends(require_permission("inventory:adjust"))])
 async def export_inventory_excel(db: DBSession, user: CurrentUser):
     """Descarga inventario completo como Excel (xlsxwriter)."""
     import io

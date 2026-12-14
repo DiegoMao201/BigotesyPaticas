@@ -24,6 +24,7 @@ import { Badge } from '@/components/ui/badge';
 import { Pagination } from '@/components/ui/pagination';
 import { Dialog, DialogBody, DialogFooter } from '@/components/ui/dialog';
 import { CodigosBarras } from '@/components/CodigosBarras';
+import { usePuede } from '@/lib/auth-store';
 
 type SortField = 'quantity' | 'cost' | 'price' | 'margin_pct' | 'stock_value_price' | 'stock_value_cost' | 'name';
 type SortDir = 'asc' | 'desc';
@@ -53,6 +54,9 @@ function SortTh({
 
 export default function InventoryPage() {
   const qc = useQueryClient();
+  const puede = usePuede();
+  const verCosto = puede('catalog:write'); // costos y márgenes: solo quien pone precios
+  const ajusta = puede('inventory:adjust'); // ajustar stock, análisis y Excel con costos
   // la vista (pestaña, búsqueda) se recuerda; el ajuste a medias cuenta como borrador
   const [tab, setTab] = useBorrador<'stock' | 'movements' | 'alerts' | 'analytics' | 'conteo' | 'ajustes'>('vista:inventario:tab', 'stock');
   const [page, setPage] = useState(1);
@@ -191,30 +195,30 @@ export default function InventoryPage() {
           <div className="text-2xl font-bold font-display">{stockData?.total || 0}</div>
           <div className="text-xs text-muted-foreground mt-1">{stockData?.out_of_stock ?? 0} sin stock · {stockData?.low_stock ?? 0} bajo</div>
         </Card>
-        <Card className="p-4">
+        {verCosto && <Card className="p-4">
           <div className="flex items-center justify-between mb-1"><span className="text-xs text-muted-foreground uppercase">Valor costo</span><DollarSign className="w-4 h-4 text-muted-foreground" /></div>
           <div className="text-2xl font-bold font-display">{formatCurrency(totalCost)}</div>
           <div className="text-xs text-muted-foreground mt-1">Capital invertido</div>
-        </Card>
+        </Card>}
         <Card className="p-4">
           <div className="flex items-center justify-between mb-1"><span className="text-xs text-muted-foreground uppercase">Valor venta</span><ShoppingBag className="w-4 h-4 text-emerald-600" /></div>
           <div className="text-2xl font-bold font-display text-emerald-600">{formatCurrency(totalPrice)}</div>
           <div className="text-xs text-muted-foreground mt-1">Si se vende todo</div>
         </Card>
-        <Card className="p-4">
+        {verCosto && <Card className="p-4">
           <div className="flex items-center justify-between mb-1"><span className="text-xs text-muted-foreground uppercase">Margen global</span><TrendingUp className="w-4 h-4 text-brand-600" /></div>
           <div className={`text-2xl font-bold font-display ${Number(potentialMargin) >= 30 ? 'text-emerald-600' : 'text-amber-600'}`}>{potentialMargin}%</div>
           <div className="text-xs text-muted-foreground mt-1">Margen portafolio</div>
-        </Card>
+        </Card>}
       </div>
 
       <div className="flex gap-1 border-b border-border overflow-x-auto">
-        {[{ id: 'stock', label: 'Stock & Precios', icon: Package }, { id: 'alerts', label: `Alertas (${critical.length + low.length})`, icon: AlertTriangle }, { id: 'movements', label: 'Movimientos', icon: History }, { id: 'analytics', label: 'Análisis IA', icon: Sparkles }, { id: 'ajustes', label: 'Ajustes', icon: SlidersHorizontal }, { id: 'conteo', label: 'Conteo Físico', icon: ClipboardList }].map((t) => (
+        {[{ id: 'stock', label: 'Stock & Precios', icon: Package }, { id: 'alerts', label: `Alertas (${critical.length + low.length})`, icon: AlertTriangle }, { id: 'movements', label: 'Movimientos', icon: History }, { id: 'analytics', label: 'Análisis IA', icon: Sparkles }, { id: 'ajustes', label: 'Ajustes', icon: SlidersHorizontal }, { id: 'conteo', label: 'Conteo Físico', icon: ClipboardList }].filter((t) => ajusta || !['analytics', 'ajustes'].includes(t.id)).map((t) => (
           <button key={t.id} onClick={() => setTab(t.id as 'stock' | 'movements' | 'alerts' | 'analytics' | 'conteo' | 'ajustes')} className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap ${tab === t.id ? 'border-brand-500 text-brand-600' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
             <t.icon className="w-4 h-4" /> {t.label}
           </button>
         ))}
-        <Button
+        {ajusta && <Button
           variant="outline"
           size="sm"
           className="ml-auto"
@@ -234,7 +238,7 @@ export default function InventoryPage() {
           }}
         >
           <Download className="w-4 h-4 mr-1" />Excel
-        </Button>
+        </Button>}
       </div>
 
       {tab === 'stock' && (
@@ -262,9 +266,9 @@ export default function InventoryPage() {
                     <SortTh field="name" label="Producto" current={sortBy} dir={sortDir} onSort={handleSort} className="text-left min-w-[180px]" />
                     <SortTh field="quantity" label="Stock" current={sortBy} dir={sortDir} onSort={handleSort} className="text-right" />
                     <th className="text-right px-3 py-3">Disp.</th>
-                    <SortTh field="cost" label="Costo" current={sortBy} dir={sortDir} onSort={handleSort} className="text-right" />
+                    {verCosto && <SortTh field="cost" label="Costo" current={sortBy} dir={sortDir} onSort={handleSort} className="text-right" />}
                     <SortTh field="price" label="Precio V." current={sortBy} dir={sortDir} onSort={handleSort} className="text-right" />
-                    <SortTh field="margin_pct" label="Margen" current={sortBy} dir={sortDir} onSort={handleSort} className="text-right" />
+                    {verCosto && <SortTh field="margin_pct" label="Margen" current={sortBy} dir={sortDir} onSort={handleSort} className="text-right" />}
                     <SortTh field="stock_value_price" label="Val. Stock" current={sortBy} dir={sortDir} onSort={handleSort} className="text-right" />
                     <th className="text-center px-3 py-3 min-w-[90px]">Acciones</th>
                   </tr>
@@ -287,19 +291,19 @@ export default function InventoryPage() {
                           <Badge variant={s.quantity <= 0 ? 'danger' : s.quantity < 5 ? 'warning' : 'success'}>{s.quantity}</Badge>
                         </td>
                         <td className="px-3 py-2 text-right font-semibold">{s.available}</td>
-                        <td className="px-3 py-2 text-right">
+                        {verCosto && <td className="px-3 py-2 text-right">
                           {isEditing ? (
                             <input ref={editCostRef} type="number" className="w-28 text-right border border-brand-400 rounded px-2 py-1 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand-400" value={editing!.cost} onChange={(e) => setEditing({ ...editing!, cost: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') saveEdit(); if (e.key === 'Escape') setEditing(null); }} />
                           ) : <span className="text-muted-foreground">{formatCurrency(s.cost)}</span>}
-                        </td>
+                        </td>}
                         <td className="px-3 py-2 text-right">
                           {isEditing ? (
                             <input type="number" className="w-28 text-right border border-brand-400 rounded px-2 py-1 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand-400" value={editing!.price} onChange={(e) => setEditing({ ...editing!, price: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') saveEdit(); if (e.key === 'Escape') setEditing(null); }} />
                           ) : <span className="font-semibold">{formatCurrency(s.price)}</span>}
                         </td>
-                        <td className="px-3 py-2 text-right">
+                        {verCosto && <td className="px-3 py-2 text-right">
                           <span className={`text-xs ${marginColor(liveMargin)}`}>{liveMargin !== null ? `${Number(liveMargin).toFixed(1)}%` : '—'}</span>
-                        </td>
+                        </td>}
                         <td className="px-3 py-2 text-right text-emerald-700 font-semibold text-xs">{formatCurrency(s.stock_value_price)}</td>
                         <td className="px-3 py-2 text-center">
                           {isEditing ? (
@@ -310,8 +314,8 @@ export default function InventoryPage() {
                           ) : (
                             <div className="flex items-center justify-center gap-1">
                               <button onClick={() => setEscanear(s)} className="p-1.5 rounded text-muted-foreground hover:text-brand-600 hover:bg-brand-50 transition" title="Código de barras"><ScanLine className="w-3.5 h-3.5" /></button>
-                              <button onClick={() => startEdit(s)} className="p-1.5 rounded text-muted-foreground hover:text-brand-600 hover:bg-brand-50 transition" title="Editar precios"><Edit2 className="w-3.5 h-3.5" /></button>
-                              <button onClick={() => { setAdjustRow(s); setAdjustDelta(''); setAdjustNotes(''); }} className="p-1.5 rounded text-muted-foreground hover:text-amber-600 hover:bg-amber-50 transition" title="Ajustar stock"><ArrowUpDown className="w-3.5 h-3.5" /></button>
+                              {puede('inventory:write') && <button onClick={() => startEdit(s)} className="p-1.5 rounded text-muted-foreground hover:text-brand-600 hover:bg-brand-50 transition" title="Editar precios"><Edit2 className="w-3.5 h-3.5" /></button>}
+                              {ajusta && <button onClick={() => { setAdjustRow(s); setAdjustDelta(''); setAdjustNotes(''); }} className="p-1.5 rounded text-muted-foreground hover:text-amber-600 hover:bg-amber-50 transition" title="Ajustar stock"><ArrowUpDown className="w-3.5 h-3.5" /></button>}
                             </div>
                           )}
                         </td>
@@ -506,11 +510,11 @@ export default function InventoryPage() {
         );
       })()}
 
-      {tab === 'analytics' && <AnalyticsTab />}
+      {tab === 'analytics' && ajusta && <AnalyticsTab />}
 
-      {tab === 'ajustes' && <AjustesTab />}
+      {tab === 'ajustes' && ajusta && <AjustesTab />}
 
-      {tab === 'conteo' && <ConteoTab />}
+      {tab === 'conteo' && <div className="space-y-6"><ConteoColaborador />{ajusta && <ConteoTab />}</div>}
 
       {/* Modal vista rápida de venta desde movimientos */}
       {previewOrderNum && (
@@ -1115,6 +1119,151 @@ function AnalyticsTab() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Contar con la pistola — lo que usa el colaborador (y Diego si quiere) en la tienda.
+// A ciegas: no muestra cuánto dice el sistema, así se cuenta de verdad. Diego ve las
+// diferencias en la sesión de abajo y las aplica; el colaborador no puede aplicar.
+// ─────────────────────────────────────────────────────────────
+function ConteoColaborador() {
+  const qc = useQueryClient();
+  const [cantidad, setCantidad] = useState('1');
+  const [codigo, setCodigo] = useState('');
+  const [buscar, setBuscar] = useState('');
+  const [ultimo, setUltimo] = useState<{ sku: string; nombre: string; contado: number } | null>(null);
+  const [corregir, setCorregir] = useState('');
+  const pistolaRef = useRef<HTMLInputElement>(null);
+
+  const { data: sesiones } = useQuery({ queryKey: ['inventory-counts'], queryFn: () => inventoryCounts.list() });
+  const abierta = sesiones?.items.find((s) => s.status === 'draft' || s.status === 'in_progress');
+  const { data: detalle } = useQuery({
+    queryKey: ['inventory-counts', abierta?.id],
+    queryFn: () => inventoryCounts.get(abierta!.id),
+    enabled: !!abierta,
+  });
+  const { data: encontrados } = useQuery({
+    queryKey: ['conteo-buscar', buscar],
+    queryFn: () => inventory.list({ q: buscar, page_size: 8 }),
+    enabled: buscar.trim().length >= 2,
+  });
+
+  const empezar = useMutation({
+    mutationFn: () => inventoryCounts.create({ name: `Conteo ${new Date().toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' })}` }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['inventory-counts'] }); toast.success('Conteo abierto: ya puedes pasar la pistola'); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const contar = useMutation({
+    mutationFn: (p: { codigo: string; cantidad: number; sumar: boolean }) => inventoryCounts.contar(abierta!.id, p),
+    onSuccess: (r) => {
+      setUltimo({ sku: r.sku, nombre: r.nombre, contado: r.contado });
+      setCodigo(''); setCantidad('1'); setBuscar(''); setCorregir('');
+      qc.invalidateQueries({ queryKey: ['inventory-counts', abierta?.id] });
+      qc.invalidateQueries({ queryKey: ['inventory-counts'] });
+      pistolaRef.current?.focus();
+    },
+    onError: (e: Error) => { toast.error(e.message); setCodigo(''); pistolaRef.current?.focus(); },
+  });
+  const n = Math.max(1, parseInt(cantidad) || 1);
+
+  if (!abierta) {
+    return (
+      <Card className="p-6 text-center space-y-3">
+        <ScanLine className="w-10 h-10 mx-auto text-brand-500" />
+        <p className="font-semibold">No hay un conteo abierto</p>
+        <p className="text-sm text-muted-foreground">Ábrelo y pasa la pistola por cada producto de la estantería. Puedes contar por partes, varios días.</p>
+        <Button onClick={() => empezar.mutate()} disabled={empezar.isPending}>
+          <PlayCircle className="w-4 h-4 mr-1" /> {empezar.isPending ? 'Abriendo…' : 'Empezar conteo'}
+        </Button>
+      </Card>
+    );
+  }
+
+  const contados = (detalle?.items ?? []).filter((i) => i.counted_qty !== null);
+  return (
+    <Card className="p-5 space-y-4">
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <h2 className="text-lg font-semibold flex items-center gap-2"><ScanLine className="w-5 h-5 text-brand-600" /> Contar con la pistola</h2>
+        <span className="text-xs text-muted-foreground">{abierta.name} · {contados.length} productos contados</span>
+      </div>
+
+      <div className="flex gap-2 items-end flex-wrap">
+        <label className="text-xs font-medium">
+          Cantidad
+          <Input type="number" min={1} value={cantidad} onChange={(e) => setCantidad(e.target.value)} className="w-20 h-12 text-lg text-center mt-1" />
+        </label>
+        <div className="flex-1 min-w-[220px]">
+          <label className="text-xs font-medium">Código de barras</label>
+          <input
+            ref={pistolaRef}
+            autoFocus
+            autoComplete="off"
+            inputMode="numeric"
+            value={codigo}
+            disabled={contar.isPending}
+            onChange={(e) => setCodigo(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || !codigo.trim()) return;
+              e.preventDefault();
+              contar.mutate({ codigo: codigo.trim(), cantidad: n, sumar: true });
+            }}
+            placeholder="Pasa la pistola: suma la cantidad de la izquierda"
+            className="w-full h-12 mt-1 px-3 rounded-lg border-2 border-brand-300 bg-brand-50/30 text-lg focus:outline-none focus:ring-2 focus:ring-brand-400"
+          />
+        </div>
+      </div>
+      <p className="text-xs text-muted-foreground -mt-2">Si son varias unidades iguales, escribe la cantidad (ej. 12) y pasa la pistola una sola vez.</p>
+
+      {ultimo && (
+        <div className="rounded-xl border-2 border-emerald-300 bg-emerald-50 p-4 flex items-center justify-between gap-3 flex-wrap">
+          <div className="min-w-0">
+            <div className="font-semibold truncate">{ultimo.nombre}</div>
+            <div className="text-xs text-muted-foreground font-mono">{ultimo.sku}</div>
+          </div>
+          <div className="text-3xl font-bold text-emerald-700">{ultimo.contado}</div>
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <Input type="number" min={0} value={corregir} onChange={(e) => setCorregir(e.target.value)} placeholder="Total real" className="w-28" />
+            <Button variant="outline" size="sm" disabled={corregir === '' || contar.isPending}
+              onClick={() => contar.mutate({ codigo: ultimo.sku, cantidad: Math.max(0, parseInt(corregir) || 0), sumar: false })}>
+              Corregir total
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <div>
+        <label className="text-xs font-medium">¿No tiene código o no lo lee? Búscalo por nombre</label>
+        <Input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Ej: churu atún" className="mt-1" />
+        {!!encontrados?.items.length && buscar.trim().length >= 2 && (
+          <div className="mt-1 rounded-lg border border-border divide-y divide-border">
+            {encontrados.items.map((p) => (
+              <button key={p.product_id} type="button" disabled={contar.isPending}
+                onClick={() => contar.mutate({ codigo: p.sku, cantidad: n, sumar: true })}
+                className="w-full text-left px-3 py-2 text-sm hover:bg-brand-50 flex justify-between gap-2">
+                <span className="truncate">{p.name}</span>
+                <span className="text-xs text-brand-600 shrink-0">+{n}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {contados.length > 0 && (
+        <details className="text-sm">
+          <summary className="cursor-pointer text-muted-foreground">Lo que llevas contado ({contados.length})</summary>
+          <div className="mt-2 max-h-72 overflow-y-auto divide-y divide-border rounded-lg border border-border">
+            {contados.map((i) => (
+              <div key={i.id} className="px-3 py-1.5 flex justify-between gap-2">
+                <span className="truncate">{i.product_name}</span>
+                <span className="font-semibold">{i.counted_qty}</span>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+      <p className="text-xs text-muted-foreground">Cuando termines, avísale a Diego: él revisa las diferencias y las aplica al inventario.</p>
+    </Card>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
 // Conteo Físico Tab
 // ─────────────────────────────────────────────────────────────────────────────
 

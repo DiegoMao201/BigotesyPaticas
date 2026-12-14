@@ -444,7 +444,8 @@ class ComboSuggestion(BaseModel):
 @router.get(
     "/frequently-bought",
     response_model=list[ComboSuggestion],
-    dependencies=[Depends(require_permission("analytics:read"))],
+    # el POS lo usa para sugerir combos: también quien factura
+    dependencies=[Depends(require_permission("analytics:read", "sales:write"))],
 )
 async def frequently_bought(
     db: DBSession,

@@ -17,7 +17,9 @@ from app.models.purchasing import Supplier, SupplierSkuMap
 
 # Router montado en /v1/suppliers (reemplaza el legacy de finance.py).
 # Para conservar el legacy: se monta finance.suppliers_router en /v1/suppliers-legacy.
-router = APIRouter(prefix="/suppliers", tags=["suppliers"])
+router = APIRouter(
+    prefix="/suppliers", tags=["suppliers"], dependencies=[Depends(require_permission("purchasing:read"))]
+)
 
 
 # ─── Schemas ────────────────────────────────────────────────────────
