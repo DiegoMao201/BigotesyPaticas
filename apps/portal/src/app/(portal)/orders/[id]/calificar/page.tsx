@@ -220,9 +220,9 @@ export default function CalificarPage() {
 
         {/* CTA Google Review */}
         <div className="w-full max-w-sm rounded-2xl bg-amber-50 border border-amber-200 p-5">
-          <p className="font-bold text-amber-900 text-sm mb-1">🌟 Gana 50 Puntos extra</p>
+          <p className="font-bold text-amber-900 text-sm mb-1">🌟 ¿Nos cuentas en Google?</p>
           <p className="text-amber-800 text-xs mb-3">
-            Déjanos una reseña en Google y te acreditamos 50 Puntos Bigotes adicionales.
+            Tu opinión en Google ayuda a otras familias de Pereira y Dosquebradas a encontrarnos.
           </p>
           <a
             href="https://g.page/r/CfL67OgLB-10EBM/review"

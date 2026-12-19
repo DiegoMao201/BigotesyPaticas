@@ -15,6 +15,7 @@ from fastapi.responses import Response
 from sqlalchemy import text
 
 from app.deps import DBSession
+from app.services.presentacion import contenido
 
 router = APIRouter(prefix="/v1/catalog", tags=["catalog-feed"])
 
@@ -184,37 +185,12 @@ def _titulo_limpio(nombre: str) -> str:
     return t[:150]
 
 
-_UNIDADES = re.compile(r"(\d+[.,]?\d*)\s*(kg|kilo|kilos|g|gr|grs|gramos|ml|l|lt|litro|litros|lb)\b", re.I)
-_NORMALIZA_UNIDAD = {"kilo": "kg", "kilos": "kg", "gr": "g", "grs": "g", "gramos": "g",
-                     "lt": "l", "litro": "l", "litros": "l", "lb": "lb"}
-
-
-# A kg o a litros siempre: la medida y su base tienen que ser de la misma magnitud
-# o Google rechaza el atributo, y en kg el precio es comparable entre presentaciones.
-_A_KG = {"kg": 1.0, "g": 0.001, "lb": 0.453592}
-_A_L = {"l": 1.0, "ml": 0.001}
-
-
 def _unidad_de_venta(texto: str) -> tuple[str, str] | None:
     """Contenido normalizado a kg o a l, para g:unit_pricing_measure. Con esto Google
-    muestra el precio por kilo y el producto se puede comparar con la competencia."""
-    m = _UNIDADES.search(texto or "")
-    if not m:
-        return None
-    uni = _NORMALIZA_UNIDAD.get(m.group(2).lower(), m.group(2).lower())
-    try:
-        f = float(m.group(1).replace(",", "."))
-    except ValueError:
-        return None
-    if f <= 0:
-        return None
-    if uni in _A_KG:
-        kg = f * _A_KG[uni]
-        return (f"{round(kg, 3):g}", "kg") if 0 < kg <= 200 else None
-    if uni in _A_L:
-        lt = f * _A_L[uni]
-        return (f"{round(lt, 3):g}", "l") if 0 < lt <= 200 else None
-    return None
+    muestra el precio por kilo y el producto se puede comparar con la competencia.
+    19-dic-2026: la lectura vive en services/presentacion y ya entiende "3k"."""
+    c = contenido(texto)
+    return (f"{c[0]:g}", c[1]) if c else None
 
 
 @router.get("/products.xml", include_in_schema=False)
@@ -392,7 +368,9 @@ async def products_feed_xml(db: DBSession) -> Response:
                 ET.SubElement(item, "g:product_highlight").text = beneficio[:150]
 
         # Precio por kilo/litro: deja el producto comparable con el de la competencia.
-        unidad = _unidad_de_venta(
+        # Nunca en MEDICAMENTOS: "Bravecto 10-20 Kg" es el peso del perro, no del producto
+        # (hasta el 19-dic Google recibía esas pipetas "por kilo").
+        unidad = None if cat_name == "MEDICAMENTOS" else _unidad_de_venta(
             (ec.get("detalles_tecnicos") or {}).get("presentacion") or p["name"]
         )
         if unidad:

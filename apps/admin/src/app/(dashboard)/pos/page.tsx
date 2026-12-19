@@ -67,7 +67,9 @@ function buildWhatsAppMsg(order: Order, customerName?: string): string {
     `💰 *Total:* *${formatCurrency(Number(order.grand_total))}*\n` +
     `💳 *Pago:* ${order.payment_method || order.payments?.[0]?.method || '—'}${changeStr}\n\n` +
     `¡Tus mascotas son lo más especial! 🐶🐱\n` +
-    `Gracias por confiar en nosotros. ¡Hasta pronto! 🐾✨`
+    `Gracias por confiar en nosotros. ¡Hasta pronto! 🐾✨\n\n` +
+    `⭐ ¿Cómo te atendimos? Tu opinión en Google nos ayuda a que más familias de Pereira y Dosquebradas nos encuentren. Te toma un minuto:\n` +
+    `https://g.page/r/CfL67OgLB-10EBM/review`
   );
 }
 

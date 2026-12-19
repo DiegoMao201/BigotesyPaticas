@@ -185,9 +185,8 @@ async def main():
             inserted += 1
             print(f"  ✨ Insertada: {reviewer} ({rating}⭐)")
 
-            # Acreditar puntos si hay match
-            if customer_id:
-                await award_gbp_points(conn, customer_id, gbp_id)
+            # Sin puntos por reseñas de Google (19-dic-2026): Google prohíbe
+            # incentivarlas y filtra las que detecta pagadas.
 
         # GUARDAR EL TOTAL REAL DE GOOGLE (24-sep-2026).
         # Places Details solo devuelve 5 resenas, asi que la cache nunca las

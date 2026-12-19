@@ -351,6 +351,9 @@ export const storeApi = {
       return r.new_slug;
     } catch { return null; }
   },
+  presentaciones: async (productId: string): Promise<Presentaciones | null> => {
+    try { return await get<Presentaciones>(`/v1/products/${productId}/presentaciones`); } catch { return null; }
+  },
   related: async (productId: string, limit = 4): Promise<Product[]> => {
     try { return await get<Product[]>(`/v1/products/${productId}/related?limit=${limit}`); } catch { return []; }
   },
@@ -423,3 +426,15 @@ export const storeApi = {
     try { return await get<CommunityComment[]>(`/v1/public/community/comments/${entityType}/${id}`); } catch { return []; }
   },
 };
+
+/** Datos de la tienda para la ficha: precio por kilo, otras presentaciones, vendidos. */
+export interface Presentaciones {
+  contenido: string | null;
+  precio_base: number | null;
+  base: 'kg' | 'l' | null;
+  vendidos_12m: number;
+  presentaciones: {
+    name: string; slug: string; price: number | null; contenido: string | null;
+    precio_base: number | null; in_stock: boolean; actual: boolean;
+  }[];
+}

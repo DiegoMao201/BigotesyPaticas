@@ -124,6 +124,86 @@ function CustomerSearch({ onSelect }: { onSelect: (c: CustomerOption) => void })
   );
 }
 
+// ── Pedir reseña en Google a los clientes frecuentes ─────────────────────────
+
+interface ClienteResena { id: string; nombre: string; telefono: string; compras: number; ultima: string | null }
+
+const RESENA_URL = 'https://g.page/r/CfL67OgLB-10EBM/review';
+
+function mensajeResena(nombre: string) {
+  const pila = nombre.trim().split(/\s+/)[0] || '';
+  return (
+    `¡Hola${pila ? ` ${pila}` : ''}! 🐾 Te escribe Diego, de Bigotes y Paticas.\n\n` +
+    `Gracias por seguir confiando en nosotros para tus peludos. ¿Me harías un favor? ` +
+    `Cuéntale a Google cómo te hemos atendido; así más familias de Pereira y Dosquebradas nos encuentran. Te toma un minuto:\n\n` +
+    `${RESENA_URL}\n\n¡Mil gracias! 💛`
+  );
+}
+
+function PedirResena() {
+  const qc = useQueryClient();
+  const [abierto, setAbierto] = useState(false);
+  const { data } = useQuery({
+    queryKey: ['pedir-resena'],
+    queryFn: () => api<ClienteResena[]>('/v1/admin/pedir-resena?limit=30'),
+  });
+  const marcar = useMutation({
+    mutationFn: ({ id, descartar }: { id: string; descartar: boolean }) =>
+      api(`/v1/admin/pedir-resena/${id}`, { method: 'POST', body: JSON.stringify({ descartar }) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['pedir-resena'] }),
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const lista = data ?? [];
+  if (lista.length === 0) return null;
+  const visibles = abierto ? lista : lista.slice(0, 5);
+
+  return (
+    <div className="rounded-2xl border border-brand-100 bg-brand-50/50 p-4 space-y-3">
+      <div>
+        <p className="font-semibold text-sm text-brand-800">⭐ Pide reseña en Google a tus clientes frecuentes</p>
+        <p className="text-xs text-muted-foreground mt-0.5">
+          Compraron 2 veces o más y volvieron hace poco. Un clic abre el WhatsApp con el mensaje listo y el cliente sale de la lista.
+          Sin puntos ni descuentos a cambio: Google lo prohíbe y borra esas reseñas. A familiares y empleados no se les pide.
+        </p>
+      </div>
+      <div className="divide-y divide-border rounded-xl border border-border bg-card">
+        {visibles.map((c) => (
+          <div key={c.id} className="flex items-center gap-3 px-3 py-2 text-sm">
+            <div className="flex-1 min-w-0">
+              <p className="font-medium truncate">{c.nombre}</p>
+              <p className="text-xs text-muted-foreground">
+                {c.compras} compras · última {c.ultima ? new Date(c.ultima).toLocaleDateString('es-CO', { day: '2-digit', month: 'short' }) : '—'}
+              </p>
+            </div>
+            <a
+              href={buildWhatsAppUrl(c.telefono, mensajeResena(c.nombre))}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => marcar.mutate({ id: c.id, descartar: false })}
+              className="px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white text-xs font-semibold shrink-0"
+            >
+              Pedir por WhatsApp
+            </a>
+            <button
+              type="button"
+              title="No pedirle (familiar, empleado o ya reseñó)"
+              onClick={() => marcar.mutate({ id: c.id, descartar: true })}
+              className="text-xs text-muted-foreground hover:text-foreground shrink-0"
+            >
+              Omitir
+            </button>
+          </div>
+        ))}
+      </div>
+      {lista.length > 5 && (
+        <button type="button" onClick={() => setAbierto((v) => !v)} className="text-xs font-medium text-brand-700">
+          {abierto ? 'Ver menos' : `Ver los ${lista.length}`}
+        </button>
+      )}
+    </div>
+  );
+}
+
 // ── GBP Review Card ──────────────────────────────────────────────────────────
 
 function GBPReviewCard({ review, onMatched }: { review: GBPReview; onMatched: () => void }) {
@@ -136,7 +216,7 @@ function GBPReviewCard({ review, onMatched }: { review: GBPReview; onMatched: ()
         body: JSON.stringify({ customer_id: selected!.id }),
       }),
     onSuccess: () => {
-      toast.success(`✅ Asignado a ${selected!.full_name} · +50 puntos acreditados`);
+      toast.success(`✅ Asociado a ${selected!.full_name}`);
       onMatched();
     },
     onError: (e: Error) => toast.error(e.message),
@@ -173,7 +253,7 @@ function GBPReviewCard({ review, onMatched }: { review: GBPReview; onMatched: ()
 
       {/* Asignar cliente */}
       <div className="space-y-2 pt-1">
-        <p className="text-xs font-semibold text-amber-800">Asignar a cliente para acreditar 50 puntos:</p>
+        <p className="text-xs font-semibold text-amber-800">Asociar a un cliente (sin puntos: Google prohíbe premiar reseñas):</p>
         <CustomerSearch onSelect={setSelected} />
         {selected && (
           <div className="flex items-center gap-2 p-2 rounded-lg bg-white border border-green-200 text-sm">
@@ -188,7 +268,7 @@ function GBPReviewCard({ review, onMatched }: { review: GBPReview; onMatched: ()
           onClick={() => matchMut.mutate()}
         >
           <Award className="w-4 h-4" />
-          {matchMut.isPending ? 'Asignando…' : 'Asignar + 50 puntos'}
+          {matchMut.isPending ? 'Asignando…' : 'Asociar al cliente'}
         </Button>
       </div>
     </div>
@@ -440,6 +520,8 @@ export default function ReviewsPage() {
         </Button>
       </div>
 
+      <PedirResena />
+
       {/* GBP unmatched section */}
       {gbpList.length > 0 && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 overflow-hidden">
@@ -453,7 +535,7 @@ export default function ReviewsPage() {
                 ⚠️ {gbpList.length} reseña{gbpList.length > 1 ? 's' : ''} de Google sin asignar a cliente
               </p>
               <p className="text-amber-700 text-xs mt-0.5">
-                Asígnalas manualmente para acreditar 50 puntos a cada cliente.
+                Asócialas al cliente que la escribió (ya no se dan puntos por reseñas de Google).
               </p>
             </div>
             <span className="text-amber-600 text-xs font-medium shrink-0 ml-4">

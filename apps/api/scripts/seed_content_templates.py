@@ -51,7 +51,7 @@ TEMPLATES = [
         "category": "review",
         "visual_style": "typographic",
         "visual_prompt_template": 'Editorial typography poster: large italic serif quotation "{review_quote_short}" rendered in deep teal #0d4a45 ink color on textured warm cream paper background, five hand-drawn golden ink stars #f5a641 below the quote, customer name "{customer_first_name}" and "Cliente verificado" in small sans-serif at bottom right, subtle golden paw print decoration in upper corner, Scandinavian minimalist poster aesthetic, centered balanced composition, fine paper texture grain visible, NO photos of people, NO icons of bowls or food, NO heart symbols, NO confetti, premium printed poster look, 1:1 ratio square',
-        "caption_template": '{review_intro}\n\n"{review_quote_full}"\n— {customer_first_name}, {customer_location}\n\n{response_or_thank_you}\n\n¿Tu mascota tiene una historia con nosotros? Contanos abajo o dejanos tu reseña en Google — sumás 50 Puntos Bigotes para tu próxima compra.\n\n🔗 g.page/r/CfL67OgLB-10EBM/review\n\n#BigotesYPaticasPereira #ClientesReales #ReseñasVerificadas',
+        "caption_template": '{review_intro}\n\n"{review_quote_full}"\n— {customer_first_name}, {customer_location}\n\n{response_or_thank_you}\n\n¿Tu mascota tiene una historia con nosotros? Contanos abajo o dejanos tu reseña en Google.\n\n🔗 g.page/r/CfL67OgLB-10EBM/review\n\n#BigotesYPaticasPereira #ClientesReales #ReseñasVerificadas',
         "hashtags_pool": ["#ClientesReales", "#ReseñasVerificadas", "#MascotasPereira"],
         "cta_type": "portal_signup",
     },

@@ -649,6 +649,99 @@ async def get_product_by_slug(slug: str, db: DBSession):
     return p_out
 
 
+@router.get("/{product_id}/presentaciones")
+async def presentaciones(product_id: uuid.UUID, db: DBSession):
+    """Lo que la ficha cuenta con datos de la tienda (19-dic-2026).
+
+    Desde el core update del 12-nov las fichas de producto bajaron de la posición 13 a
+    la 26: el texto era el mismo que tiene cualquier tienda. Esto es lo que solo esta
+    tienda sabe: precio por kilo, las otras presentaciones de la misma línea con su
+    precio por kilo, y cuántas unidades se vendieron en el último año.
+    """
+    from sqlalchemy import text as sql_text
+
+    from app.services.presentacion import contenido, etiqueta, linea
+
+    product = (
+        await db.execute(
+            select(Product).where(Product.id == product_id, Product.deleted_at.is_(None))
+        )
+    ).scalar_one_or_none()
+    if not product:
+        raise HTTPException(status_code=404, detail="Producto no encontrado")
+    categoria = (
+        await db.execute(select(Category.name).where(Category.id == product.category_id))
+    ).scalar_one_or_none() if product.category_id else None
+    medicamento = (categoria or "").upper() == "MEDICAMENTOS"
+
+    def por_base(nombre: str, precio) -> tuple[str | None, int | None, str | None]:
+        c = None if medicamento else contenido(nombre)
+        if not c or not precio:
+            return (etiqueta(nombre) if not medicamento else None), None, None
+        return etiqueta(nombre), round(float(precio) / c[0]), c[1]
+
+    mia = linea(product.name)
+    hermanos = []
+    if not medicamento and contenido(product.name):
+        primera = " ".join(mia.split()[:2])
+        candidatos = (
+            await db.execute(
+                select(Product)
+                .where(Product.deleted_at.is_(None), Product.is_published == True)  # noqa: E712
+                .where(Product.category_id == product.category_id)
+                .where(func.lower(Product.name).like(f"{primera}%"))
+                .limit(60)
+            )
+        ).scalars().all()
+        hermanos = [p for p in candidatos if linea(p.name) == mia and contenido(p.name)]
+
+    stock_map: dict = {}
+    if hermanos:
+        stock_map = {
+            r.product_id: int(r.qty or 0)
+            for r in (
+                await db.execute(
+                    select(Stock.product_id, func.sum(Stock.quantity).label("qty"))
+                    .where(Stock.product_id.in_([p.id for p in hermanos]))
+                    .group_by(Stock.product_id)
+                )
+            ).all()
+        }
+
+    vendidos = (
+        await db.execute(
+            sql_text(
+                "SELECT coalesce(sum(i.quantity), 0) FROM sales.order_items i "
+                "JOIN sales.orders o ON o.id = i.order_id "
+                "WHERE i.product_id = :p AND o.status <> 'cancelled' "
+                "AND o.occurred_at > now() - interval '365 days'"
+            ),
+            {"p": product_id},
+        )
+    ).scalar_one()
+
+    medida, precio_base, base = por_base(product.name, product.price)
+    lista = []
+    for p in sorted(hermanos, key=lambda p: contenido(p.name)[0]):
+        m, pb, _ = por_base(p.name, p.price)
+        lista.append({
+            "name": p.name,
+            "slug": p.slug,
+            "price": float(p.price) if p.price else None,
+            "contenido": m,
+            "precio_base": pb,
+            "in_stock": stock_map.get(p.id, 0) > 0,
+            "actual": p.id == product.id,
+        })
+    return {
+        "contenido": medida,
+        "precio_base": precio_base,
+        "base": base,
+        "vendidos_12m": int(vendidos or 0),
+        "presentaciones": lista if len(lista) > 1 else [],
+    }
+
+
 @router.get("/{product_id}/related", response_model=list[ProductOut])
 async def related_products(
     product_id: uuid.UUID,

@@ -554,19 +554,71 @@ async def gbp_match_customer(
     ).scalar_one_or_none()
     if not row:
         raise HTTPException(status_code=404, detail="Reseña GBP no encontrada")
+    # Sin puntos (19-dic-2026): Google prohíbe incentivar reseñas y filtra las
+    # que detecta pagadas. Solo se asocia la reseña al cliente.
     row.matched_customer_id = payload.customer_id
-    if row.points_credited == 0:
-        row.points_credited = 50
-        row.points_credited_at = datetime.now(UTC)
-        await award_points(
-            customer_id=payload.customer_id,
-            points=50,
-            reason="gbp_review",
-            reference_type="gbp_review",
-            reference_id=gbp_id,
-            description=f"Reseña en Google: {row.reviewer_name}",
-            db=db,
+    await db.commit()
+    return {"ok": True}
+
+
+# ── Pedir reseña en Google a los clientes frecuentes (19-dic-2026) ──────────
+# Seis semanas sin reseñas nuevas en la ficha. Los clientes que más vuelven son
+# los que con más gusto la escriben. Se pide por WhatsApp desde el admin, uno
+# por uno, y se anota en `extra` para no volver a pedírsela al mismo cliente.
+# Nunca a cambio de puntos: Google lo prohíbe y filtra esas reseñas.
+
+
+@admin_router.get("/pedir-resena")
+async def pedir_resena_cola(db: DBSession, limit: int = 30):
+    rows = (
+        await db.execute(
+            text(
+                """
+                SELECT c.id, c.full_name, c.phone, count(*) AS compras,
+                       max(o.occurred_at) AS ultima
+                FROM sales.orders o
+                JOIN crm.customers c ON c.id = o.customer_id
+                WHERE o.status <> 'cancelled'
+                  AND o.occurred_at > now() - interval '180 days'
+                  AND coalesce(c.phone, '') <> ''
+                  AND c.extra->>'resena_pedida_at' IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM catalog.gbp_reviews_cache g
+                                  WHERE g.matched_customer_id = c.id)
+                GROUP BY c.id
+                HAVING count(*) >= 2 AND max(o.occurred_at) > now() - interval '45 days'
+                ORDER BY count(*) DESC, max(o.occurred_at) DESC
+                LIMIT :lim
+                """
+            ),
+            {"lim": max(1, min(limit, 100))},
         )
+    ).all()
+    return [
+        {
+            "id": str(r.id),
+            "nombre": r.full_name,
+            "telefono": r.phone,
+            "compras": r.compras,
+            "ultima": r.ultima.isoformat() if r.ultima else None,
+        }
+        for r in rows
+    ]
+
+
+class PedirResenaIn(BaseModel):
+    descartar: bool = False
+
+
+@admin_router.post("/pedir-resena/{customer_id}")
+async def pedir_resena_marcar(customer_id: uuid.UUID, payload: PedirResenaIn, db: DBSession):
+    cliente = await db.get(Customer, customer_id)
+    if not cliente:
+        raise HTTPException(status_code=404, detail="Cliente no encontrado")
+    cliente.extra = {
+        **(cliente.extra or {}),
+        "resena_pedida_at": datetime.now(UTC).isoformat(),
+        "resena_descartada": payload.descartar,
+    }
     await db.commit()
     return {"ok": True}
 

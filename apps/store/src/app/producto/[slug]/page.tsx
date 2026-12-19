@@ -97,7 +97,10 @@ export default async function ProductPage({ params }: Props) {
     notFound();
   }
 
-  const related = await storeApi.related(product.id, 4);
+  const [related, pres] = await Promise.all([
+    storeApi.related(product.id, 4),
+    storeApi.presentaciones(product.id),
+  ]);
 
   const discount =
     product.compare_at_price && Number(product.compare_at_price) > Number(product.price)
@@ -224,8 +227,10 @@ export default async function ProductPage({ params }: Props) {
               {product.name}
             </h1>
 
-            {/* SKU */}
-            <p className="text-xs text-muted-foreground font-mono">SKU: {product.sku}</p>
+            {/* SKU: los importados sin código propio traen un hash de 32 caracteres que no le dice nada a nadie */}
+            {product.sku && !/^[0-9a-f]{32}$/i.test(product.sku) && (
+              <p className="text-xs text-muted-foreground font-mono">SKU: {product.sku}</p>
+            )}
 
             {/* Precio */}
             <div className="flex items-baseline gap-3 flex-wrap">
@@ -244,6 +249,12 @@ export default async function ProductPage({ params }: Props) {
               )}
             </div>
 
+            {pres?.precio_base && pres.base && (
+              <p className="-mt-2 text-sm text-muted-foreground">
+                {pres.contenido} · <span className="font-semibold text-foreground">{formatCurrency(pres.precio_base)}</span> por {pres.base === 'kg' ? 'kilo' : 'litro'}
+              </p>
+            )}
+
             {/* Stock */}
             <div className="flex items-center gap-2">
               <span
@@ -261,6 +272,49 @@ export default async function ProductPage({ params }: Props) {
                   : 'Agotado'}
               </span>
             </div>
+
+            {/* Con datos de la tienda (19-dic-2026): lo que ninguna otra web puede decir de este producto */}
+            {product.in_stock && (
+              <p className="text-sm text-muted-foreground">
+                📍 Recógelo hoy en nuestra tienda de <strong className="text-foreground">Samara Plaza Mall, Dosquebradas</strong>
+                {' '}(lunes a sábado, 10:00 a 19:00) o pídelo a domicilio en Pereira y Dosquebradas.
+              </p>
+            )}
+            {pres && pres.vendidos_12m >= 10 && (
+              <p className="text-sm text-muted-foreground">
+                🛍️ {pres.vendidos_12m} unidades vendidas en la tienda en el último año.
+              </p>
+            )}
+
+            {pres && pres.presentaciones.length > 1 && (
+              <div className="space-y-2">
+                <p className="text-sm font-semibold">Otras presentaciones</p>
+                <div className="flex flex-wrap gap-2">
+                  {pres.presentaciones.map((x) =>
+                    x.actual ? (
+                      <span key={x.slug} className="px-3 py-2 rounded-xl border-2 border-brand-600 bg-brand-50 text-sm">
+                        <span className="font-bold">{x.contenido}</span>
+                        {x.precio_base && pres.base && (
+                          <span className="block text-xs text-muted-foreground">{formatCurrency(x.precio_base)}/{pres.base}</span>
+                        )}
+                      </span>
+                    ) : (
+                      <Link
+                        key={x.slug}
+                        href={`/producto/${x.slug}`}
+                        className={`px-3 py-2 rounded-xl border border-border hover:border-brand-400 text-sm ${x.in_stock ? '' : 'opacity-60'}`}
+                      >
+                        <span className="font-bold">{x.contenido}</span>
+                        {x.price ? <span className="ml-1">{formatCurrency(x.price)}</span> : null}
+                        <span className="block text-xs text-muted-foreground">
+                          {x.in_stock ? (x.precio_base && pres.base ? `${formatCurrency(x.precio_base)}/${pres.base}` : 'Disponible') : 'Agotado'}
+                        </span>
+                      </Link>
+                    ),
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Short description */}
             {product.short_description && (
