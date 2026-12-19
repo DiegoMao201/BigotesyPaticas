@@ -32,6 +32,7 @@ export const metadata: Metadata = {
     description:
       'Entrega el mismo día, lo más rápido posible, en toda la zona urbana. Concentrados premium, accesorios y medicamentos para perros y gatos.',
     url: 'https://bigotesypaticas.com/pereira-dosquebradas-mascotas',
+    images: [{ url: 'https://bigotesypaticas.com/tienda/entrada-samara-plaza-mall.webp', width: 1200, height: 900 }],
   },
 };
 
@@ -139,6 +140,46 @@ export default async function PereiraPage() {
           titulo="Lo que más piden en Pereira y Dosquebradas"
           bajada="Con domicilio el mismo día · envío gratis desde $30.000"
         />
+
+        {/* FOTOS REALES DE LA TIENDA (19-dic-2026). La página no tenía ni una: para
+            Google y para quien llega era una tienda solo en internet. Son las fotos y
+            videos de Diego en el local (IMG_2724-2728, octubre 2026). */}
+        <section className="mb-16">
+          <h2 className="text-2xl font-display font-bold mb-2 text-[#0d4a45]">
+            Así es nuestra tienda en Samara Plaza Mall, Dosquebradas
+          </h2>
+          <p className="text-muted-foreground mb-6">
+            Local 2, Cl. 15 #3A-07 · lunes a sábado de 10:00 a 19:00. Ven a escoger con calma
+            o pide desde Pereira y te lo llevamos el mismo día.
+          </p>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {[
+              { src: '/tienda/entrada-samara-plaza-mall.webp', alt: 'Entrada de Bigotes y Paticas, Local 2 de Samara Plaza Mall en Dosquebradas', w: 1200, h: 900, cls: 'col-span-2 md:row-span-2 aspect-[4/3] md:aspect-auto' },
+              { src: '/tienda/pared-concentrados.webp', alt: 'Pared de concentrados para perros y gatos en la tienda de Dosquebradas', w: 1200, h: 675, cls: 'aspect-[4/3]' },
+              { src: '/tienda/mostrador.webp', alt: 'Mostrador y estanterías de Bigotes y Paticas', w: 1200, h: 675, cls: 'aspect-[4/3]' },
+              { src: '/tienda/interior-bienvenidos.webp', alt: 'Interior de la tienda de mascotas Bigotes y Paticas con tapete de bienvenida', w: 1200, h: 900, cls: 'aspect-[4/3]' },
+              { src: '/tienda/seccion-gatos.webp', alt: 'Sección de alimento y arena para gatos', w: 800, h: 1422, cls: 'aspect-[4/3]' },
+            ].map((f) => (
+              <img
+                key={f.src}
+                src={f.src}
+                alt={f.alt}
+                width={f.w}
+                height={f.h}
+                loading="lazy"
+                className={`w-full h-full object-cover rounded-2xl ${f.cls}`}
+              />
+            ))}
+          </div>
+          <a
+            href="https://www.google.com/maps/search/?api=1&query=Bigotes+y+Paticas+Samara+Plaza+Mall+Dosquebradas"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-block mt-5 px-5 py-3 rounded-full border-2 border-[#0d4a45] text-[#0d4a45] font-semibold hover:bg-teal-50"
+          >
+            📍 Cómo llegar en Google Maps
+          </a>
+        </section>
 
         {/* Categorías */}
         <section className="mb-16">

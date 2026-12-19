@@ -88,6 +88,9 @@ export function OrganizationSchema() {
         image: [
           BUSINESS_INFO.logo,
           `${BUSINESS_INFO.url}/peluqueria/fachada.jpg`,
+          `${BUSINESS_INFO.url}/tienda/entrada-samara-plaza-mall.webp`,
+          `${BUSINESS_INFO.url}/tienda/interior-bienvenidos.webp`,
+          `${BUSINESS_INFO.url}/tienda/pared-concentrados.webp`,
           `${BUSINESS_INFO.url}/opengraph-image.png`,
         ],
         description: BUSINESS_INFO.description,
