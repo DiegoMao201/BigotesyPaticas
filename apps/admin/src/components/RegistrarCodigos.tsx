@@ -95,7 +95,7 @@ function CodigoPrimero({ onListo }: { onListo: () => void }) {
           onAsociado={(p) => { setUltimo({ codigo: sinAsociar, producto: p, nuevo: true }); setSinAsociar(null); onListo(); }} />
       )}
       {ultimo && !sinAsociar && (
-        <div className={`rounded-xl border-2 p-3 flex items-center gap-3 ${ultimo.nuevo ? 'border-emerald-300 bg-emerald-50' : 'border-sky-200 bg-sky-50'}`}>
+        <div className={`rounded-xl border-2 p-3 flex items-center gap-3 ${ultimo.nuevo ? 'border-emerald-300 bg-emerald-50 dark:bg-emerald-950/40' : 'border-sky-200 bg-sky-50 dark:bg-sky-950/40'}`}>
           {ultimo.producto.primary_image_url
             ? <img src={ultimo.producto.primary_image_url} alt="" className="w-14 h-14 rounded object-cover shrink-0" />
             : <div className="w-14 h-14 rounded bg-muted shrink-0" />}

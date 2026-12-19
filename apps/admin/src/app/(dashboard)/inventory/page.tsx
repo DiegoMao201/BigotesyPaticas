@@ -15,7 +15,7 @@ import {
   Copy, MessageCircle, ScanLine,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { ApiError, api, inventory, analytics, inventoryCounts, sales, type StockRow, type CountSessionOut, type CountSessionDetail, type UploadPreviewRow, type Order } from '@/lib/api';
+import { ApiError, api, inventory, products, analytics, inventoryCounts, sales, type StockRow, type CountSessionOut, type CountSessionDetail, type UploadPreviewRow, type Order } from '@/lib/api';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -1803,6 +1803,55 @@ function ConteoTab() {
   );
 }
 
+// Cargar inventario con el lector (19-dic-2026): cada lectura suma la cantidad al lote de
+// abajo; nada cambia hasta "Aplicar". Código desconocido → se asocia ahí mismo.
+function CargaConLector({ onLeido }: { onLeido: (row: StockRow, n: number) => void }) {
+  const [cantidad, setCantidad] = useState('1');
+  const [codigo, setCodigo] = useState('');
+  const [camara, setCamara] = useState(false);
+  const [sinAsociar, setSinAsociar] = useState<string | null>(null);
+  const n = parseInt(cantidad) || 1;
+  const porCodigo = async (c: string) => {
+    const r = await inventory.list({ q: c, page_size: 5 });
+    return r.items.find((x) => x.sku.toLowerCase() === c.toLowerCase()); // solo exacto: nunca "el que se parezca"
+  };
+  const leer = async (c: string) => {
+    try {
+      const p = await products.byBarcode(c).catch(() => null);
+      const row = p ? (await inventory.list({ q: p.sku, page_size: 5 })).items.find((x) => x.product_id === p.id) : await porCodigo(c);
+      if (!row) { setSinAsociar(c); return; }
+      setSinAsociar(null);
+      onLeido(row, n);
+      toast.success(`${n > 0 ? '+' : ''}${n} ${row.name}`, { duration: 1200 });
+      setCantidad('1');
+    } catch (e) { toast.error((e as Error).message); }
+  };
+  return (
+    <div className="rounded-xl border-2 border-brand-200 bg-brand-50/30 p-3 space-y-2">
+      <p className="text-sm font-medium flex items-center gap-2"><ScanLine className="w-4 h-4 text-brand-600" /> Cargar con el lector</p>
+      <div className="flex gap-2 items-end">
+        <label className="text-xs font-medium">Cantidad
+          <Input type="number" value={cantidad} onChange={(e) => setCantidad(e.target.value)} className="w-20 h-10 text-center mt-1" />
+        </label>
+        <input
+          autoComplete="off" inputMode="numeric" value={codigo}
+          onChange={(e) => setCodigo(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && codigo.trim()) { e.preventDefault(); leer(codigo.trim()); setCodigo(''); } }}
+          placeholder="Pistola: suma la cantidad al lote"
+          className="flex-1 min-w-0 h-10 px-3 rounded-lg border-2 border-brand-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-brand-400"
+        />
+        <BotonCamara abierta={camara} onClick={() => setCamara((c) => !c)} className="h-10" />
+      </div>
+      <p className="text-xs text-muted-foreground">Usa cantidad negativa (ej. -1) para sacar unidades. Nada cambia hasta que apliques el lote.</p>
+      {camara && <Escaner alCerrar={() => setCamara(false)} alLeer={leer} />}
+      {sinAsociar && (
+        <AsociarCodigo key={sinAsociar} codigo={sinAsociar} accion="Asociar y cargar" onCancelar={() => setSinAsociar(null)}
+          onAsociado={() => { const c = sinAsociar; setSinAsociar(null); leer(c); }} />
+      )}
+    </div>
+  );
+}
+
 function AjustesTab() {
   const qc = useQueryClient();
   const [searchQ, setSearchQ] = useBorrador('inventario:ajustes:buscar', '');
@@ -1895,6 +1944,11 @@ function AjustesTab() {
             </h2>
             <p className="text-sm text-muted-foreground mt-1">Agrega varios productos a la lista y aplica todos los ajustes de una sola vez. Quedan registrados en el historial.</p>
           </div>
+          <CargaConLector onLeido={(row, n) => setBatch((prev) => {
+            const i = prev.findIndex((b) => b.product_id === row.product_id);
+            if (i >= 0) { const c = [...prev]; c[i] = { ...c[i], delta: c[i].delta + n }; return c; }
+            return [...prev, { product_id: row.product_id, name: row.name, sku: row.sku, current: row.quantity, delta: n, notes: 'Carga con lector' }];
+          })} />
 
           <div className="relative">
             <Search className="w-4 h-4 absolute left-3 top-3 text-muted-foreground" />

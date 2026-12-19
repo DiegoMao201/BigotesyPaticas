@@ -116,6 +116,8 @@ class PurchaseItem(UUIDPKMixin, TimestampMixin, Base):
     unit_cost: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False)
     tax_pct: Mapped[float] = mapped_column(Numeric(5, 2), nullable=False, default=0)
     total_cost: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False)
+    # Unidades que llegaron y se contaron al recibir; None = las de la factura (19-dic-2026)
+    received_units: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     # Relación inversa
     purchase: Mapped[Purchase] = relationship("Purchase", back_populates="items")

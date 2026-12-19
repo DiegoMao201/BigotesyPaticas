@@ -45,6 +45,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import text
 
 from app.config import get_settings
+from app.services.notas_credito import NOTA_QUE_RESTA, REEMBOLSO_QUE_SALE
 
 _TZ = ZoneInfo("America/Bogota")
 
@@ -144,6 +145,35 @@ async def _cifras_periodo(db, since: datetime, until: datetime) -> dict:
         .mappings()
         .one()
     )
+    # Notas crédito emitidas en el período (19-dic-2026): restan venta y, lo que volvió a
+    # la estantería, también costo. Cuentan en la fecha de la nota, no en la de la venta.
+    notas = (
+        (
+            await db.execute(
+                text(f"""
+                    SELECT coalesce(sum(nc.total), 0)      AS devoluciones,
+                           coalesce(sum(nc.cost_total), 0) AS costo_devuelto,
+                           coalesce((SELECT sum(ci.quantity) FROM sales.credit_note_items ci
+                                     JOIN sales.credit_notes n2 ON n2.id = ci.credit_note_id
+                                     JOIN sales.orders o2 ON o2.id = n2.order_id
+                                     WHERE n2.issued_at >= :since AND n2.issued_at < :until
+                                       AND n2.concept_code <> 2 AND o2.status NOT IN ('cancelled', 'refunded')), 0)
+                               AS unidades_devueltas
+                    FROM sales.credit_notes nc JOIN sales.orders o ON o.id = nc.order_id
+                    WHERE nc.issued_at >= :since AND nc.issued_at < :until AND {NOTA_QUE_RESTA}
+                """),
+                {"since": since, "until": until},
+            )
+        )
+        .mappings()
+        .one()
+    )
+    ventas = dict(ventas)
+    items = dict(items)
+    ventas["devoluciones"] = notas["devoluciones"]
+    ventas["ventas_netas"] = _f(ventas["ventas_netas"]) - _f(notas["devoluciones"])
+    items["costo_ventas"] = _f(items["costo_ventas"]) - _f(notas["costo_devuelto"])
+    items["unidades"] = int(items["unidades"] or 0) - int(notas["unidades_devueltas"] or 0)
     desde, hasta = _rango_fechas(since, until)
     gastos = (
         (
@@ -185,7 +215,7 @@ async def _cifras_periodo(db, since: datetime, until: datetime) -> dict:
         await db.execute(
             text("""
                 SELECT coalesce(sum(total), 0) FROM purchasing.purchases
-                WHERE status = 'received' AND purchased_at >= :since AND purchased_at < :until
+                WHERE status IN ('received', 'confirmed') AND purchased_at >= :since AND purchased_at < :until
             """),
             {"since": since, "until": until},
         )
@@ -254,6 +284,7 @@ def armar_estado(c: Mapping) -> dict:
         "ventas_brutas": _f(v["ventas_brutas"]),
         "descuentos": _f(v["descuentos"]),
         "bonos_bienvenida": _f(v["bonos"]),
+        "devoluciones": _f(v.get("devoluciones")),
         "ventas_netas": ventas_netas,
         "n_ventas": int(v["n_ventas"] or 0),
         "unidades": int(it["unidades"] or 0),
@@ -326,11 +357,11 @@ async def balance(db) -> dict:
                       (SELECT count(*) FROM sales.orders
                         WHERE status NOT IN ('cancelled', 'refunded') AND balance_due > 0) AS ventas_por_cobrar,
                       (SELECT coalesce(sum(total), 0) FROM purchasing.purchases
-                        WHERE status = 'received' AND coalesce(payment_status, '') <> 'pagada') AS proveedores_por_pagar,
+                        WHERE status IN ('received', 'confirmed') AND coalesce(payment_status, '') <> 'pagada') AS proveedores_por_pagar,
                       (SELECT count(*) FROM purchasing.purchases
-                        WHERE status = 'received' AND coalesce(payment_status, '') <> 'pagada') AS facturas_por_pagar,
+                        WHERE status IN ('received', 'confirmed') AND coalesce(payment_status, '') <> 'pagada') AS facturas_por_pagar,
                       (SELECT coalesce(sum(total), 0) FROM purchasing.purchases
-                        WHERE status = 'received' AND coalesce(payment_status, '') <> 'pagada'
+                        WHERE status IN ('received', 'confirmed') AND coalesce(payment_status, '') <> 'pagada'
                           AND due_date < :hoy) AS proveedores_vencido,
                       (SELECT coalesce(sum(total_provision), 0) FROM finance.payrolls
                         WHERE estado = 'pagada') AS prestaciones_provisionadas,
@@ -429,7 +460,7 @@ async def flujo_caja(db, since: datetime, until: datetime) -> dict:
                     SELECT initcap(coalesce(nullif(payment_method, ''), 'Sin método')) AS metodo,
                            sum(total) AS total, count(*) AS n
                     FROM purchasing.purchases
-                    WHERE status = 'received' AND payment_status = 'pagada'
+                    WHERE status IN ('received', 'confirmed') AND payment_status = 'pagada'
                       AND coalesce(paid_at, purchased_at) >= :since
                       AND coalesce(paid_at, purchased_at) < :until
                     GROUP BY 1 ORDER BY 2 DESC
@@ -457,6 +488,24 @@ async def flujo_caja(db, since: datetime, until: datetime) -> dict:
         .mappings()
         .all()
     )
+    devoluciones = (
+        (
+            await db.execute(
+                text(f"""
+                    SELECT initcap(nc.refund_method) AS metodo, sum(nc.refund_amount) AS total, count(*) AS n
+                    FROM sales.credit_notes nc JOIN sales.orders o ON o.id = nc.order_id
+                    WHERE nc.issued_at >= :since AND nc.issued_at < :until
+                      AND {NOTA_QUE_RESTA} AND {REEMBOLSO_QUE_SALE}
+                    GROUP BY 1 ORDER BY 2 DESC
+                """),
+                {"since": since, "until": until},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    dev = [{"metodo": r["metodo"], "total": _f(r["total"]), "n": int(r["n"])} for r in devoluciones]
+    total_devoluciones = sum(d["total"] for d in dev)
     ent = [{"metodo": r["metodo"], "total": _f(r["total"]), "n": int(r["n"])} for r in entradas]
     prov = [{"metodo": r["metodo"], "total": _f(r["total"]), "n": int(r["n"])} for r in proveedores]
     por_clase = {k: 0.0 for k in CLASES}
@@ -480,8 +529,10 @@ async def flujo_caja(db, since: datetime, until: datetime) -> dict:
             {"metodo": k, "total": v}
             for k, v in sorted(gastos_por_metodo.items(), key=lambda x: -x[1])
         ],
-        "total_salidas": total_proveedores + total_gastos,
-        "flujo_neto": total_entradas - total_proveedores - total_gastos,
+        "devoluciones_clientes": dev,
+        "total_devoluciones": total_devoluciones,
+        "total_salidas": total_proveedores + total_gastos + total_devoluciones,
+        "flujo_neto": total_entradas - total_proveedores - total_gastos - total_devoluciones,
     }
 
 
@@ -563,15 +614,32 @@ async def historial_mensual(db, meses: int = 6) -> list[dict]:
         .mappings()
         .all()
     )
+    notas = (
+        (
+            await db.execute(
+                text(f"""
+                    SELECT to_char(timezone('America/Bogota', nc.issued_at), 'YYYY-MM') AS mes,
+                           sum(nc.total) AS total, sum(nc.cost_total) AS costo
+                    FROM sales.credit_notes nc JOIN sales.orders o ON o.id = nc.order_id
+                    WHERE nc.issued_at >= :since AND {NOTA_QUE_RESTA}
+                    GROUP BY 1
+                """),
+                {"since": since},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    nd = {r["mes"]: r for r in notas}
     v = {r["mes"]: r for r in ventas}
-    c = {r["mes"]: _f(r["costo"]) for r in costos}
+    c = {r["mes"]: _f(r["costo"]) - (_f(nd[r["mes"]]["costo"]) if r["mes"] in nd else 0.0) for r in costos}
     g = {r["mes"]: _f(r["total"]) for r in gastos}
     t = {r["mes"]: r for r in tarjeta}
     out = []
     for k in range(meses):
         d = _inicio_mes(hoy, meses - 1 - k)
         mes = d.strftime("%Y-%m")
-        ventas_netas = _f(v[mes]["ventas"]) if mes in v else 0.0
+        ventas_netas = (_f(v[mes]["ventas"]) if mes in v else 0.0) - (_f(nd[mes]["total"]) if mes in nd else 0.0)
         costo = c.get(mes, 0.0)
         bruta = ventas_netas - costo
         gastos_op = g.get(mes, 0.0)

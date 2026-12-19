@@ -17,10 +17,12 @@ from app.models.portal import (
     PortalSession,
 )
 from app.models.purchasing import Purchase, PurchaseItem, Supplier, SupplierSkuMap
-from app.models.sales import Order, OrderItem, Payment
+from app.models.sales import CreditNote, CreditNoteItem, Order, OrderItem, Payment
 
 __all__ = [
     "Base",
+    "CreditNote",
+    "CreditNoteItem",
     "Employee",
     "Expense",
     "Payroll",

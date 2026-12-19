@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -79,6 +79,7 @@ class PurchaseItemOut(BaseModel):
     unit_cost: float
     tax_pct: float
     total_cost: float
+    received_units: int | None = None
 
     class Config:
         from_attributes = True
@@ -188,6 +189,13 @@ def _calc_item_total(item: PurchaseItemIn) -> float:
     return round(item.unit_cost * item.quantity * (1 + item.tax_pct / 100), 2)
 
 
+def unidades_recibidas(item: PurchaseItem) -> int:
+    """Lo que de verdad entró al inventario por esta línea."""
+    if item.received_units is not None:
+        return int(item.received_units)
+    return item.quantity * max(1, int(item.factor_pack or 1))
+
+
 async def _apply_stock_and_cost(
     db,
     purchase: Purchase,
@@ -225,8 +233,10 @@ async def _apply_stock_and_cost(
                 cost_con_iva = round(float(item.unit_cost) * (1 + float(item.tax_pct) / 100) / factor, 2)
                 product.cost = Decimal(str(cost_con_iva))
 
-        # Unidades reales = quantity x factor_pack
-        units = item.quantity * item.factor_pack
+        # Unidades reales = las contadas al recibir o, si no se contó, quantity x factor_pack
+        units = unidades_recibidas(item)
+        if units == 0:
+            continue
 
         stock = (
             await db.execute(
@@ -297,7 +307,9 @@ async def _revert_stock(
         if item.product_id is None:
             continue
 
-        units = item.quantity * item.factor_pack
+        units = unidades_recibidas(item)
+        if units == 0:
+            continue
         stock = (
             await db.execute(
                 select(Stock)
@@ -515,6 +527,7 @@ async def get_purchase(purchase_id: uuid.UUID, db: DBSession):
                 unit_cost=float(it.unit_cost),
                 tax_pct=float(it.tax_pct),
                 total_cost=float(it.total_cost),
+                received_units=it.received_units,
             )
             for it in purchase.items
         ],
@@ -826,6 +839,19 @@ async def delete_purchase(purchase_id: uuid.UUID, db: DBSession):
     await db.commit()
 
 
+class RecepcionIn(BaseModel):
+    # línea de la compra → unidades contadas (no empaques)
+    recibidos: dict[uuid.UUID, int] = Field(default_factory=dict)
+    notas: str | None = Field(default=None, max_length=300)
+
+    @field_validator("recibidos")
+    @classmethod
+    def _no_negativos(cls, v: dict[uuid.UUID, int]) -> dict[uuid.UUID, int]:
+        if any(n < 0 or n > 1_000_000 for n in v.values()):
+            raise ValueError("Cantidades entre 0 y 1.000.000")
+        return v
+
+
 @router.post(
     "/{purchase_id}/receive",
     response_model=PurchaseOut,
@@ -835,10 +861,15 @@ async def receive_purchase(
     purchase_id: uuid.UUID,
     db: DBSession,
     user: CurrentUser,
+    payload: RecepcionIn | None = Body(default=None),
 ):
-    """Marca la compra como recibida y aplica los movimientos de stock."""
+    """Marca la compra como recibida y aplica los movimientos de stock.
+
+    Con `recibidos` (lo que se contó con el lector, en unidades por línea) entra al
+    inventario solo lo contado, y las diferencias contra la factura quedan escritas en la
+    compra para reclamarle al proveedor. Sin `recibidos`, entra lo de la factura."""
     purchase = (
-        await db.execute(select(Purchase).where(Purchase.id == purchase_id))
+        await db.execute(select(Purchase).where(Purchase.id == purchase_id).with_for_update())
     ).scalar_one_or_none()
     if purchase is None:
         raise HTTPException(status_code=404, detail="Compra no encontrada")
@@ -847,9 +878,31 @@ async def receive_purchase(
     if purchase.status == "cancelled":
         raise HTTPException(status_code=409, detail="No se puede recibir una compra cancelada")
 
+    items = list(purchase.items)
+    if payload is not None:
+        ids = {it.id for it in items}
+        extra = set(payload.recibidos) - ids
+        if extra:
+            raise HTTPException(status_code=422, detail="Hay líneas que no son de esta compra")
+        diferencias = []
+        for it in items:
+            esperado = it.quantity * max(1, int(it.factor_pack or 1))
+            llego = int(payload.recibidos.get(it.id, 0))
+            it.received_units = llego
+            if llego != esperado:
+                diferencias.append(
+                    f"{it.product_name}: factura {esperado}, llegaron {llego}"
+                    + (f" (faltan {esperado - llego})" if llego < esperado else f" (sobran {llego - esperado})")
+                )
+        marca = f"[recibida {datetime.now(UTC):%Y-%m-%d %H:%M} UTC por {user.email}, contada con el lector] "
+        marca += ("Diferencias con la factura — " + "; ".join(diferencias)) if diferencias else "Llegó completa."
+        if payload.notas:
+            marca += f" Nota: {payload.notas.strip()}"
+        purchase.notes = f"{purchase.notes}\n{marca}" if purchase.notes else marca
+
     purchase.status = "received"
     purchase.updated_by = user.email
-    await _apply_stock_and_cost(db, purchase, list(purchase.items), user.email)
+    await _apply_stock_and_cost(db, purchase, items, user.email)
     await db.commit()
     return await get_purchase(purchase_id, db)
 

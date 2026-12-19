@@ -8,6 +8,7 @@ import {
   TrendingUp, DollarSign, Hash, MessageCircle, AlertTriangle,
   Package, User,
 } from 'lucide-react';
+import { NotasCreditoVenta } from '@/components/NotasCredito';
 import { toast } from 'sonner';
 import { sales, adminEtl, customers, ApiError, type Order, type OrdersListResponse } from '@/lib/api';
 import { Card } from '@/components/ui/card';
@@ -209,6 +210,8 @@ function OrderDetailModal({ order, onClose, onCancelDone, onPaymentDone }: { ord
             ))}
           </div>
         )}
+
+        <NotasCreditoVenta order={order} />
 
         <div className="flex gap-2 flex-wrap pt-1">
           <Button variant="outline" size="sm" onClick={downloadInvoice}>

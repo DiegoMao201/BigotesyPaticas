@@ -123,3 +123,56 @@ class Payment(UUIDPKMixin, TimestampMixin, AuditMixin, Base):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     order: Mapped[Order] = relationship(Order, back_populates="payments")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Notas crédito (19-dic-2026). La venta (factura) NUNCA se modifica: cualquier
+# devolución, rebaja o anulación es un documento aparte, numerado y con su
+# concepto de la DIAN, como lo exige la facturación electrónica (desde ene-2027).
+# Los reportes de plata (estado de resultados, flujo, cierre de caja) restan las
+# notas en la fecha en que se emiten.
+# ─────────────────────────────────────────────────────────────────────────────
+class CreditNote(UUIDPKMixin, TimestampMixin, Base):
+    __tablename__ = "credit_notes"
+    __table_args__ = ({"schema": "sales"},)
+
+    number: Mapped[str] = mapped_column(String(20), nullable=False, unique=True)
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("sales.orders.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    concept_code: Mapped[int] = mapped_column(Integer, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    total: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False)
+    cost_total: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False, default=0)
+    debt_reduction: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False, default=0)
+    refund_amount: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False, default=0)
+    refund_method: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    created_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    dian: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
+
+    items: Mapped[list[CreditNoteItem]] = relationship(
+        "CreditNoteItem", back_populates="note", cascade="all, delete-orphan", lazy="selectin"
+    )
+
+
+class CreditNoteItem(UUIDPKMixin, Base):
+    __tablename__ = "credit_note_items"
+    __table_args__ = (CheckConstraint("quantity > 0", name="cn_quantity_positive"), {"schema": "sales"})
+
+    credit_note_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("sales.credit_notes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    order_item_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("sales.order_items.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    product_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    sku_snapshot: Mapped[str] = mapped_column(String(64), nullable=False)
+    name_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_price: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False)
+    unit_cost: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False, default=0)
+    line_total: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False)
+    restocked: Mapped[bool] = mapped_column(default=True, nullable=False)
+
+    note: Mapped[CreditNote] = relationship(CreditNote, back_populates="items")

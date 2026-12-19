@@ -356,6 +356,23 @@ export interface OrdersListResponse {
   page_size: number;
 }
 
+// Notas crédito (19-dic-2026): devolver productos, rebajar o ajustar una venta sin tocarla.
+export interface NotaCredito {
+  id: string; number: string; order_id: string; concept_code: number; concept: string; reason: string;
+  total: number; debt_reduction: number; refund_amount: number; refund_method: string | null;
+  issued_at: string; created_by: string | null; dian: Record<string, unknown>;
+  items: { order_item_id: string; product_id: string; sku: string; name: string; quantity: number; unit_price: number; line_total: number; restocked: boolean }[];
+}
+export interface NotasDeVenta {
+  order_number: string; grand_total: number; acreditado: number; neto: number; balance_due: number;
+  lineas: { order_item_id: string; name: string; sku: string; vendidas: number; devueltas: number; quedan: number; valor_unidad: number }[];
+  notas: NotaCredito[]; conceptos: Record<string, string>; metodos_reembolso: string[];
+}
+export interface NotaCreditoIn {
+  concepto: number; motivo: string; monto?: number; metodo_reembolso?: string;
+  lineas?: { order_item_id: string; cantidad: number; reingresa: boolean }[];
+}
+
 export const sales = {
   bonos: (q?: string) => api<BonoBienvenida[]>(`/v1/sales/bonos${q ? `?q=${encodeURIComponent(q)}` : ''}`),
   list: (params: { page?: number; page_size?: number; q?: string; product_q?: string; customer_q?: string; status?: string; payment_status?: string; channel?: string; date_from?: string; date_to?: string } = {}) => {
@@ -390,8 +407,16 @@ export const sales = {
     api<{ ok: boolean; order_number: string; cliente: string | null }>(`/v1/sales/orders/${id}/cliente`, {
       method: 'POST', body: JSON.stringify({ customer_id, motivo }),
     }),
+  notasCredito: (id: string) => api<NotasDeVenta>(`/v1/sales/orders/${id}/notas-credito`),
+  crearNotaCredito: (id: string, payload: NotaCreditoIn) =>
+    api<NotaCredito>(`/v1/sales/orders/${id}/notas-credito`, { method: 'POST', body: JSON.stringify(payload) }),
+  libroNotas: (params: { date_from?: string; date_to?: string; page?: number } = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => v && qs.set(k, String(v)));
+    return api<{ items: (NotaCredito & { order_number: string })[]; total: number }>(`/v1/sales/notas-credito?${qs}`);
+  },
   cancel: (id: string, reason?: string) =>
-    api<{ ok: boolean; order_number: string }>(`/v1/sales/orders/${id}/cancel`, {
+    api<{ ok: boolean; order_number: string; nota_credito?: string | null }>(`/v1/sales/orders/${id}/cancel`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
     }),
@@ -1201,6 +1226,7 @@ export interface PurchaseItemOut {
   unit_cost: number;
   tax_pct: number;
   total_cost: number;
+  received_units?: number | null; // unidades contadas al recibir; null = las de la factura
 }
 
 export type PurchasePaymentMethod = 'efectivo' | 'transferencia' | 'credito_15' | 'credito_30';
@@ -1319,7 +1345,9 @@ export const purchases = {
       `/v1/purchases/${id}/cancel${motivo ? `?motivo=${encodeURIComponent(motivo)}` : ''}`,
       { method: 'POST' },
     ),
-  receive: (id: string) => api<PurchaseOut>(`/v1/purchases/${id}/receive`, { method: 'POST' }),
+  /** Sin cuerpo entra lo de la factura; con `recibidos` (unidades contadas por línea) entra lo contado. */
+  receive: (id: string, body?: { recibidos: Record<string, number>; notas?: string }) =>
+    api<PurchaseOut>(`/v1/purchases/${id}/receive`, { method: 'POST', ...(body ? { body: JSON.stringify(body) } : {}) }),
   markPaid: (id: string) => api<PurchaseOut>(`/v1/purchases/${id}/mark-paid`, { method: 'POST', body: JSON.stringify({}) }),
   cartera: () => api<CarteraResponse>('/v1/purchases/cartera/pendiente'),
   stats: () => api<{ total_spend_month: number; total_count_month: number; top_suppliers: { supplier_name: string; total: number; count: number }[] }>('/v1/purchases/stats/summary'),

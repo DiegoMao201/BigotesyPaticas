@@ -19,6 +19,7 @@ from app.models.finance import CashClosing as CashClosingModel
 from app.models.finance import Expense
 from app.models.ops import LegacyIdMap
 from app.services import contabilidad
+from app.services.notas_credito import NOTA_QUE_RESTA, REEMBOLSO_QUE_SALE
 
 # Leer finanzas pide finance:read (14-dic-2026: antes bastaba con estar logueado, y con el
 # colaborador eso le abría el P&L, los gastos y los cierres de caja).
@@ -312,7 +313,9 @@ async def _compute_live_totals_bulk(
 
     NOTA (fuentes de ventas vs. devoluciones): ventas_por_metodo sale de
     sales.payments (permite pagos divididos por método); creditos_por_metodo
-    sale de sales.orders.payment_method + grand_total con status='refunded'.
+    sale de sales.credit_notes (19-dic-2026: monto y método reales del reembolso).
+    Lo que sigue es la nota histórica de antes de las notas crédito: antes salía
+    de sales.orders.payment_method + grand_total con status='refunded'.
     Son dos fuentes distintas para el mismo cierre. Verificado contra
     producción: hoy no hay ninguna orden en status='refunded' (solo
     confirmed/cancelled/completed) y ningún endpoint del backend asigna ese
@@ -364,16 +367,19 @@ async def _compute_live_totals_bulk(
         )
     ).all()
 
+    # Devoluciones = lo que de verdad se le devolvió al cliente con notas crédito, por el
+    # medio en que se le devolvió y en el día en que se emitió la nota (19-dic-2026).
     refund_rows = (
         await db.execute(
-            text("""
-            SELECT DATE(o.occurred_at AT TIME ZONE 'America/Bogota') AS fecha,
-                   COALESCE(o.payment_method, 'Otro') AS method,
-                   COALESCE(SUM(o.grand_total), 0) AS total
-            FROM sales.orders o
-            WHERE DATE(o.occurred_at AT TIME ZONE 'America/Bogota') BETWEEN :ini AND :fin
-              AND o.status = 'refunded'
-            GROUP BY fecha, o.payment_method
+            text(f"""
+            SELECT DATE(nc.issued_at AT TIME ZONE 'America/Bogota') AS fecha,
+                   nc.refund_method AS method,
+                   COALESCE(SUM(nc.refund_amount), 0) AS total
+            FROM sales.credit_notes nc
+            JOIN sales.orders o ON o.id = nc.order_id
+            WHERE DATE(nc.issued_at AT TIME ZONE 'America/Bogota') BETWEEN :ini AND :fin
+              AND {NOTA_QUE_RESTA} AND {REEMBOLSO_QUE_SALE}
+            GROUP BY fecha, nc.refund_method
         """),
             {"ini": fecha_ini, "fin": fecha_fin},
         )

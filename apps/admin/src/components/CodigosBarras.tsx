@@ -125,7 +125,7 @@ export function AsociarCodigo({ codigo, onAsociado, onCancelar, accion = 'Asocia
   });
 
   return (
-    <div className="rounded-xl border-2 border-amber-300 bg-amber-50 p-3 space-y-2">
+    <div className="rounded-xl border-2 border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-950/40 p-3 space-y-2">
       <div className="flex items-start justify-between gap-2">
         <div className="text-sm">
           <span className="font-semibold">El código <span className="font-mono">{codigo}</span> no está registrado.</span>
@@ -140,11 +140,11 @@ export function AsociarCodigo({ codigo, onAsociado, onCancelar, accion = 'Asocia
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Nombre del producto, ej: churu atún"
-          className="w-full pl-9 pr-3 h-10 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-brand-400"
+          className="w-full pl-9 pr-3 h-10 rounded-lg border border-border bg-white dark:bg-background text-sm focus:outline-none focus:ring-2 focus:ring-brand-400"
         />
       </div>
       {buscando && (
-        <div className="rounded-lg border border-border bg-white divide-y divide-border max-h-72 overflow-y-auto">
+        <div className="rounded-lg border border-border bg-white dark:bg-background divide-y divide-border max-h-72 overflow-y-auto">
           {isFetching && !data && <div className="px-3 py-2 text-sm text-muted-foreground">Buscando…</div>}
           {data && !data.items.length && <div className="px-3 py-2 text-sm text-muted-foreground">Nada con ese nombre.</div>}
           {data?.items.map((p) => (

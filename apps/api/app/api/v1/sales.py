@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import io
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
@@ -15,9 +15,9 @@ from sqlalchemy import desc, func, select
 from app.deps import CurrentUser, DBSession, marcar_costos, require_permission
 from app.models.catalog import Product
 from app.models.inventory import Stock, StockLocation, StockMovement
-from app.models.sales import Order, OrderItem, Payment
+from app.models.sales import CreditNote, Order, OrderItem, Payment
 from app.schemas.sales import OrderCreate, OrderOut
-from app.services import bono_bienvenida, correo_satisfaccion
+from app.services import bono_bienvenida, correo_satisfaccion, notas_credito
 
 router = APIRouter(prefix="/sales", tags=["sales"], dependencies=[Depends(marcar_costos)])
 
@@ -467,6 +467,10 @@ async def list_orders(
     }
 
 
+class CancelIn(BaseModel):
+    reason: str | None = Field(default=None, max_length=300)
+
+
 @router.post(
     "/orders/{order_id}/cancel",
     dependencies=[Depends(require_permission("sales:refund"))],
@@ -476,8 +480,12 @@ async def cancel_order(
     db: DBSession,
     user: CurrentUser,
     reason: str | None = None,
+    payload: CancelIn | None = Body(default=None),
 ):
-    """Cancela una orden y revierte los movimientos de stock."""
+    """Cancela una orden y revierte los movimientos de stock.
+    El motivo llega en el cuerpo (así lo manda el admin) o, por compatibilidad, en la URL:
+    antes solo se leía de la URL y el motivo que escribía Diego se perdía."""
+    reason = (payload.reason if payload and payload.reason else reason) or None
     o = (await db.execute(select(Order).where(Order.id == order_id))).scalar_one_or_none()
     if o is None:
         raise HTTPException(status_code=404, detail="Orden no encontrada")
@@ -486,40 +494,10 @@ async def cancel_order(
     if o.status == "refunded":
         raise HTTPException(status_code=409, detail="Ya reembolsada")
 
-    # Revertir stock para cada item
-    default_loc = (
-        await db.execute(select(StockLocation).where(StockLocation.is_default == 1).limit(1))
-    ).scalar_one_or_none()
-    if default_loc is None:
-        default_loc = (
-            await db.execute(select(StockLocation).order_by(StockLocation.created_at).limit(1))
-        ).scalar_one_or_none()
-    location_id = default_loc.id if default_loc else None
-
-    for item in o.items:
-        stock = (
-            await db.execute(
-                select(Stock).where(
-                    Stock.product_id == item.product_id,
-                    Stock.location_id == location_id,
-                )
-            )
-        ).scalar_one_or_none()
-        if stock:
-            stock.quantity += item.quantity
-        mv = StockMovement(
-            product_id=item.product_id,
-            location_id=location_id,
-            movement_type="RETURN",
-            quantity_delta=item.quantity,
-            quantity_after=(stock.quantity if stock else item.quantity),
-            notes=f"Cancelación orden {o.order_number}" + (f" — {reason}" if reason else ""),
-            occurred_at=datetime.now(UTC),
-            reference_type="order",
-            reference_id=o.id,
-            created_by=user.email,
-        )
-        db.add(mv)
+    # Nota crédito de anulación (concepto 2) y devolución al inventario de lo que las
+    # notas anteriores no hayan devuelto ya: así una devolución parcial previa no se
+    # suma dos veces al stock.
+    nota = await notas_credito.anular_con_nota(db, o, motivo=reason or "", usuario=user.email)
 
     o.status = "cancelled"
     o.metadata_ = {
@@ -531,7 +509,7 @@ async def cancel_order(
     if (o.metadata_ or {}).get("bono"):
         await bono_bienvenida.liberar(db, o.id)
     await db.commit()
-    return {"ok": True, "order_number": o.order_number}
+    return {"ok": True, "order_number": o.order_number, "nota_credito": nota.number if nota else None}
 
 
 class MarkPendingPayload(BaseModel):
@@ -781,3 +759,111 @@ async def asignar_cliente(order_id: uuid.UUID, payload: ClienteVentaIn, db: DBSe
     await db.commit()
     return {"ok": True, "order_number": o.order_number, "customer_id": str(o.customer_id) if o.customer_id else None,
             "cliente": nombre}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Notas crédito: devolver uno o varios productos, rebajar o ajustar el precio de
+# una venta ya hecha. La venta no cambia; la nota es su propio documento.
+# ─────────────────────────────────────────────────────────────────────────────
+class LineaNotaIn(BaseModel):
+    order_item_id: uuid.UUID
+    cantidad: int = Field(ge=1, le=100_000)
+    reingresa: bool = True  # False: llegó dañado o vencido, no vuelve a la estantería
+
+
+class NotaCreditoIn(BaseModel):
+    concepto: int = Field(ge=1, le=4)
+    motivo: str = Field(min_length=3, max_length=300)
+    lineas: list[LineaNotaIn] = Field(default_factory=list, max_length=200)
+    monto: Decimal | None = Field(default=None, gt=0)
+    metodo_reembolso: str | None = Field(default=None, max_length=40)
+
+
+async def _orden_o_404(db, order_id: uuid.UUID) -> Order:
+    o = (await db.execute(select(Order).where(Order.id == order_id).with_for_update())).scalar_one_or_none()
+    if o is None:
+        raise HTTPException(status_code=404, detail="Venta no encontrada")
+    return o
+
+
+@router.get("/orders/{order_id}/notas-credito", dependencies=[Depends(require_permission("sales:read"))])
+async def notas_de_venta(order_id: uuid.UUID, db: DBSession) -> dict:
+    """Las notas de una venta y, por línea, cuánto se vendió, cuánto ya se devolvió y cuánto queda."""
+    o = (await db.execute(select(Order).where(Order.id == order_id))).scalar_one_or_none()
+    if o is None:
+        raise HTTPException(status_code=404, detail="Venta no encontrada")
+    notas = (
+        await db.execute(
+            select(CreditNote).where(CreditNote.order_id == order_id).order_by(CreditNote.issued_at)
+        )
+    ).scalars().all()
+    devuelto = await notas_credito.devuelto_por_linea(db, order_id)
+    acreditado = sum(float(n.total) for n in notas)
+    factor = float(notas_credito.factor_venta(o))
+    return {
+        "order_number": o.order_number,
+        "grand_total": float(o.grand_total),
+        "acreditado": acreditado,
+        "neto": float(o.grand_total) - acreditado,
+        "balance_due": float(o.balance_due),
+        "lineas": [
+            {
+                "order_item_id": str(i.id),
+                "name": i.name_snapshot,
+                "sku": i.sku_snapshot,
+                "vendidas": i.quantity,
+                "devueltas": devuelto.get(i.id, 0),
+                "quedan": i.quantity - devuelto.get(i.id, 0),
+                "valor_unidad": round(float(i.line_total) / i.quantity * factor, 2),
+            }
+            for i in o.items
+        ],
+        "notas": [notas_credito.a_dict(n) for n in notas],
+        "conceptos": notas_credito.CONCEPTOS,
+        "metodos_reembolso": list(notas_credito.METODOS_REEMBOLSO),
+    }
+
+
+@router.post(
+    "/orders/{order_id}/notas-credito",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_permission("sales:refund"))],
+)
+async def crear_nota_credito(order_id: uuid.UUID, payload: NotaCreditoIn, db: DBSession, user: CurrentUser) -> dict:
+    o = await _orden_o_404(db, order_id)  # bloqueada: dos notas a la vez no pasan del total
+    nota = await notas_credito.emitir(
+        db,
+        o,
+        concepto=payload.concepto,
+        motivo=payload.motivo,
+        usuario=user.email,
+        lineas=[notas_credito.LineaDevolucion(ln.order_item_id, ln.cantidad, ln.reingresa) for ln in payload.lineas],
+        monto=payload.monto,
+        metodo_reembolso=payload.metodo_reembolso,
+    )
+    await db.commit()
+    return notas_credito.a_dict(nota)
+
+
+@router.get("/notas-credito", dependencies=[Depends(require_permission("sales:read"))])
+async def listar_notas_credito(
+    db: DBSession,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=200),
+) -> dict:
+    """Libro de notas crédito, en orden de consecutivo (para el contador y la DIAN)."""
+    q = select(CreditNote, Order.order_number).join(Order, Order.id == CreditNote.order_id)
+    if date_from:
+        q = q.where(func.date(func.timezone("America/Bogota", CreditNote.issued_at)) >= date_from)
+    if date_to:
+        q = q.where(func.date(func.timezone("America/Bogota", CreditNote.issued_at)) <= date_to)
+    total = (await db.execute(select(func.count()).select_from(q.subquery()))).scalar_one()
+    rows = (await db.execute(q.order_by(desc(CreditNote.number)).offset((page - 1) * page_size).limit(page_size))).all()
+    return {
+        "items": [{**notas_credito.a_dict(n), "order_number": num} for n, num in rows],
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+    }

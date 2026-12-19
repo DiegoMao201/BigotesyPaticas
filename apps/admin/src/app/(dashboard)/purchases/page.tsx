@@ -8,9 +8,11 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ShoppingCart, Upload, FileText, Plus, Trash2, Search, Save, Eye, Truck, Sparkles,
   AlertTriangle, CheckCircle2, Package, X, FileUp, Edit2, RefreshCw, Wallet, CalendarClock, Inbox,
+  PackageCheck,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Escaner, BotonCamara } from '@/components/Escaner';
+import { RecepcionCompra } from '@/components/RecepcionCompra';
 import {
   purchases, suppliers as suppliersApi, products as productsApi, adminEtl,
   type ParsedInvoice, type ParsedItem, type Supplier, type SupplierIn,
@@ -45,6 +47,27 @@ function PaymentMethodSelect({
     </select>
   );
 }
+
+// Contar al recibir (19-dic-2026): la compra queda "Por recibir" y no toca el inventario
+// hasta que se cuente con el lector en su detalle (components/RecepcionCompra.tsx).
+function ContarAlRecibir({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="flex items-start gap-2 rounded-lg border border-brand-200 bg-brand-50/40 p-3 text-sm cursor-pointer">
+      <input type="checkbox" className="mt-1" checked={value} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        <b>Contar la mercancía con el lector al recibirla</b>
+        <span className="block text-xs text-muted-foreground">Queda &quot;Por recibir&quot; y no suma al inventario hasta que la cuentes en Historial → la compra → Recibir mercancía. Sin marcar, entra lo que dice la factura de una vez.</span>
+      </span>
+    </label>
+  );
+}
+
+const ESTADO_COMPRA: Record<string, [string, string]> = {
+  received: ['Recibida', 'bg-green-100 text-green-700'],
+  confirmed: ['Por recibir', 'bg-amber-100 text-amber-800'],
+  draft: ['Borrador', 'bg-yellow-100 text-yellow-700'],
+  cancelled: ['Anulada', 'bg-gray-100 text-gray-700'],
+};
 
 function PaymentStatusBadge({ status, dueDate }: { status: string; dueDate: string | null }) {
   if (status !== 'pendiente') return <Badge className="bg-green-100 text-green-700">Pagada</Badge>;
@@ -457,18 +480,15 @@ function HistorialTab() {
               </thead>
               <tbody>
                 {data.items.map((p: PurchaseSummary) => (
-                  <tr key={p.id} className="border-t hover:bg-gray-50">
+                  // toda la fila abre la compra: en el celular el botón del ojo queda fuera de la pantalla
+                  <tr key={p.id} className="border-t hover:bg-gray-50 dark:hover:bg-muted/40 cursor-pointer" onClick={() => setViewing(p.id)}>
                     <td className="p-3">{new Date(p.purchased_at).toLocaleDateString('es-CO')}</td>
                     <td className="p-3 font-mono text-xs">{p.folio || '—'}</td>
                     <td className="p-3">{p.supplier_name}</td>
                     <td className="p-3 text-right">{p.items_count}</td>
                     <td className="p-3 text-right font-bold">{formatCurrency(p.total)}</td>
                     <td className="p-3 text-center">
-                      <Badge className={
-                        p.status === 'received' ? 'bg-green-100 text-green-700' :
-                        p.status === 'draft' ? 'bg-yellow-100 text-yellow-700' :
-                        'bg-gray-100 text-gray-700'
-                      }>{p.status}</Badge>
+                      <Badge className={ESTADO_COMPRA[p.status]?.[1] ?? 'bg-gray-100 text-gray-700'}>{ESTADO_COMPRA[p.status]?.[0] ?? p.status}</Badge>
                     </td>
                     <td className="p-3 text-center">
                       <div className="flex flex-col items-center gap-1">
@@ -480,7 +500,7 @@ function HistorialTab() {
                             variant="outline"
                             className="text-green-700 border-green-300 hover:bg-green-50 h-6 px-2 text-xs"
                             disabled={markPaidMut.isPending}
-                            onClick={() => markPaidMut.mutate(p.id)}
+                            onClick={(e) => { e.stopPropagation(); markPaidMut.mutate(p.id); }}
                           >
                             Marcar pagada
                           </Button>
@@ -526,6 +546,7 @@ function PurchaseDetailDialog({ id, onClose }: { id: string; onClose: () => void
   // Anular = devolver al inventario lo que esta compra sumó. Es el arreglo para una
   // factura cargada dos veces: antes no existía y el stock quedaba inflado para siempre.
   const [confirmando, setConfirmando] = useState<'anular' | 'eliminar' | null>(null);
+  const [recibiendo, setRecibiendo] = useState(false);
   const [motivo, setMotivo] = useState('');
   const refrescar = () => {
     qc.invalidateQueries({ queryKey: ['purchase', id] });
@@ -575,7 +596,7 @@ function PurchaseDetailDialog({ id, onClose }: { id: string; onClose: () => void
             <div className="grid grid-cols-2 gap-3 text-sm">
               <div><span className="text-gray-500">Proveedor:</span> <strong>{data.supplier_name}</strong></div>
               <div><span className="text-gray-500">Fecha:</span> {new Date(data.purchased_at).toLocaleDateString('es-CO')}</div>
-              <div><span className="text-gray-500">Estado:</span> {data.status}</div>
+              <div><span className="text-gray-500">Estado:</span> {ESTADO_COMPRA[data.status]?.[0] ?? data.status}</div>
               <div><span className="text-gray-500">Pago:</span> {PURCHASE_PAYMENT_METHOD_LABELS[data.payment_method]}</div>
               <div className="flex items-center gap-2">
                 <span className="text-gray-500">Cartera:</span>
@@ -590,6 +611,13 @@ function PurchaseDetailDialog({ id, onClose }: { id: string; onClose: () => void
                 <div><span className="text-gray-500">Pagada el:</span> {new Date(data.paid_at).toLocaleDateString('es-CO')}</div>
               )}
             </div>
+            {(data.status === 'confirmed' || data.status === 'draft') && (
+              <div className="rounded-lg border-2 border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-950/40 p-3 flex items-center justify-between gap-3 flex-wrap text-sm">
+                <span>Esta compra <b>todavía no entra al inventario</b>. Cuenta lo que llegó con el lector.</span>
+                <Button onClick={() => setRecibiendo(true)} className="bg-brand-600 hover:bg-brand-700"><PackageCheck className="h-4 w-4 mr-1" /> Recibir mercancía</Button>
+              </div>
+            )}
+            {data.notes && <p className="text-xs text-muted-foreground whitespace-pre-line rounded-lg bg-gray-50 p-2">{data.notes}</p>}
             <table className="w-full text-sm">
               <thead className="bg-gray-50">
                 <tr>
@@ -603,7 +631,12 @@ function PurchaseDetailDialog({ id, onClose }: { id: string; onClose: () => void
                 {data.items.map((it) => (
                   <tr key={it.id} className="border-t">
                     <td className="p-2">{it.product_name}</td>
-                    <td className="p-2 text-right">{it.quantity}</td>
+                    <td className="p-2 text-right">
+                      {it.quantity}
+                      {it.received_units != null && it.received_units !== it.quantity * Math.max(1, it.factor_pack) && (
+                        <span className="block text-xs text-amber-700">llegaron {it.received_units} und.</span>
+                      )}
+                    </td>
                     <td className="p-2 text-right">{formatCurrency(it.unit_cost)}</td>
                     <td className="p-2 text-right font-bold">{formatCurrency(it.total_cost)}</td>
                   </tr>
@@ -646,6 +679,8 @@ function PurchaseDetailDialog({ id, onClose }: { id: string; onClose: () => void
           <Button variant="outline" onClick={onClose}>Cerrar</Button>
         </div>
       </DialogFooter>
+
+      {recibiendo && data && <RecepcionCompra compra={data} onClose={() => setRecibiendo(false)} />}
 
       {confirmando === 'anular' && data && (
         <Dialog open onClose={() => setConfirmando(null)} title="Anular esta compra" size="md">
@@ -832,6 +867,7 @@ function CarteraTab() {
 function NuevaXmlTab({ onDone, inicial }: { onDone: () => void; inicial?: DesdeCorreo | null }) {
   const qc = useQueryClient();
   const [step, setStep] = useBorrador<Step>('compras:xml:paso', 1);
+  const [contarAlRecibir, setContarAlRecibir] = useState(false);
   const [parsed, setParsed] = useBorrador<ParsedInvoice | null>('compras:xml:factura', null);
   const [items, setItems] = useBorrador<EditableItem[]>('compras:xml:items', []);
   const [supplierId, setSupplierId] = useBorrador<string>('compras:xml:proveedor', '');
@@ -948,11 +984,11 @@ function NuevaXmlTab({ onDone, inicial }: { onDone: () => void; inicial?: DesdeC
             unit_cost: costoUnitarioFinal(it, items, descGlobal, cargosGlobal, transportCost),
             tax_pct: it.iva_pct,
           })),
-        receive_now: true,
+        receive_now: !contarAlRecibir,
       });
     },
     onSuccess: async (compra) => {
-      toast.success('Compra registrada correctamente');
+      toast.success(contarAlRecibir ? 'Compra registrada: queda Por recibir hasta que la cuentes' : 'Compra registrada correctamente');
       if (inicial) {
         // la factura del correo queda como cargada, enlazada a la compra creada
         try {
@@ -1213,6 +1249,7 @@ function NuevaXmlTab({ onDone, inicial }: { onDone: () => void; inicial?: DesdeC
             </div>
           )}
 
+          <ContarAlRecibir value={contarAlRecibir} onChange={setContarAlRecibir} />
           <div className="flex justify-between">
             <Button variant="outline" onClick={() => setStep(2)}>Atrás</Button>
             <Button onClick={() => saveMut.mutate()} disabled={saveMut.isPending} className="bg-green-600 hover:bg-green-700">
@@ -1619,6 +1656,7 @@ function NuevaManualTab({ onDone }: { onDone: () => void }) {
   const qc = useQueryClient();
   // la compra manual a medio digitar sobrevive a salir a facturar (lib/borradores.ts)
   const [supplierId, setSupplierId] = useBorrador('compras:manual:proveedor', '');
+  const [contarAlRecibir, setContarAlRecibir] = useState(false);
   const [supplierName, setSupplierName] = useBorrador('compras:manual:proveedorNombre', '');
   // proveedor nuevo desde la compra manual (antes solo se podía escoger de la lista)
   const [nuevoProv, setNuevoProv] = useBorrador('compras:manual:provNuevo', false);
@@ -1656,11 +1694,11 @@ function NuevaManualTab({ onDone }: { onDone: () => void }) {
         unit_cost: it.costo_base_unitario,
         tax_pct: it.iva_pct,
       })),
-      receive_now: true,
+      receive_now: !contarAlRecibir,
     });
     },
     onSuccess: () => {
-      toast.success('Compra registrada');
+      toast.success(contarAlRecibir ? 'Compra registrada: queda Por recibir hasta que la cuentes' : 'Compra registrada');
       qc.invalidateQueries({ queryKey: ['purchases'] });
       onDone();
     },
@@ -1774,6 +1812,7 @@ function NuevaManualTab({ onDone }: { onDone: () => void }) {
         )}
       </Card>
 
+      <ContarAlRecibir value={contarAlRecibir} onChange={setContarAlRecibir} />
       <div className="flex justify-end">
         <Button
           onClick={() => saveMut.mutate()}
