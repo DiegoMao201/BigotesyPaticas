@@ -215,7 +215,7 @@ export default async function PereiraPage() {
               {
                 icon: '⭐',
                 title: 'Marcas premium verificadas',
-                desc: 'Hill\'s Science Diet, Royal Canin, Pro Plan, Acana y más de 500 productos seleccionados por veterinarios.',
+                desc: 'Hill\'s, Royal Canin, Pro Plan, Taste of the Wild, Agility Gold y más de 500 productos para perros y gatos.',
               },
               {
                 icon: '🐾',
@@ -289,9 +289,11 @@ export default async function PereiraPage() {
               // Se venden igual y siguen en sus fichas de producto: lo único
               // que cambia es que esta landing, que es la de la campaña, ya no
               // los nombra y así no limita el alcance.
-              "Hill's Science Diet", "Royal Canin", "Pro Plan", "Acana",
-              "Orijen", "Taste of the Wild", "Diamond", "Eukanuba", "Pedigree",
-              "Whiskas", "Fancy Feast", "Purina", "Nutram",
+              // 19-dic-2026: solo marcas que HAY en el catálogo. Acana, Orijen, Eukanuba,
+              // Pedigree, Whiskas y Nutram no se venden: prometerlas engaña a quien llega.
+              "Hill's", "Royal Canin", "Pro Plan", "Taste of the Wild",
+              "Agility Gold", "Monello", "Chunky", "Bonnat", "Diamond",
+              "Dog Chow", "Calabaza Pets",
             ].map((m) => (
               <span
                 key={m}
