@@ -112,3 +112,6 @@
     @apply text-muted-foreground hover:text-foreground hover:bg-accent/60 transition-all;
   }
 }
+
+/* La línea que barre la mira del lector de códigos (components/Escaner.tsx) */
+@keyframes barrido { from { transform: translateY(-26px); } to { transform: translateY(26px); } }

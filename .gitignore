@@ -92,3 +92,4 @@ graphify-out/
 # Claves que Diego deja a mano: nunca a git
 secrets
 secrets.*
+apps/admin/public/vendor/

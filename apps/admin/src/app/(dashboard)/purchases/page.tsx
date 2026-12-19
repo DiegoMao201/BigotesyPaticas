@@ -10,6 +10,7 @@ import {
   AlertTriangle, CheckCircle2, Package, X, FileUp, Edit2, RefreshCw, Wallet, CalendarClock, Inbox,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { Escaner, BotonCamara } from '@/components/Escaner';
 import {
   purchases, suppliers as suppliersApi, products as productsApi, adminEtl,
   type ParsedInvoice, type ParsedItem, type Supplier, type SupplierIn,
@@ -1452,6 +1453,7 @@ function CrearProductoDialog({
   });
   const brands = useQuery({ queryKey: ['brands'], queryFn: () => productsApi.brands() });
   const categories = useQuery({ queryKey: ['categories'], queryFn: () => productsApi.categories() });
+  const [camaraBarras, setCamaraBarras] = useState(false);
   const [form, setForm] = useState({
     name: descripcion, sku: '', barcode: '', cost: String(r2(costo)), price: '',
     brand_id: '', category_id: '', pet_type: '',
@@ -1541,13 +1543,17 @@ function CrearProductoDialog({
             </div>
             <div>
               <label className="text-xs font-medium mb-1 block">Código de barras</label>
-              <Input
-                value={form.barcode} onChange={(e) => set('barcode', e.target.value)}
-                placeholder="Escanéalo con la pistola" className="font-mono"
-                onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
-              />
+              <div className="flex gap-2">
+                <Input
+                  value={form.barcode} onChange={(e) => set('barcode', e.target.value)}
+                  placeholder="Pistola o cámara" className="font-mono"
+                  onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
+                />
+                <BotonCamara abierta={camaraBarras} onClick={() => setCamaraBarras((c) => !c)} className="h-10" />
+              </div>
             </div>
           </div>
+          {camaraBarras && <Escaner alCerrar={() => setCamaraBarras(false)} alLeer={(c) => { set('barcode', c); setCamaraBarras(false); }} />}
           <div className="grid grid-cols-3 gap-3">
             <div>
               <label className="text-xs font-medium mb-1 block">Costo por unidad (con IVA)</label>

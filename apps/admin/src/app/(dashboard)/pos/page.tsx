@@ -21,6 +21,8 @@ import { products, customers, pos, sales, intelligence, API_BASE, type Product, 
 import { useAuth, usePuede } from '@/lib/auth-store';
 import { buildWhatsAppUrl } from '@/lib/phone';
 import { toast } from 'sonner';
+import { Escaner, BotonCamara } from '@/components/Escaner';
+import { AsociarCodigo } from '@/components/CodigosBarras';
 
 // ─── Types ────────────────────────────────────────────────────────
 interface CartItem {
@@ -85,38 +87,61 @@ function ProductSearch({ onAdd }: { onAdd: (p: Product) => void }) {
   // Unique categories from current results
   const cats = Array.from(new Set((data?.items ?? []).map((p) => p.category_name).filter(Boolean))) as string[];
 
+  const puede = usePuede();
+  const puedeAsociar = puede('catalog:write') || puede('catalog:barcode');
+  const [camara, setCamara] = useState(false);
+  const [sinAsociar, setSinAsociar] = useState<string | null>(null);
+
+  // Pistola o cámara: primero el código de barras guardado; si no, el SKU EXACTO.
+  // Nunca "el primero que se parezca": eso metía a la venta un producto equivocado.
+  // En el celular el carrito queda abajo: el aviso confirma que sí entró.
+  function agregar(p: Product) { setSinAsociar(null); onAdd(p); toast.success(`+1 ${p.name}`, { duration: 1500 }); }
+  function buscarCodigo(code: string) {
+    products.byBarcode(code).then(agregar).catch(() =>
+      products.list({ q: code, page_size: 5 }).then((res) => {
+        const exact = res.items.find((p) => p.sku.toLowerCase() === code.toLowerCase());
+        if (exact) agregar(exact);
+        else if (puedeAsociar) setSinAsociar(code);
+        else { toast.error(`El código ${code} no está registrado`); setQ(code); }
+      }).catch(() => setQ(code)));
+  }
+
   function handleBarcodeKey(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key === 'Enter' && barcodeInput.trim()) {
-      const sku = barcodeInput.trim();
+      const code = barcodeInput.trim();
       setBarcodeInput('');
-      // Primero el código de barras guardado en el producto; si no, el SKU exacto
-      products.byBarcode(sku).then(onAdd).catch(() =>
-        products.list({ q: sku, page_size: 5 }).then((res) => {
-          const exact = res.items.find((p) => p.sku.toLowerCase() === sku.toLowerCase()) ?? res.items[0];
-          if (exact) {
-            onAdd(exact);
-          } else {
-            setQ(sku);
-          }
-        }).catch(() => setQ(sku)));
+      buscarCodigo(code);
     }
   }
 
   return (
     <div className="space-y-3">
-      {/* Barcode scanner input */}
-      <div className="relative">
-        <ScanLine className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-brand-500" />
-        <input
-          ref={barcodeRef}
-          type="text"
-          placeholder="Escanear código de barras o SKU — Enter para agregar"
-          value={barcodeInput}
-          onChange={(e) => setBarcodeInput(e.target.value)}
-          onKeyDown={handleBarcodeKey}
-          className="w-full pl-9 pr-3 h-9 rounded-lg border-2 border-brand-300 bg-brand-50/30 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400 placeholder:text-brand-400"
-        />
+      {/* Pistola (o lo que se escriba) + cámara del celular */}
+      <div className="flex gap-2">
+        <div className="relative flex-1">
+          <ScanLine className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-brand-500" />
+          <input
+            ref={barcodeRef}
+            type="text"
+            placeholder="Escanear código de barras o SKU — Enter para agregar"
+            value={barcodeInput}
+            onChange={(e) => setBarcodeInput(e.target.value)}
+            onKeyDown={handleBarcodeKey}
+            className="w-full pl-9 pr-3 h-9 rounded-lg border-2 border-brand-300 bg-brand-50/30 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400 placeholder:text-brand-400"
+          />
+        </div>
+        <BotonCamara abierta={camara} onClick={() => setCamara((c) => !c)} className="h-9" />
       </div>
+      {camara && <Escaner alCerrar={() => setCamara(false)} alLeer={buscarCodigo} />}
+      {sinAsociar && (
+        <AsociarCodigo
+          key={sinAsociar}
+          codigo={sinAsociar}
+          accion="Asociar y vender"
+          onCancelar={() => setSinAsociar(null)}
+          onAsociado={agregar}
+        />
+      )}
 
       {/* Text search */}
       <div className="relative">

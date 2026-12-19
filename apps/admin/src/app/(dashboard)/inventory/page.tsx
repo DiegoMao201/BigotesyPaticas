@@ -15,7 +15,7 @@ import {
   Copy, MessageCircle, ScanLine,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { api, inventory, analytics, inventoryCounts, sales, type StockRow, type CountSessionOut, type CountSessionDetail, type UploadPreviewRow, type Order } from '@/lib/api';
+import { ApiError, api, inventory, analytics, inventoryCounts, sales, type StockRow, type CountSessionOut, type CountSessionDetail, type UploadPreviewRow, type Order } from '@/lib/api';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -23,7 +23,9 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Pagination } from '@/components/ui/pagination';
 import { Dialog, DialogBody, DialogFooter } from '@/components/ui/dialog';
-import { CodigosBarras } from '@/components/CodigosBarras';
+import { CodigosBarras, AsociarCodigo } from '@/components/CodigosBarras';
+import { Escaner, BotonCamara } from '@/components/Escaner';
+import { RegistrarCodigos } from '@/components/RegistrarCodigos';
 import { usePuede } from '@/lib/auth-store';
 
 type SortField = 'quantity' | 'cost' | 'price' | 'margin_pct' | 'stock_value_price' | 'stock_value_cost' | 'name';
@@ -57,8 +59,9 @@ export default function InventoryPage() {
   const puede = usePuede();
   const verCosto = puede('catalog:write'); // costos y márgenes: solo quien pone precios
   const ajusta = puede('inventory:adjust'); // ajustar stock, análisis y Excel con costos
+  const puedeAsociar = puede('catalog:write') || puede('catalog:barcode'); // registrar códigos de barras
   // la vista (pestaña, búsqueda) se recuerda; el ajuste a medias cuenta como borrador
-  const [tab, setTab] = useBorrador<'stock' | 'movements' | 'alerts' | 'analytics' | 'conteo' | 'ajustes'>('vista:inventario:tab', 'stock');
+  const [tab, setTab] = useBorrador<'stock' | 'movements' | 'alerts' | 'analytics' | 'conteo' | 'ajustes' | 'codigos'>('vista:inventario:tab', 'stock');
   const [page, setPage] = useState(1);
   const [search, setSearch] = useBorrador('vista:inventario:buscar', '');
   const [filter, setFilter] = useState<{ only_in_stock?: boolean; only_low_stock?: boolean }>({});
@@ -213,8 +216,8 @@ export default function InventoryPage() {
       </div>
 
       <div className="flex gap-1 border-b border-border overflow-x-auto">
-        {[{ id: 'stock', label: 'Stock & Precios', icon: Package }, { id: 'alerts', label: `Alertas (${critical.length + low.length})`, icon: AlertTriangle }, { id: 'movements', label: 'Movimientos', icon: History }, { id: 'analytics', label: 'Análisis IA', icon: Sparkles }, { id: 'ajustes', label: 'Ajustes', icon: SlidersHorizontal }, { id: 'conteo', label: 'Conteo Físico', icon: ClipboardList }].filter((t) => ajusta || !['analytics', 'ajustes'].includes(t.id)).map((t) => (
-          <button key={t.id} onClick={() => setTab(t.id as 'stock' | 'movements' | 'alerts' | 'analytics' | 'conteo' | 'ajustes')} className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap ${tab === t.id ? 'border-brand-500 text-brand-600' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
+        {[{ id: 'stock', label: 'Stock & Precios', icon: Package }, { id: 'alerts', label: `Alertas (${critical.length + low.length})`, icon: AlertTriangle }, { id: 'movements', label: 'Movimientos', icon: History }, { id: 'analytics', label: 'Análisis IA', icon: Sparkles }, { id: 'ajustes', label: 'Ajustes', icon: SlidersHorizontal }, { id: 'conteo', label: 'Conteo Físico', icon: ClipboardList }, { id: 'codigos', label: 'Registrar códigos', icon: ScanLine }].filter((t) => (ajusta || !['analytics', 'ajustes'].includes(t.id)) && (t.id !== 'codigos' || puedeAsociar)).map((t) => (
+          <button key={t.id} onClick={() => setTab(t.id as typeof tab)} className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap ${tab === t.id ? 'border-brand-500 text-brand-600' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
             <t.icon className="w-4 h-4" /> {t.label}
           </button>
         ))}
@@ -513,6 +516,8 @@ export default function InventoryPage() {
       {tab === 'analytics' && ajusta && <AnalyticsTab />}
 
       {tab === 'ajustes' && ajusta && <AjustesTab />}
+
+      {tab === 'codigos' && puedeAsociar && <RegistrarCodigos />}
 
       {tab === 'conteo' && <div className="space-y-6"><ConteoColaborador />{ajusta && <ConteoTab />}</div>}
 
@@ -1130,7 +1135,11 @@ function ConteoColaborador() {
   const [buscar, setBuscar] = useState('');
   const [ultimo, setUltimo] = useState<{ sku: string; nombre: string; contado: number } | null>(null);
   const [corregir, setCorregir] = useState('');
+  const [camara, setCamara] = useState(false);
+  const [sinAsociar, setSinAsociar] = useState<{ codigo: string; cantidad: number } | null>(null);
   const pistolaRef = useRef<HTMLInputElement>(null);
+  const puede = usePuede();
+  const puedeAsociar = puede('catalog:write') || puede('catalog:barcode');
 
   const { data: sesiones } = useQuery({ queryKey: ['inventory-counts'], queryFn: () => inventoryCounts.list() });
   const abierta = sesiones?.items.find((s) => s.status === 'draft' || s.status === 'in_progress');
@@ -1154,14 +1163,20 @@ function ConteoColaborador() {
     mutationFn: (p: { codigo: string; cantidad: number; sumar: boolean }) => inventoryCounts.contar(abierta!.id, p),
     onSuccess: (r) => {
       setUltimo({ sku: r.sku, nombre: r.nombre, contado: r.contado });
-      setCodigo(''); setCantidad('1'); setBuscar(''); setCorregir('');
+      setCodigo(''); setCantidad('1'); setBuscar(''); setCorregir(''); setSinAsociar(null);
       qc.invalidateQueries({ queryKey: ['inventory-counts', abierta?.id] });
       qc.invalidateQueries({ queryKey: ['inventory-counts'] });
       pistolaRef.current?.focus();
     },
-    onError: (e: Error) => { toast.error(e.message); setCodigo(''); pistolaRef.current?.focus(); },
+    onError: (e: Error, p) => {
+      // Código que nadie conoce: se asocia aquí mismo y se cuenta con la misma cantidad.
+      if (e instanceof ApiError && e.status === 404 && p.sumar && puedeAsociar) setSinAsociar({ codigo: p.codigo, cantidad: p.cantidad });
+      else toast.error(e.message);
+      setCodigo(''); pistolaRef.current?.focus();
+    },
   });
   const n = Math.max(1, parseInt(cantidad) || 1);
+  const leerCamara = (c: string) => { if (!contar.isPending) contar.mutate({ codigo: c, cantidad: n, sumar: true }); };
 
   if (!abierta) {
     return (
@@ -1208,7 +1223,18 @@ function ConteoColaborador() {
             className="w-full h-12 mt-1 px-3 rounded-lg border-2 border-brand-300 bg-brand-50/30 text-lg focus:outline-none focus:ring-2 focus:ring-brand-400"
           />
         </div>
+        <BotonCamara abierta={camara} onClick={() => setCamara((c) => !c)} className="h-12" />
       </div>
+      {camara && <Escaner alCerrar={() => setCamara(false)} alLeer={leerCamara} />}
+      {sinAsociar && (
+        <AsociarCodigo
+          key={sinAsociar.codigo}
+          codigo={sinAsociar.codigo}
+          accion={`Asociar y contar ${sinAsociar.cantidad}`}
+          onCancelar={() => setSinAsociar(null)}
+          onAsociado={() => contar.mutate({ codigo: sinAsociar.codigo, cantidad: sinAsociar.cantidad, sumar: true })}
+        />
+      )}
       <p className="text-xs text-muted-foreground -mt-2">Si son varias unidades iguales, escribe la cantidad (ej. 12) y pasa la pistola una sola vez.</p>
 
       {ultimo && (
