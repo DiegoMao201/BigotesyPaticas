@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { type Customer } from '@/lib/api';
 import { buildWhatsAppUrl } from '@/lib/phone';
 
-const GOOGLE_REVIEW_URL = 'https://g.page/r/CfL67OgLB-10EBM/review';
+const GOOGLE_REVIEW_URL = 'https://bigotesypaticas.com/resena';
 
 function buildTemplate(customer: Customer): string {
   const firstName = customer.full_name?.split(' ')[0] ?? 'amigo';

@@ -128,7 +128,7 @@ function CustomerSearch({ onSelect }: { onSelect: (c: CustomerOption) => void })
 
 interface ClienteResena { id: string; nombre: string; telefono: string; compras: number; ultima: string | null }
 
-const RESENA_URL = 'https://g.page/r/CfL67OgLB-10EBM/review';
+const RESENA_URL = 'https://bigotesypaticas.com/resena';
 
 function mensajeResena(nombre: string) {
   const pila = nombre.trim().split(/\s+/)[0] || '';

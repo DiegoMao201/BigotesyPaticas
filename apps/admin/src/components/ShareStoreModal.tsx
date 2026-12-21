@@ -56,7 +56,7 @@ const SCENARIOS: Scenario[] = [
       'Si te gustó la atención, ¿nos regalas un minuto para calificarnos? ' +
       'Tu opinión nos ayuda a seguir mejorando y a que más familias con mascotas encuentren una tienda especializada que las atienda como se merecen.\n\n' +
       '⭐ *En Google:*\n' +
-      'https://g.page/r/CfL67OgLB-10EBM/review\n\n' +
+      'https://bigotesypaticas.com/resena\n\n' +
       '🛍️ *Tus productos* (en Mis pedidos, y ganas Puntos Bigotes):\n' +
       'https://mi.bigotesypaticas.com/orders\n\n' +
       '¡Mil gracias! Un abrazo para tu peludito 🐶🐱',
