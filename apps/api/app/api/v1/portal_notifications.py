@@ -9,13 +9,14 @@ import uuid
 from datetime import UTC, datetime
 
 import redis.asyncio as aioredis
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import select, update
 
-from app.api.v1.portal_auth import PortalUser
+from app.api.v1.portal_auth import PortalUser, get_portal_customer
 from app.config import get_settings
+from app.db import AsyncSessionLocal
 from app.deps import DBSession, require_permission
 from app.models.crm import Customer
 from app.models.portal import PortalNotification
@@ -24,6 +25,7 @@ router = APIRouter(prefix="/portal/notifications", tags=["portal"])
 
 _SETTINGS = get_settings()
 _HEARTBEAT_SEC = 20
+_VIDA_SEC = 300  # una conexión SSE no vive más de 5 min
 
 
 # ── helpers (llamados desde otros módulos) ────────────────────────────────────
@@ -275,9 +277,18 @@ async def push_test(customer: Customer = PortalUser) -> dict:
 
 
 @router.get("/events")
-async def portal_events(customer: Customer = PortalUser):
-    """Server-Sent Events — mantiene la conexión y envía notificaciones en tiempo real."""
-    customer_id = str(customer.id)
+async def portal_events(bp_portal_token: str | None = Cookie(default=None)):
+    """Server-Sent Events — mantiene la conexión y envía notificaciones en tiempo real.
+
+    22-dic-2026: con `PortalUser` la sesión de la base quedaba abierta ("idle in
+    transaction") MIENTRAS durara la conexión, y el proxy del portal no siempre la
+    cierra cuando el cliente se va: 15 colgadas agotaron la API y el admin dejó de
+    cargar. Ahora el cliente se valida con una sesión corta que se cierra antes de
+    transmitir, y cada conexión vive máximo _VIDA_SEC (el navegador se reconecta solo).
+    """
+    async with AsyncSessionLocal() as db:
+        customer = await get_portal_customer(db, bp_portal_token)
+        customer_id = str(customer.id)
 
     async def stream():
         try:
@@ -285,9 +296,11 @@ async def portal_events(customer: Customer = PortalUser):
             pubsub = r.pubsub()
             await pubsub.subscribe(f"portal:notify:{customer_id}")
             yield 'data: {"type": "connected"}\n\n'
-            last_heartbeat = asyncio.get_event_loop().time()
+            last_heartbeat = inicio = asyncio.get_event_loop().time()
             while True:
                 now = asyncio.get_event_loop().time()
+                if now - inicio >= _VIDA_SEC:
+                    return
                 if now - last_heartbeat >= _HEARTBEAT_SEC:
                     yield ": heartbeat\n\n"
                     last_heartbeat = now
@@ -370,9 +383,11 @@ async def admin_events():
             pubsub = r.pubsub()
             await pubsub.subscribe("admin:notify")
             yield 'data: {"type": "connected"}\n\n'
-            last_heartbeat = asyncio.get_event_loop().time()
+            last_heartbeat = inicio = asyncio.get_event_loop().time()
             while True:
                 now = asyncio.get_event_loop().time()
+                if now - inicio >= _VIDA_SEC:
+                    return
                 if now - last_heartbeat >= _HEARTBEAT_SEC:
                     yield ": heartbeat\n\n"
                     last_heartbeat = now
