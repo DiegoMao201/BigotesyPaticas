@@ -33,9 +33,10 @@ def create_app() -> FastAPI:
         docs_url=None if settings.is_production else "/docs",
         redoc_url=None if settings.is_production else "/redoc",
         openapi_url=None if settings.is_production else "/openapi.json",
-        default_response_class=__import__(
-            "fastapi.responses", fromlist=["ORJSONResponse"]
-        ).ORJSONResponse,
+        # 22-dic-2026: fuera ORJSONResponse. orjson (todas las versiones hasta la 3.13.0)
+        # tiene una falla CRÍTICA sin parche (GHSA-x24x-6cph-g679: escribe fuera del búfer
+        # al cerrar listas anidadas) y aquí pasaba TODA respuesta por ella. La respuesta
+        # JSON por defecto de FastAPI usa la librería estándar.
     )
 
     app.add_middleware(RequestIDMiddleware)

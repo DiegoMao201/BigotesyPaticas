@@ -40,7 +40,6 @@ rapidfuzz==3.9.7
 
 # Utilities
 python-slugify==8.0.4
-orjson==3.10.11
 
 # Excel exports
 xlsxwriter==3.2.0
