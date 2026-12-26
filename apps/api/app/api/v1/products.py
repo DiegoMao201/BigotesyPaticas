@@ -406,6 +406,90 @@ async def catalog_products(
     }
 
 
+# ── Lo más vendido de verdad (26-dic-2026) ──────────────────────────────────────
+# Diego: "lo que más vendemos está en las ventas… innova". Un ranking que solo esta tienda
+# puede publicar: cuántas compras tuvo cada línea en los últimos 12 meses, por tipo y
+# especie. Sin datos de clientes: solo productos y conteos. Se calcula una vez por hora.
+GRUPOS_RANKING = {
+    ("ALIMENTO SECO", "dog"): ("concentrados-perro", "Concentrados para perro"),
+    ("ALIMENTO SECO", "cat"): ("concentrados-gato", "Concentrados para gato"),
+    ("ALIMENTO MEDICADO", "dog"): ("dietas-veterinarias-perro", "Dietas veterinarias para perro"),
+    ("ALIMENTO MEDICADO", "cat"): ("dietas-veterinarias-gato", "Dietas veterinarias para gato"),
+    ("SNACKS", "dog"): ("snacks-perro", "Snacks y comida húmeda para perro"),
+    ("SNACKS", "cat"): ("snacks-gato", "Snacks y comida húmeda para gato"),
+    ("HIGIENE Y CUIDADO", "cat"): ("arena-higiene-gato", "Arena e higiene para gato"),
+    ("HIGIENE Y CUIDADO", "dog"): ("higiene-perro", "Higiene y cuidado para perro"),
+}
+_ranking_cache: dict = {"t": 0.0, "datos": None}
+
+
+async def _ranking(db) -> dict:
+    import time
+
+    from sqlalchemy import text as sql_text
+
+    from app.services.presentacion import linea
+
+    if _ranking_cache["datos"] is not None and time.time() - _ranking_cache["t"] < 3600:
+        return _ranking_cache["datos"]
+    filas = (
+        await db.execute(
+            sql_text(
+                "SELECT p.id, p.name, p.slug, p.price, p.primary_image_url, c.name AS cat, p.pet_type, "
+                "count(DISTINCT o.id) AS n, "
+                "(SELECT coalesce(sum(quantity), 0) FROM inventory.stock s WHERE s.product_id = p.id) AS st "
+                "FROM sales.order_items i JOIN sales.orders o ON o.id = i.order_id "
+                "JOIN catalog.products p ON p.id = i.product_id "
+                "JOIN catalog.categories c ON c.id = p.category_id "
+                "WHERE o.status <> 'cancelled' AND o.occurred_at > now() - interval '365 days' "
+                "AND p.is_published AND p.deleted_at IS NULL "
+                "GROUP BY p.id, c.name"
+            )
+        )
+    ).all()
+    lineas: dict = {}
+    for f in filas:
+        g = GRUPOS_RANKING.get((f.cat, f.pet_type))
+        if not g:
+            continue
+        clave = (g[0], linea(f.name))
+        x = lineas.setdefault(clave, {"n": 0, "ids": [], "rep": None})
+        x["n"] += int(f.n)
+        x["ids"].append(f.id)
+        # La presentación que se muestra: la más comprada que haya en stock
+        if f.st > 0 and (x["rep"] is None or f.n > x["rep"].n):
+            x["rep"] = f
+    grupos: dict = {}
+    for (gid, _l), x in lineas.items():
+        if x["rep"] is not None and x["n"] >= 5:
+            grupos.setdefault(gid, []).append(x)
+    salida, puesto_de = [], {}
+    for (_k, (gid, titulo)) in GRUPOS_RANKING.items():
+        lista = sorted(grupos.get(gid, []), key=lambda x: -x["n"])[:10]
+        if len(lista) < 3:
+            continue
+        for i, x in enumerate(lista, 1):
+            for pid in x["ids"]:
+                puesto_de[pid] = (i, titulo)
+        salida.append({
+            "id": gid, "titulo": titulo,
+            "items": [{
+                "puesto": i, "name": x["rep"].name, "slug": x["rep"].slug,
+                "price": float(x["rep"].price) if x["rep"].price else None,
+                "image": x["rep"].primary_image_url, "compras_12m": x["n"],
+            } for i, x in enumerate(lista, 1)],
+        })
+    datos = {"grupos": salida, "puesto_de": puesto_de}
+    _ranking_cache.update(t=time.time(), datos=datos)
+    return datos
+
+
+@router.get("/mas-vendidos")
+async def mas_vendidos(db: DBSession):
+    d = await _ranking(db)
+    return {"grupos": d["grupos"]}
+
+
 @router.get("/{product_id}", response_model=ProductOut)
 async def get_product(product_id: uuid.UUID, db: DBSession):
     p = (await db.execute(select(Product).where(Product.id == product_id))).scalar_one_or_none()
@@ -889,6 +973,10 @@ async def presentaciones(product_id: uuid.UUID, db: DBSession):
         "vendidos_12m": int(vendidos or 0),
         "presentaciones": lista if len(lista) > 1 else [],
         "recompra_dias": recompra_dias,
+        "ranking": (
+            {"puesto": r[0], "grupo": r[1]}
+            if (r := (await _ranking(db))["puesto_de"].get(product.id)) else None
+        ),
         "comprado_con": [
             {"name": j.name, "slug": j.slug, "price": float(j.price) if j.price else None, "veces": int(j.n)}
             for j in junto

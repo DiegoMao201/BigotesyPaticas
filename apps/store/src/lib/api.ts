@@ -351,6 +351,9 @@ export const storeApi = {
       return r.new_slug;
     } catch { return null; }
   },
+  masVendidos: async (): Promise<MasVendidos | null> => {
+    try { return await get<MasVendidos>('/v1/products/mas-vendidos', 3600); } catch { return null; }
+  },
   presentaciones: async (productId: string): Promise<Presentaciones | null> => {
     try { return await get<Presentaciones>(`/v1/products/${productId}/presentaciones`); } catch { return null; }
   },
@@ -438,6 +441,15 @@ export interface Presentaciones {
     precio_base: number | null; in_stock: boolean; actual: boolean;
   }[];
   recompra_dias?: number | null;
+  ranking?: { puesto: number; grupo: string } | null;
   comprado_con?: { name: string; slug: string; price: number | null; veces: number }[];
   comparables?: { name: string; slug: string; price: number; contenido: string | null; precio_base: number; base: string }[];
+}
+
+/** Ranking real de compras de la tienda en 12 meses (26-dic-2026). */
+export interface MasVendidos {
+  grupos: {
+    id: string; titulo: string;
+    items: { puesto: number; name: string; slug: string; price: number | null; image: string | null; compras_12m: number }[];
+  }[];
 }

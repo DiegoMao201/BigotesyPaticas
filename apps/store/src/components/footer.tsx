@@ -169,6 +169,7 @@ export function Footer() {
           <h4 className="font-display font-semibold text-sm mb-4 uppercase tracking-wider">Empresa</h4>
           <ul className="space-y-2 text-sm">
             <li><Link href="/peluqueria" className="text-muted-foreground hover:text-brand">Peluquería canina y felina</Link></li>
+            <li><Link href="/mas-vendidos" className="text-muted-foreground hover:text-brand">Lo más comprado</Link></li>
             <li><Link href="/don-bigotes" className="text-muted-foreground hover:text-brand">Pregúntale a Don Bigotes 🐾</Link></li>
             <li><Link href="/nosotros" className="text-muted-foreground hover:text-brand">Sobre nosotros</Link></li>
             <li><Link href="/blog" className="text-muted-foreground hover:text-brand">Blog de mascotas</Link></li>

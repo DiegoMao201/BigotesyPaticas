@@ -299,6 +299,14 @@ export default async function ProductPage({ params }: Props) {
                 {' '}(lunes a sábado, 10:00 a 19:00) o pídelo a domicilio en Pereira y Dosquebradas.
               </p>
             )}
+            {pres?.ranking && (
+              <Link
+                href="/mas-vendidos"
+                className="inline-flex items-center gap-2 rounded-full bg-amber-50 border border-amber-200 px-3 py-1.5 text-sm text-amber-900 hover:bg-amber-100"
+              >
+                🏆 <span><strong>N.º {pres.ranking.puesto}</strong> en {pres.ranking.grupo.toLowerCase()} más comprados en nuestra tienda</span>
+              </Link>
+            )}
             {pres && pres.vendidos_12m >= 10 && (
               <p className="text-sm text-muted-foreground">
                 🛍️ {pres.vendidos_12m} unidades vendidas en la tienda en el último año.
