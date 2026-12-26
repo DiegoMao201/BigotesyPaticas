@@ -98,12 +98,14 @@ export function GoogleReviewPrompt() {
               ¡Gracias por tu calificación! 🐾
             </h3>
             <p className="text-gray-600 text-sm mb-6">
+              {/* 26-dic-2026: el enlace a Google sale con CUALQUIER nota. Mostrarlo solo a
+                  quien puso 4 o 5 es "filtrar reseñas" y Google lo prohíbe en la ficha. */}
               {selected >= 4
                 ? '¿Nos ayudas también en Google? Solo toma 30 segundos y nos ayuda a seguir creciendo.'
-                : 'Recibimos tu calificación. ¡Trabajaremos para mejorar!'}
+                : 'Recibimos tu calificación y vamos a trabajar en mejorar. Si quieres, también puedes contarlo en Google.'}
             </p>
 
-            {selected >= 4 && (
+            {selected > 0 && (
               <a
                 href={GOOGLE_REVIEW_URL}
                 target="_blank"
@@ -125,7 +127,7 @@ export function GoogleReviewPrompt() {
               onClick={() => setShow(false)}
               className="w-full text-gray-400 hover:text-gray-600 py-2 text-sm"
             >
-              {selected >= 4 ? 'Ahora no' : 'Cerrar'}
+              Ahora no
             </button>
           </div>
         ) : (
@@ -189,9 +191,9 @@ export function GoogleReviewPrompt() {
               {loading ? 'Enviando...' : selected ? `Enviar ${selected} ⭐` : 'Selecciona una calificación'}
             </button>
 
-            {selected >= 4 && (
+            {selected > 0 && (
               <p className="text-xs text-gray-400">
-                Al enviar, también se abrirá Google en una nueva pestaña para tu reseña pública.
+                Después de enviar podrás dejar también tu reseña pública en Google.
               </p>
             )}
 

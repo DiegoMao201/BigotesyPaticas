@@ -86,10 +86,11 @@ export function GoogleReviewPrompt() {
             <p className="text-gray-600 text-sm mb-5">
               {selected >= 4
                 ? '¿Nos ayudas también en Google? Solo toma 30 segundos.'
-                : 'Recibimos tu calificación. ¡Vamos a mejorar!'}
+                : 'Recibimos tu calificación y vamos a mejorar. Si quieres, también puedes contarlo en Google.'}
             </p>
 
-            {selected >= 4 && (
+            {/* 26-dic-2026: Google prohíbe mostrar el enlace solo a quien pone 4 o 5 */}
+            {selected > 0 && (
               <a
                 href={GOOGLE_REVIEW_URL}
                 target="_blank"
@@ -110,7 +111,7 @@ export function GoogleReviewPrompt() {
               onClick={() => setShow(false)}
               className="w-full text-gray-400 text-sm py-2"
             >
-              {selected >= 4 ? 'Ahora no' : 'Cerrar'}
+              Ahora no
             </button>
           </div>
         ) : (
@@ -171,9 +172,9 @@ export function GoogleReviewPrompt() {
               {loading ? 'Enviando...' : selected ? `Calificar ${selected} ⭐` : 'Selecciona estrellas'}
             </button>
 
-            {selected >= 4 && (
+            {selected > 0 && (
               <p className="text-xs text-gray-400">
-                Al calificar se abrirá Google en una pestaña nueva.
+                Después de calificar podrás dejar también tu reseña en Google.
               </p>
             )}
 
