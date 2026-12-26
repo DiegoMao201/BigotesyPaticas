@@ -29,6 +29,7 @@ _ACCIONES: list[tuple[str, str, str]] = [
     ("POST", r"^/v1/inventory-counts/[^/]+/contar$", "Contó un producto"),
     ("POST", r"^/v1/inventory-counts/[^/]+/apply$", "Aplicó un conteo al inventario"),
     ("POST", r"^/v1/products/[^/]+/barcodes$", "Asoció un código de barras"),
+    ("POST", r"^/v1/products/[^/]+/barcodes/mover$", "Movió un código de barras a otro producto"),
     ("DELETE", r"^/v1/products/[^/]+/barcodes/", "Quitó un código de barras"),
     ("POST", r"^/v1/customers$", "Creó un cliente"),
     ("PATCH", r"^/v1/customers/", "Editó un cliente"),

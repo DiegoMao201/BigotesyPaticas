@@ -3,16 +3,18 @@
 // Dos formas de trabajar:
 //  · "Código primero": tomo un producto de la estantería, lo leo; si es nuevo, busco cuál es.
 //  · "Uno por uno": el sistema me pone delante cada producto con stock que aún no tiene código.
+//  · "Corregir" (solo quien edita el catálogo): quitar o mover un código que quedó mal.
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, ScanLine, SkipForward } from 'lucide-react';
+import { CheckCircle2, ScanLine, SkipForward, Trash2, Wrench } from 'lucide-react';
 import { toast } from 'sonner';
 import { ApiError, inventory, products, type Product } from '@/lib/api';
 import { Card } from '@/components/ui/card';
 import { Escaner, BotonCamara } from '@/components/Escaner';
-import { AsociarCodigo } from '@/components/CodigosBarras';
+import { AsociarCodigo, asociarOMover } from '@/components/CodigosBarras';
+import { usePuede } from '@/lib/auth-store';
 
-function CampoPistola({ onLeer, placeholder, deshabilitado }: { onLeer: (c: string) => void; placeholder: string; deshabilitado?: boolean }) {
+function CampoPistola({ onLeer, placeholder, deshabilitado, texto }: { onLeer: (c: string) => void; placeholder: string; deshabilitado?: boolean; texto?: boolean }) {
   const [v, setV] = useState('');
   const [camara, setCamara] = useState(false);
   return (
@@ -23,7 +25,7 @@ function CampoPistola({ onLeer, placeholder, deshabilitado }: { onLeer: (c: stri
           <input
             autoFocus
             autoComplete="off"
-            inputMode="numeric"
+            inputMode={texto ? 'text' : 'numeric'}
             value={v}
             disabled={deshabilitado}
             onChange={(e) => setV(e.target.value)}
@@ -46,7 +48,8 @@ function CampoPistola({ onLeer, placeholder, deshabilitado }: { onLeer: (c: stri
 
 export function RegistrarCodigos() {
   const qc = useQueryClient();
-  const [modo, setModo] = useState<'codigo' | 'producto'>('codigo');
+  const puedeCorregir = usePuede()('catalog:write');
+  const [modo, setModo] = useState<'codigo' | 'producto' | 'corregir'>('codigo');
   const [hechos, setHechos] = useState(0);
 
   // Avance: cuántos productos con stock faltan por código.
@@ -66,13 +69,13 @@ export function RegistrarCodigos() {
         </div>
         <div className="h-2 rounded-full bg-muted overflow-hidden"><div className="h-full bg-brand-500 transition-[width] duration-500" style={{ width: `${pct}%` }} /></div>
         <div className="flex gap-1 pt-1" role="tablist">
-          {([['codigo', 'Código primero'], ['producto', 'Uno por uno']] as const).map(([id, label]) => (
+          {([['codigo', 'Código primero'], ['producto', 'Uno por uno'], ['corregir', 'Corregir']] as const).filter(([id]) => id !== 'corregir' || puedeCorregir).map(([id, label]) => (
             <button key={id} role="tab" aria-selected={modo === id} onClick={() => setModo(id)}
               className={`px-3 py-1.5 rounded-full text-sm font-medium ${modo === id ? 'bg-brand-500 text-white' : 'bg-muted text-muted-foreground hover:bg-muted/80'}`}>{label}</button>
           ))}
         </div>
       </Card>
-      {modo === 'codigo' ? <CodigoPrimero onListo={unoMas} /> : <UnoPorUno onListo={unoMas} />}
+      {modo === 'codigo' ? <CodigoPrimero onListo={unoMas} /> : modo === 'producto' ? <UnoPorUno onListo={unoMas} /> : <Corregir />}
     </div>
   );
 }
@@ -81,9 +84,11 @@ export function RegistrarCodigos() {
 function CodigoPrimero({ onListo }: { onListo: () => void }) {
   const [sinAsociar, setSinAsociar] = useState<string | null>(null);
   const [ultimo, setUltimo] = useState<{ codigo: string; producto: Product; nuevo: boolean } | null>(null);
+  const [corrigiendo, setCorrigiendo] = useState(false);
+  const puedeCorregir = usePuede()('catalog:write');
   const leer = (codigo: string) => {
     products.byBarcode(codigo)
-      .then((p) => { setSinAsociar(null); setUltimo({ codigo, producto: p, nuevo: false }); })
+      .then((p) => { setSinAsociar(null); setCorrigiendo(false); setUltimo({ codigo, producto: p, nuevo: false }); })
       .catch((e) => { if (e instanceof ApiError && e.status === 404) setSinAsociar(codigo); else toast.error((e as Error).message); });
   };
   return (
@@ -105,7 +110,16 @@ function CodigoPrimero({ onListo }: { onListo: () => void }) {
             <div className="text-xs text-muted-foreground font-mono">{ultimo.producto.sku} · stock {ultimo.producto.stock_qty}</div>
           </div>
           {ultimo.nuevo && <CheckCircle2 className="w-6 h-6 text-emerald-600 ml-auto shrink-0" />}
+          {!ultimo.nuevo && puedeCorregir && !corrigiendo && (
+            <button type="button" onClick={() => setCorrigiendo(true)} className="ml-auto shrink-0 text-xs font-medium text-sky-800 underline">No es este producto</button>
+          )}
         </div>
+      )}
+      {ultimo && corrigiendo && (
+        <AsociarCodigo key={`corregir-${ultimo.codigo}`} codigo={ultimo.codigo} accion="Pasar aquí" mover
+          titulo={<>Busca el producto correcto para <span className="font-mono">{ultimo.codigo}</span></>}
+          onCancelar={() => setCorrigiendo(false)}
+          onAsociado={(p) => { setUltimo({ codigo: ultimo.codigo, producto: p, nuevo: true }); setCorrigiendo(false); }} />
       )}
     </Card>
   );
@@ -114,13 +128,14 @@ function CodigoPrimero({ onListo }: { onListo: () => void }) {
 // El sistema me pone delante cada producto con stock sin código, de más unidades a menos.
 function UnoPorUno({ onListo }: { onListo: () => void }) {
   const [saltados, setSaltados] = useState<string[]>([]);
+  const puedeMover = usePuede()('catalog:write');
   const { data, refetch, isFetching } = useQuery({
     queryKey: ['codigos-uno-por-uno'],
     queryFn: () => inventory.list({ only_in_stock: true, without_barcode: true, sort_by: 'quantity', sort_dir: 'desc', page_size: 100 }),
   });
   const actual = data?.items.find((r) => !saltados.includes(r.product_id));
   const guardar = useMutation({
-    mutationFn: (codigo: string) => products.addBarcode(actual!.product_id, codigo),
+    mutationFn: (codigo: string) => asociarOMover(actual!.product_id, codigo, puedeMover),
     onSuccess: (r) => { toast.success(`${r.code} → ${actual?.name}`); onListo(); refetch(); },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -150,6 +165,75 @@ function UnoPorUno({ onListo }: { onListo: () => void }) {
           <SkipForward className="w-4 h-4" /> No lo encuentro, saltar
         </button>
       </div>
+    </Card>
+  );
+}
+
+// Un código quedó mal (la cámara leyó el QR, la pistola leyó a medias, se asoció al
+// producto equivocado). Sin buscar nada muestra los sospechosos: los que no son un
+// código de barras de producto válido. Quitar lo deja libre para registrarlo bien.
+function Corregir() {
+  const qc = useQueryClient();
+  const [q, setQ] = useState('');
+  const [mover, setMover] = useState<{ code: string; desde: string } | null>(null);
+  const { data, isFetching } = useQuery({
+    queryKey: ['codigos-revisar', q],
+    queryFn: () => products.reviewBarcodes(q),
+  });
+  const refrescar = () => {
+    qc.invalidateQueries({ queryKey: ['codigos-revisar'] });
+    qc.invalidateQueries({ queryKey: ['codigos-avance'] });
+    qc.invalidateQueries({ queryKey: ['product-barcodes'] });
+    qc.invalidateQueries({ queryKey: ['inventory-stock'] });
+    qc.invalidateQueries({ queryKey: ['products'] });
+  };
+  const quitar = useMutation({
+    mutationFn: ({ productId, code }: { productId: string; code: string }) => products.deleteBarcode(productId, code),
+    onSuccess: (_, v) => { toast.success(`Código ${v.code} quitado`); refrescar(); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  return (
+    <Card className="p-4 space-y-3">
+      <p className="text-sm text-muted-foreground">Lee el código, escríbelo o busca el producto. Quitar deja el código libre para registrarlo en el producto correcto; Mover lo pasa de una vez.</p>
+      <CampoPistola onLeer={setQ} placeholder="Código o nombre del producto" texto />
+      {q && (
+        <div className="flex items-center gap-2 text-sm">
+          <span className="text-muted-foreground">Buscando <span className="font-mono">{q}</span></span>
+          <button type="button" className="text-brand-700 underline" onClick={() => setQ('')}>Ver los sospechosos</button>
+        </div>
+      )}
+      {mover && (
+        <AsociarCodigo key={`mover-${mover.code}`} codigo={mover.code} accion="Pasar aquí" mover
+          titulo={<>¿A qué producto pertenece <span className="font-mono">{mover.code}</span>? (hoy está en {mover.desde})</>}
+          onCancelar={() => setMover(null)} onAsociado={() => { setMover(null); refrescar(); }} />
+      )}
+      {!data && isFetching && <div className="text-sm text-muted-foreground">Cargando…</div>}
+      {data && !data.length && (
+        <div className="text-sm text-muted-foreground py-4 text-center">{q ? 'Ningún código ni producto coincide.' : 'No hay códigos sospechosos.'}</div>
+      )}
+      {!!data?.length && (
+        <div className="rounded-lg border border-border divide-y divide-border">
+          {!q && <div className="px-3 py-2 text-xs font-medium bg-amber-50 dark:bg-amber-950/40">{data.length} sospechosos: no son un código de barras de producto (QR, lectura a medias o código interno)</div>}
+          {data.map((c) => (
+            <div key={c.code} className="px-3 py-2 flex items-center gap-3 flex-wrap">
+              <div className="min-w-0 flex-1">
+                <div className="font-mono text-sm break-all">{c.code}{c.sospechoso && <span className="ml-2 font-sans text-[11px] rounded bg-amber-100 text-amber-800 px-1.5 py-0.5">revisar</span>}</div>
+                <div className="text-xs text-muted-foreground truncate">{c.name} · <span className="font-mono">{c.sku}</span> · {new Date(c.created_at).toLocaleDateString('es-CO')}</div>
+              </div>
+              <button type="button" onClick={() => setMover({ code: c.code, desde: c.name })}
+                className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-border hover:bg-muted">
+                <Wrench className="w-3.5 h-3.5" /> Mover
+              </button>
+              <button type="button" disabled={quitar.isPending}
+                onClick={() => confirm(`¿Quitar ${c.code} de ${c.name}?`) && quitar.mutate({ productId: c.product_id, code: c.code })}
+                className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-red-200 text-red-700 hover:bg-red-50 disabled:opacity-50">
+                <Trash2 className="w-3.5 h-3.5" /> Quitar
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
     </Card>
   );
 }

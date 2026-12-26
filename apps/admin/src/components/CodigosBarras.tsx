@@ -1,16 +1,30 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link2, Search, ScanLine, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { products, type Product } from '@/lib/api';
+import { ApiError, products, type Product } from '@/lib/api';
 import { Escaner, BotonCamara } from '@/components/Escaner';
 import { usePuede } from '@/lib/auth-store';
 // Códigos de barras del producto: se pasa la pistola una vez y queda guardado.
 // Va fuera del <form> del producto: la pistola termina con Enter y ahí guardaría
 // la ficha entera.
 const ORIGEN: Record<string, string> = { lector: 'lector', xml: 'factura', ficha: 'ficha' };
+
+// Asocia el código; si ya es de otro producto, quien puede corregir (catalog:write)
+// decide si estaba mal y lo pasa a este. 26-dic-2026: el QR de las bolsas BR For Cat
+// quedó en un producto y los demás de la marca no se dejaban registrar.
+export async function asociarOMover(productId: string, code: string, puedeMover: boolean) {
+  try {
+    return await products.addBarcode(productId, code);
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.status !== 409) throw e;
+    if (!puedeMover) throw new Error(`${e.message}. Si está mal, se corrige en Inventario → Registrar códigos → Corregir.`);
+    if (!confirm(`${e.message}.\n\n¿Está mal? Aceptar lo pasa a este producto.`)) throw new Error('El código se dejó donde estaba');
+    return products.moveBarcode(productId, code);
+  }
+}
 
 export function CodigosBarras({ productId, autoFocus, onSaved }: { productId: string; autoFocus?: boolean; onSaved?: () => void }) {
   const qc = useQueryClient();
@@ -26,7 +40,7 @@ export function CodigosBarras({ productId, autoFocus, onSaved }: { productId: st
     qc.invalidateQueries({ queryKey: ['inventory-stock'] });
   };
   const addMut = useMutation({
-    mutationFn: (c: string) => products.addBarcode(productId, c),
+    mutationFn: (c: string) => asociarOMover(productId, c, puedeQuitar),
     onSuccess: (r) => {
       toast.success(`Código ${r.code} guardado`);
       setCode('');
@@ -98,13 +112,16 @@ export function CodigosBarras({ productId, autoFocus, onSaved }: { productId: st
 // momento la pistola o la cámara lo encuentran en el POS, el conteo y las compras.
 // Prioriza los productos que aún no tienen código (los más probables).
 // ─────────────────────────────────────────────────────────────────────────────
-export function AsociarCodigo({ codigo, onAsociado, onCancelar, accion = 'Asociar' }: {
+export function AsociarCodigo({ codigo, onAsociado, onCancelar, accion = 'Asociar', titulo, mover }: {
   codigo: string;
+  titulo?: ReactNode;
+  mover?: boolean; // el código ya es de otro producto y se corrige: pasa al que se toque
   onAsociado: (p: Product) => void;
   onCancelar: () => void;
   accion?: string;
 }) {
   const qc = useQueryClient();
+  const puedeMover = usePuede()('catalog:write');
   const [q, setQ] = useState('');
   const buscando = q.trim().length >= 2;
   const { data, isFetching } = useQuery({
@@ -113,9 +130,9 @@ export function AsociarCodigo({ codigo, onAsociado, onCancelar, accion = 'Asocia
     enabled: buscando,
   });
   const asociar = useMutation({
-    mutationFn: async (p: Product) => { await products.addBarcode(p.id, codigo); return p; },
+    mutationFn: async (p: Product) => { await (mover ? products.moveBarcode(p.id, codigo) : asociarOMover(p.id, codigo, puedeMover)); return p; },
     onSuccess: (p) => {
-      toast.success(`${codigo} quedó asociado a ${p.name}`);
+      toast.success(`${codigo} quedó ${mover ? 'en' : 'asociado a'} ${p.name}`);
       qc.invalidateQueries({ queryKey: ['products'] });
       qc.invalidateQueries({ queryKey: ['inventory-stock'] });
       qc.invalidateQueries({ queryKey: ['product-barcodes', p.id] });
@@ -128,7 +145,7 @@ export function AsociarCodigo({ codigo, onAsociado, onCancelar, accion = 'Asocia
     <div className="rounded-xl border-2 border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-950/40 p-3 space-y-2">
       <div className="flex items-start justify-between gap-2">
         <div className="text-sm">
-          <span className="font-semibold">El código <span className="font-mono">{codigo}</span> no está registrado.</span>
+          <span className="font-semibold">{titulo ?? <>El código <span className="font-mono">{codigo}</span> no está registrado.</>}</span>
           <span className="block text-xs text-muted-foreground">Busca el producto y tócalo: queda asociado para siempre.</span>
         </div>
         <button type="button" onClick={onCancelar} aria-label="Cancelar" className="p-1 rounded hover:bg-amber-100"><X className="w-4 h-4" /></button>

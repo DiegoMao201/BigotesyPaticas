@@ -7,7 +7,7 @@ import { Camera, Flashlight, FlashlightOff, SwitchCamera, X } from 'lucide-react
 import { useEffect, useRef, useState } from 'react';
 
 type Detector = { detect: (v: HTMLVideoElement) => Promise<{ rawValue: string }[]> };
-const FORMATOS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'code_93', 'codabar', 'itf', 'qr_code', 'data_matrix'];
+const FORMATOS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'code_93', 'codabar', 'itf', 'data_matrix'];
 let detectorListo: Promise<Detector> | null = null;
 
 async function crearDetector(): Promise<Detector> {

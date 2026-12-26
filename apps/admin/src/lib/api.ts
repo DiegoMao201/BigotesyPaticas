@@ -236,6 +236,10 @@ export const products = {
     api<{ code: string; source: string; created_at: string }[]>(`/v1/products/${id}/barcodes`),
   addBarcode: (id: string, code: string) =>
     api<{ code: string; source: string }>(`/v1/products/${id}/barcodes`, { method: 'POST', body: JSON.stringify({ code }) }),
+  moveBarcode: (id: string, code: string) =>
+    api<{ code: string; source: string }>(`/v1/products/${id}/barcodes/mover`, { method: 'POST', body: JSON.stringify({ code }) }),
+  reviewBarcodes: (q = '') =>
+    api<{ code: string; source: string; created_at: string; product_id: string; name: string; sku: string; sospechoso: boolean }[]>(`/v1/products/barcodes/revisar?q=${encodeURIComponent(q)}`),
   deleteBarcode: (id: string, code: string) =>
     api<{ ok: boolean }>(`/v1/products/${id}/barcodes/${encodeURIComponent(code)}`, { method: 'DELETE' }),
   create: (payload: Partial<Product> & { sku: string; name: string }) =>

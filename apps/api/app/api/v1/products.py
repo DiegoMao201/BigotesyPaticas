@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 import math
+import re
 import uuid
 from datetime import UTC, datetime
 
@@ -515,7 +516,7 @@ async def sugerencia_desde_factura(payload: SugerenciaIn, db: DBSession):
     return out
 
 
-@router.get("/by-barcode/{code}", response_model=ProductOut)
+@router.get("/by-barcode/{code:path}", response_model=ProductOut)
 async def get_product_by_barcode(code: str, db: DBSession):
     """El producto de un código de barras (la pistola del POS)."""
     product_id = (
@@ -526,6 +527,50 @@ async def get_product_by_barcode(code: str, db: DBSession):
     if product_id is None:
         raise HTTPException(status_code=404, detail="Código de barras sin producto")
     return await get_product(product_id, db)
+
+
+def _validar_codigo(code: str) -> str:
+    """Un código de barras son letras y números. Lo demás es otra cosa que leyó el lector:
+    26-dic-2026 la cámara tomó el QR de las bolsas BR For Cat (http://www.gestoagro.net/),
+    que es el mismo en todas, y bloqueó a los demás productos de la marca."""
+    code = code.strip()
+    if "/" in code or ":" in code or code.lower().startswith("www."):
+        raise HTTPException(
+            status_code=422,
+            detail="Eso es un código QR (una página web), no el código de barras. Lee las rayas del empaque.",
+        )
+    if not re.fullmatch(r"[0-9A-Za-z.\-]{3,32}", code):
+        raise HTTPException(status_code=422, detail="Código de barras inválido")
+    return code
+
+
+@router.get(
+    "/barcodes/revisar",
+    dependencies=[Depends(require_permission("catalog:write"))],
+)
+async def review_barcodes(db: DBSession, q: str = Query("", max_length=80)):
+    """Códigos con su producto, para corregirlos. Sin `q`: solo los sospechosos
+    (los que no son un EAN/UPC válido: QR, lecturas a medias, códigos internos)."""
+    stmt = (
+        select(ProductBarcode, Product.name, Product.sku)
+        .join(Product, Product.id == ProductBarcode.product_id)
+        .order_by(ProductBarcode.created_at.desc())
+    )
+    q = q.strip()
+    if q:
+        patron = f"%{q}%"
+        stmt = stmt.where(
+            or_(ProductBarcode.code.ilike(patron), Product.name.ilike(patron), Product.sku.ilike(patron))
+        ).limit(60)
+    out = []
+    for b, name, sku in (await db.execute(stmt)).all():
+        sospechoso = not es_gtin_unidad(b.code)
+        if q or sospechoso:
+            out.append({
+                "code": b.code, "source": b.source, "created_at": b.created_at,
+                "product_id": b.product_id, "name": name, "sku": sku, "sospechoso": sospechoso,
+            })
+    return out
 
 
 @router.get(
@@ -550,9 +595,7 @@ async def list_barcodes(product_id: uuid.UUID, db: DBSession):
 )
 async def add_barcode(product_id: uuid.UUID, db: DBSession, code: str = Body(..., embed=True)):
     """Guarda el código que leyó la pistola. Un código es de un solo producto."""
-    code = code.strip()
-    if not code or len(code) > 32 or not code.isprintable():
-        raise HTTPException(status_code=422, detail="Código de barras inválido")
+    code = _validar_codigo(code)
     p = (await db.execute(select(Product).where(Product.id == product_id))).scalar_one_or_none()
     if p is None or p.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Producto no encontrado")
@@ -573,8 +616,29 @@ async def add_barcode(product_id: uuid.UUID, db: DBSession, code: str = Body(...
     return {"code": b.code, "source": b.source, "created_at": b.created_at}
 
 
+@router.post(
+    "/{product_id}/barcodes/mover",
+    dependencies=[Depends(require_permission("catalog:write"))],
+)
+async def move_barcode(product_id: uuid.UUID, db: DBSession, code: str = Body(..., embed=True)):
+    """Corrige un código que quedó en el producto equivocado: pasa a este."""
+    code = _validar_codigo(code)
+    p = (await db.execute(select(Product).where(Product.id == product_id))).scalar_one_or_none()
+    if p is None or p.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Producto no encontrado")
+    b = (await db.execute(select(ProductBarcode).where(ProductBarcode.code == code))).scalar_one_or_none()
+    if b is None:
+        b = ProductBarcode(code=code, product_id=product_id, source="lector")
+        db.add(b)
+    else:
+        b.product_id = product_id
+        b.source = "lector"
+    await db.commit()
+    return {"code": b.code, "source": b.source, "created_at": b.created_at}
+
+
 @router.delete(
-    "/{product_id}/barcodes/{code}",
+    "/{product_id}/barcodes/{code:path}",
     dependencies=[Depends(require_permission("catalog:write"))],
 )
 async def delete_barcode(product_id: uuid.UUID, code: str, db: DBSession):
