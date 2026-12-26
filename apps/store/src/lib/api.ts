@@ -437,4 +437,7 @@ export interface Presentaciones {
     name: string; slug: string; price: number | null; contenido: string | null;
     precio_base: number | null; in_stock: boolean; actual: boolean;
   }[];
+  recompra_dias?: number | null;
+  comprado_con?: { name: string; slug: string; price: number | null; veces: number }[];
+  comparables?: { name: string; slug: string; price: number; contenido: string | null; precio_base: number; base: string }[];
 }

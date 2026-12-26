@@ -784,6 +784,91 @@ async def presentaciones(product_id: uuid.UUID, db: DBSession):
         )
     ).scalar_one()
 
+    # 26-dic-2026: lo que solo esta tienda sabe, sacado de sus ventas reales, para que
+    # ninguna ficha sea igual a otra ni a la de otra tienda. Nada se escribe a mano: si
+    # no hay datos suficientes, la sección no sale.
+    recompra = (
+        await db.execute(
+            sql_text(
+                "WITH c AS (SELECT o.occurred_at - lag(o.occurred_at) OVER "
+                "(PARTITION BY o.customer_id ORDER BY o.occurred_at) AS d "
+                "FROM sales.order_items i JOIN sales.orders o ON o.id = i.order_id "
+                "WHERE i.product_id = :p AND o.status <> 'cancelled' AND o.customer_id IS NOT NULL "
+                "AND o.occurred_at > now() - interval '400 days' "
+                # Fuera los clientes comodín (la cuenta de la tienda pasa de 100 compras)
+                "AND o.customer_id NOT IN (SELECT customer_id FROM sales.orders "
+                "WHERE customer_id IS NOT NULL GROUP BY 1 HAVING count(*) > 100)) "
+                "SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(day FROM d)), count(*) "
+                "FROM c WHERE d > interval '5 days'"
+            ),
+            {"p": product_id},
+        )
+    ).one()
+    recompra_dias = int(recompra[0]) if recompra[1] and recompra[1] >= 8 else None
+
+    junto = (
+        await db.execute(
+            sql_text(
+                "SELECT p.name, p.slug, p.price, count(DISTINCT i2.order_id) AS n "
+                "FROM sales.order_items i1 JOIN sales.order_items i2 ON i2.order_id = i1.order_id "
+                "AND i2.product_id <> i1.product_id "
+                "JOIN sales.orders o ON o.id = i1.order_id AND o.status <> 'cancelled' "
+                "JOIN catalog.products p ON p.id = i2.product_id "
+                "WHERE i1.product_id = :p AND p.is_published AND p.deleted_at IS NULL "
+                "AND o.occurred_at > now() - interval '365 days' "
+                "AND lower(p.name) NOT LIKE '%%baño%%' AND lower(p.name) NOT LIKE '%%domicilio%%' "
+                "GROUP BY 1, 2, 3 HAVING count(DISTINCT i2.order_id) >= 3 ORDER BY 4 DESC LIMIT 3"
+            ),
+            {"p": product_id},
+        )
+    ).all()
+
+    comparables = []
+    if not medicamento and contenido(product.name) and product.pet_type:
+        filas = (
+            await db.execute(
+                sql_text(
+                    "SELECT p.name, p.slug, p.price, coalesce(sum(i.quantity) FILTER (WHERE o.id IS NOT NULL), 0) AS v "
+                    "FROM catalog.products p "
+                    "LEFT JOIN sales.order_items i ON i.product_id = p.id "
+                    "LEFT JOIN sales.orders o ON o.id = i.order_id AND o.status <> 'cancelled' "
+                    "AND o.occurred_at > now() - interval '365 days' "
+                    "WHERE p.is_published AND p.deleted_at IS NULL AND p.id <> :p "
+                    "AND p.category_id = :cat AND p.pet_type IN (:pet, 'both') "
+                    + ("AND (p.life_stage IS NULL OR p.life_stage IN (:etapa, 'all')) "
+                       if product.life_stage and product.life_stage != "all" else "")
+                    + 
+                    "AND (SELECT coalesce(sum(quantity), 0) FROM inventory.stock s "
+                    "WHERE s.product_id = p.id) > 0 "
+                    "GROUP BY 1, 2, 3 ORDER BY 4 DESC LIMIT 80"
+                ),
+                {"p": product_id, "cat": product.category_id, "pet": product.pet_type,
+                 **({"etapa": product.life_stage} if product.life_stage and product.life_stage != "all" else {})},
+            )
+        ).all()
+        # Las más parecidas a ESTA: tamaño de bolsa y precio por kilo cercanos, una por línea.
+        # Ordenar solo por ventas ponía las mismas 4 en cientos de fichas.
+        import math
+
+        mio_c = contenido(product.name)
+        _, mio_pb, _ = por_base(product.name, product.price)
+        candidatos_c = []
+        for f in filas:
+            c = contenido(f.name)
+            m, pb, b = por_base(f.name, f.price)
+            if c and pb and b and mio_pb and linea(f.name) != mia:
+                d = abs(math.log(pb / mio_pb)) + 0.5 * abs(math.log(c[0] / mio_c[0]))
+                candidatos_c.append((d, f, m, pb, b))
+        vistas = {mia}
+        for _d, f, m, pb, b in sorted(candidatos_c, key=lambda x: x[0]):
+            if linea(f.name) in vistas:
+                continue
+            vistas.add(linea(f.name))
+            comparables.append({"name": f.name, "slug": f.slug, "price": float(f.price),
+                                "contenido": m, "precio_base": pb, "base": b})
+            if len(comparables) == 4:
+                break
+
     medida, precio_base, base = por_base(product.name, product.price)
     lista = []
     for p in sorted(hermanos, key=lambda p: contenido(p.name)[0]):
@@ -803,6 +888,12 @@ async def presentaciones(product_id: uuid.UUID, db: DBSession):
         "base": base,
         "vendidos_12m": int(vendidos or 0),
         "presentaciones": lista if len(lista) > 1 else [],
+        "recompra_dias": recompra_dias,
+        "comprado_con": [
+            {"name": j.name, "slug": j.slug, "price": float(j.price) if j.price else None, "veces": int(j.n)}
+            for j in junto
+        ],
+        "comparables": sorted(comparables, key=lambda c: c["precio_base"]),
     }
 
 

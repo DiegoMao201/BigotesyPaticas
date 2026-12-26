@@ -102,6 +102,27 @@ export default async function ProductPage({ params }: Props) {
     storeApi.presentaciones(product.id),
   ]);
 
+  // 26-dic-2026: Diego pidió que ninguna ficha sea de plantilla. La pregunta «¿Se consigue
+  // en Pereira y Dosquebradas?» salía con la misma respuesta en 520 fichas; se cambia por
+  // preguntas que se responden con las ventas reales de ESTE producto.
+  const faqs = [
+    ...(product.enriched_content?.faqs ?? []).filter(
+      (f) => !/se consigue en pereira/i.test(f.pregunta),
+    ),
+    ...(pres?.recompra_dias
+      ? [{
+          pregunta: `¿Cada cuánto vuelven a comprar ${product.name}?`,
+          respuesta: `Según las ventas de Bigotes y Paticas del último año, quienes lo compran seguido vuelven por él más o menos cada ${pres.recompra_dias} días. Te sirve para calcular cuándo pedir el siguiente y no quedarte sin él.`,
+        }]
+      : []),
+    ...(pres?.comprado_con?.length
+      ? [{
+          pregunta: `¿Qué se lleva la gente junto con ${product.name}?`,
+          respuesta: `En nuestra tienda, quienes compran ${product.name} suelen llevar también: ${pres.comprado_con.map((c) => c.name).join(', ')}.`,
+        }]
+      : []),
+  ];
+
   const discount =
     product.compare_at_price && Number(product.compare_at_price) > Number(product.price)
       ? Math.round((1 - Number(product.price) / Number(product.compare_at_price)) * 100)
@@ -128,9 +149,7 @@ export default async function ProductPage({ params }: Props) {
           { name: product.name, url: `https://bigotesypaticas.com/producto/${product.slug}` },
         ]}
       />
-      {product.enriched_content?.faqs && product.enriched_content.faqs.length > 0 && (
-        <FAQPageSchema faqs={product.enriched_content.faqs} />
-      )}
+      {faqs.length > 0 && <FAQPageSchema faqs={faqs} />}
 
       {/* Breadcrumbs */}
       <div className="container-wide py-4">
@@ -443,10 +462,54 @@ export default async function ProductPage({ params }: Props) {
           <ProductTabs product={product} />
         </div>
 
+        {/* ── Comparar (26-dic-2026): opciones parecidas EN STOCK, por precio por kilo ── */}
+        {pres?.comparables && pres.comparables.length > 0 && pres.precio_base && pres.base && (
+          <section className="mt-10 max-w-2xl">
+            <h2 className="text-xl font-bold">Compara antes de llevarlo</h2>
+            <p className="text-sm text-muted-foreground mt-1">
+              Opciones parecidas que tenemos hoy en la tienda, ordenadas por lo que cuesta cada {pres.base}.
+            </p>
+            <ul className="mt-4 divide-y divide-border rounded-2xl border border-border">
+              {[
+                { name: product.name, slug: product.slug, contenido: pres.contenido, precio_base: pres.precio_base, actual: true },
+                ...pres.comparables.map((c) => ({ ...c, actual: false })),
+              ]
+                .sort((x, y) => x.precio_base - y.precio_base)
+                .map((c) => (
+                  <li key={c.slug} className={`flex items-center justify-between gap-4 px-4 py-3 text-sm ${c.actual ? 'bg-brand-50' : ''}`}>
+                    {c.actual ? (
+                      <span className="font-semibold">{c.name} <span className="text-xs font-normal text-muted-foreground">(este)</span></span>
+                    ) : (
+                      <Link href={`/producto/${c.slug}`} className="hover:text-brand-700 underline-offset-2 hover:underline">{c.name}</Link>
+                    )}
+                    <span className="shrink-0 tabular-nums text-muted-foreground">
+                      {formatCurrency(c.precio_base)}/{pres.base}
+                    </span>
+                  </li>
+                ))}
+            </ul>
+          </section>
+        )}
+
+        {/* ── Se lleva junto (ventas reales de la tienda) ── */}
+        {pres?.comprado_con && pres.comprado_con.length > 0 && (
+          <section className="mt-10 max-w-2xl">
+            <h2 className="text-xl font-bold">Quienes lo compran también llevan</h2>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {pres.comprado_con.map((c) => (
+                <Link key={c.slug} href={`/producto/${c.slug}`} className="px-3 py-2 rounded-xl border border-border hover:border-brand-400 text-sm">
+                  {c.name}
+                  {c.price ? <span className="ml-1 text-muted-foreground">{formatCurrency(c.price)}</span> : null}
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* ── FAQs ── */}
-        {product.enriched_content?.faqs && product.enriched_content.faqs.length > 0 && (
+        {faqs.length > 0 && (
           <div className="mt-10 max-w-2xl">
-            <ProductFAQ faqs={product.enriched_content.faqs} />
+            <ProductFAQ faqs={faqs} />
           </div>
         )}
 
