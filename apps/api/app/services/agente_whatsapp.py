@@ -954,10 +954,13 @@ EJECUTAR = {
 _DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
 
-async def _momento(db) -> str:
+async def _momento(db, ref: datetime | None = None) -> str:
+    """`ref`: el momento que se está contestando. Al practicar sobre un chat pasado (el examen
+    corre los domingos a las 8 p.m.) se le decía la fecha de HOY: todo el examen se contestaba
+    creyendo que la tienda estaba cerrada (26-dic-2026)."""
     from app.services import calendario
 
-    ahora = datetime.now(TZ)
+    ahora = (ref or datetime.now(TZ)).astimezone(TZ)
     hoy = ahora.date()
     cierre = await calendario.motivo_cierre(db, hoy)
     abierta = cierre is None and 10 <= ahora.hour < 19
@@ -1232,6 +1235,120 @@ async def _saber_txt(db, conv: WaConversacion, hasta: datetime | None = None) ->
             "como ella, en vez de \"déjame lo reviso\". Si el catálogo trae ese mismo producto con otro precio, manda el "
             "catálogo. No sirve para saber si hay existencias hoy.\n"
             + "\n".join(f"- [{h['t']}] {h['h']} ({h['f']})" for h in sorted(sabido, key=lambda x: x["t"])))
+
+
+_HOY_CLAVE = (r"agotad|no (me )?queda|no (lo|la|los|las)? ?(tengo|tenemos|manej)|no alcanz|cerr[eéa]|cerrad|abr(o|imos|e)\b|"
+              r"hasta las|servicio|agenda|espacio|turno|me llega|llega(n)? (hoy|ma[nñ]ana|el )|incapacit|accident|"
+              r"despach|ruta|festivo|trabaj|solo (me queda|tengo)|[uú]nicamente")
+_HOY_PRIVADO = re.compile(r"https?://\S+|@\w+|\b\d{7,}\b")
+
+
+PROMPT_PIZARRA = """Lees lo que la Angela real (la persona que atiende la tienda de mascotas Bigotes y Paticas, en Dosquebradas) les ha dicho HOY y AYER a distintos clientes por WhatsApp. Las notas de voz vienen transcritas y traen palabras torcidas. Ahora es {ahora}. Horario normal: lunes a sábado de 10 a 7, cerrado de 12 a 2; domingos y festivos cerrado.
+
+Saca SOLO lo que le sirve saber a un compañero que va a contestar OTROS chats ahora mismo, en frases cortas, seguras y con sus palabras:
+- horario: si HOY la tienda cerró antes, no abrió o trabaja distinto al horario normal, y cuándo vuelve a abrir o a entregar. Si dijo un horario especial para mañana, inclúyelo.
+- peluqueria: para cuándo hay (o no hay) espacio de baño o peluquería.
+- agotado: productos que dijo que no tiene, con lo que haya dicho de cuándo llegan o qué tamaño sí le queda.
+- precios: producto y precio que dio HOY, solo si nombró el producto claro.
+- despachos: si dijo que hoy ya no alcanza a entregar o que el domiciliario ya salió con la última ruta.
+Lo de ayer solo vale si sigue aplicando hoy ("me llega mañana" dicho ayer = llega hoy; "hoy cerré a las 4" dicho ayer ya NO aplica). No incluyas nombres de clientes, direcciones, teléfonos, cuentas ni enlaces. No inventes ni completes: si de algo no hay nada claro, null o lista vacía. Cada frase, de 20 palabras como mucho y sin explicar el porqué. En agotado y precios, máximo 8 de cada uno, los más recientes; si el nombre del producto no se entiende, déjalo por fuera. No uses comillas dobles dentro de las frases.
+
+Responde SOLO este JSON: {{"horario": "frase o null", "peluqueria": "frase o null", "agotado": ["..."], "precios": ["..."], "despachos": "frase o null"}}"""
+
+
+async def _dichos_hoy(db, ref: datetime) -> list[tuple[datetime, str]]:
+    """Lo que la Angela real dijo en las últimas 30 horas sobre existencias, horario, agenda y
+    despachos, en cualquier chat de cliente. Sin IA."""
+    filas = (await db.execute(text("""
+        SELECT m.created_at, m.texto FROM wa.mensajes m JOIN wa.conversaciones c ON c.id = m.conversacion_id
+        WHERE m.direccion = 'out' AND m.autor IN ('diego', 'admin') AND m.tipo IN ('text', 'audio')
+          AND m.created_at > :desde AND m.created_at <= :ref
+          AND c.canal = 'whatsapp' AND coalesce(c.datos->>'tipo', 'cliente') = 'cliente'
+          AND NOT (c.datos ? 'parece_proveedor') AND length(coalesce(m.texto, '')) >= 25
+          AND m.texto NOT LIKE '%Gracias por visitarnos%' AND m.texto NOT ILIKE '%medios de pago%'
+          AND m.texto !~* 'bancolombia|nequi|llave|c[eé]dula|comprobante'
+          AND unaccent(lower(m.texto)) ~ :clave
+        ORDER BY m.created_at DESC LIMIT 60"""),
+        {"desde": ref - timedelta(hours=30), "ref": ref, "clave": _HOY_CLAVE})).all()
+    return [(at, _HOY_PRIVADO.sub("…", re.sub(r"\s+", " ", txt)).strip()[:300]) for at, txt in filas]
+
+
+def _pizarra_txt(p: dict) -> str:
+    d = p.get("d") or {}
+    lineas = [f"- Horario de hoy: {d['horario']}" if d.get("horario") else "",
+              f"- Baño y peluquería: {d['peluqueria']}" if d.get("peluqueria") else "",
+              f"- Despachos: {d['despachos']}" if d.get("despachos") else "",
+              ("- Hoy NO hay: " + "; ".join(d["agotado"][:12])) if d.get("agotado") else "",
+              ("- Precios que ella dio hoy: " + "; ".join(d["precios"][:12])) if d.get("precios") else ""]
+    lineas = [x for x in lineas if x]
+    if not lineas:
+        return ""
+    return ("PIZARRA DE HOY: lo que la Angela real, que está en la tienda, ya les dijo hoy a otros clientes. "
+            "MANDA sobre el horario normal y sobre el catálogo: si aquí dice que hoy se cerró, no digas que está "
+            "abierto ni ofrezcas entrega para hoy; si dice que algo no hay, no lo ofrezcas como disponible; si dice "
+            "para cuándo hay baño, ofrece eso. Dilo con naturalidad, como ella.\n" + "\n".join(lineas))
+
+
+async def pizarra(db, ref: datetime | None = None) -> str:
+    """La pizarra del día (26-dic-2026): lo que la Angela real ya dijo HOY sobre horario,
+    agenda, agotados y despachos, resumido en pocas líneas para que el agente lo sepa en
+    todos los chats. Medido en 121 respuestas fallidas de 12 días: ofrecía "disponible hoy"
+    lo que ella llevaba toda la mañana diciendo agotado, daba el horario normal el día que
+    cerró a las 12 y preguntaba "¿qué día te sirve?" mientras ella decía "solo el sábado".
+    Pasarle los mensajes crudos NO sirvió (los ignoraba); resumidos sí. Una llamada corta
+    cada 20 minutos como mucho, y solo si ella dijo algo nuevo. Con `ref` (un momento
+    pasado, para practicar) usa la pizarra guardada de ese momento y no gasta nada."""
+    if CFG.get().get("hoy") is False:
+        return ""
+    guardadas = (await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'pizarra'"))).scalar()
+    guardadas = guardadas if isinstance(guardadas, list) else []
+    vivo = ref is None or datetime.now(TZ) - ref < timedelta(minutes=15)  # la sombra pasa la hora del mensaje
+    ahora = (datetime.now(TZ) if vivo else ref).astimezone(TZ)
+    previas = [g for g in guardadas if g.get("at", "") <= ahora.isoformat()
+               and datetime.fromisoformat(g["at"]).date() == ahora.date()]
+    ultima = previas[-1] if previas else None
+    if not vivo:
+        return _pizarra_txt(ultima) if ultima else ""
+    if ultima and ahora - datetime.fromisoformat(ultima["at"]) < timedelta(minutes=20):
+        return _pizarra_txt(ultima)
+    dichos = await _dichos_hoy(db, ahora)
+    if not dichos or (ultima and ultima.get("hasta") == dichos[0][0].isoformat()):
+        return _pizarra_txt(ultima) if ultima else ""  # ella no ha dicho nada nuevo
+    try:
+        nueva = {"at": ahora.isoformat(), "hasta": dichos[0][0].isoformat(), "d": await _resumir_pizarra(dichos, ahora)}
+    except Exception:  # noqa: BLE001  (sin pizarra se responde igual)
+        log.exception("WHATSAPP · no se pudo armar la pizarra del día")
+        return _pizarra_txt(ultima) if ultima else ""
+    limite = (ahora - timedelta(days=14)).isoformat()
+    guardadas = [g for g in guardadas if g.get("at", "") > limite] + [nueva]
+    from app.db import AsyncSessionLocal
+
+    async with AsyncSessionLocal() as propia:  # sesión aparte: la sombra deshace la suya al terminar
+        await propia.execute(text("""INSERT INTO wa.ajustes (clave, valor) VALUES ('pizarra', CAST(:v AS jsonb))
+            ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, updated_at = now()"""),
+            {"v": json.dumps(guardadas, ensure_ascii=False)})
+        await propia.commit()
+    return _pizarra_txt(nueva)
+
+
+async def _resumir_pizarra(dichos: list[tuple[datetime, str]], ahora: datetime) -> dict:
+    from app.services.claude import a_json
+
+    hoy = ahora.date()
+    cuerpo = "\n".join(f"[{'hoy' if at.astimezone(TZ).date() == hoy else 'ayer'} {at.astimezone(TZ):%H:%M}] {t}"
+                       for at, t in reversed(dichos))
+    r = await _cliente_claude().messages.create(
+        model=MODELO, max_tokens=3000,  # sin pensar: es sacar datos de un texto corto
+        system=PROMPT_PIZARRA.format(ahora=f"{_DIAS[ahora.weekday()]} {ahora:%d/%m/%Y %H:%M}"),
+        messages=[{"role": "user", "content": cuerpo}])
+    await uso_ia.anotar("pizarra", MODELO, r.usage)
+    j = a_json("".join(b.text for b in r.content if b.type == "text"))
+    limpia = lambda x: _HOY_PRIVADO.sub("…", str(x))[:160]  # noqa: E731
+    return {"horario": limpia(j["horario"]) if j.get("horario") else None,
+            "peluqueria": limpia(j["peluqueria"]) if j.get("peluqueria") else None,
+            "despachos": limpia(j["despachos"]) if j.get("despachos") else None,
+            "agotado": [limpia(x) for x in (j.get("agotado") or []) if x][:12],
+            "precios": [limpia(x) for x in (j.get("precios") or []) if x][:12]}
 
 
 _huella: dict = {"at": None, "txt": ""}
@@ -1596,7 +1713,7 @@ async def responder(db, conv: WaConversacion, enviar: bool, sombra: bool = False
         {"type": "text", "text": "# Lo que Diego te ha enseñado (cúmplelo)\n" + await _reglas(db, cfg.get("reglas") == "diego")
          + await _saber_txt(db, conv, hasta), "cache_control": {"type": "ephemeral"}},
         {"type": "text", "text": "\n\n".join([
-            await _momento(db), await _ficha_cliente(db, conv),
+            await _momento(db, hasta), "" if web else await pizarra(db, hasta), await _ficha_cliente(db, conv),
             "Datos de este chat: " + json.dumps({k: v for k, v in (conv.datos or {}).items()
                                                  if k in ("ubicacion", "ultimo_pedido_id", "celular")}, ensure_ascii=False),
             _vistos_txt(conv), _pendiente_txt(conv), await _jerga_txt(db, conv),
