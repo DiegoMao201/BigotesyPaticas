@@ -6,12 +6,12 @@ import {
   LayoutDashboard, Package, ShoppingCart, Boxes, Users, BarChart3,
   Settings, LogOut, AlertTriangle, TrendingUp, CreditCard, Tag,
   Building2, ChevronRight, ShoppingBag, Wallet, Truck, ReceiptText, Brain, PawPrint, Star, CalendarDays, Film, Share2,
-  Handshake, LifeBuoy, Heart, Music2, Search, MessageSquare, Calculator, BadgeDollarSign, MessageCircle, Landmark,
+  Handshake, LifeBuoy, Heart, Music2, Search, MessageSquare, Calculator, BadgeDollarSign, MessageCircle, Landmark, Flag,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Logo } from '@/components/brand/Logo';
 import { useAuth } from '@/lib/auth-store';
-import { setToken, adminPortal, whatsapp } from '@/lib/api';
+import { setToken, adminPortal, whatsapp, moderacion } from '@/lib/api';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { useState, useEffect } from 'react';
@@ -65,6 +65,7 @@ const NAV_GROUPS = [
       { href: '/rescates', label: 'Rescates SOS', icon: LifeBuoy, highlight: true },
       { href: '/adopcion', label: 'Foro de Adopción', icon: Heart, highlight: true },
       { href: '/comentarios', label: 'Comentarios', icon: MessageSquare },
+      { href: '/moderacion', label: 'Reportes', icon: Flag },
     ],
   },
   {
@@ -170,6 +171,14 @@ export function Sidebar({
   // misma consulta que WhatsAppAlert: comparten caché
   const { data: waResumen } = useQuery({ queryKey: ['wa-resumen'], queryFn: whatsapp.resumen, refetchInterval: 30_000, enabled: jefe });
 
+  // Reportes de la comunidad sin revisar (Google Play exige atenderlos)
+  const { data: reportes } = useQuery({
+    queryKey: ['moderacion-cola', 'open'],
+    queryFn: () => moderacion.cola('open'),
+    enabled: jefe,
+    refetchInterval: 2 * 60 * 1000,
+  });
+
   function logout() {
     setToken(null);
     clear();
@@ -236,6 +245,11 @@ export function Sidebar({
                       {item.href === '/whatsapp' && (waResumen?.pendientes ?? 0) + (waResumen?.por_cumplir ?? 0) > 0 && (
                         <span className="text-[10px] font-bold bg-amber-400 text-amber-900 rounded-full px-1.5 py-0.5 leading-none">
                           {waResumen!.pendientes + (waResumen!.por_cumplir ?? 0)}
+                        </span>
+                      )}
+                      {item.href === '/moderacion' && (reportes?.length ?? 0) > 0 && (
+                        <span className="text-[10px] font-bold bg-red-500 text-white rounded-full px-1.5 py-0.5 leading-none">
+                          {reportes!.length}
                         </span>
                       )}
                       {item.href === '/content/stories' && storiesPendingCount > 0 && (

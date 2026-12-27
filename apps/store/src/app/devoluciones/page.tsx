@@ -7,6 +7,10 @@ export const metadata: Metadata = {
   alternates: { canonical: 'https://bigotesypaticas.com/devoluciones' },
 };
 
+// Se regenera cada hora: así Cloudflare nunca guarda esta página un año entero (27-dic-2026,
+// tras quedar sirviendo HTML viejo que pedía archivos ya borrados).
+export const revalidate = 3600;
+
 export default function DevolucionesPage() {
   return (
     <div className="container-tight py-16 max-w-3xl">

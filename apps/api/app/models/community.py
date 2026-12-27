@@ -6,7 +6,17 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, Numeric, String, Text, func
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    PrimaryKeyConstraint,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -53,6 +63,8 @@ class SOSEvent(UUIDPKMixin, TimestampMixin, Base):
     resolution_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     public_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    hidden_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    hidden_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
 class RescueEvent(UUIDPKMixin, TimestampMixin, Base):
     """Grupo de animales encontrados/rescatados juntos en un mismo lugar."""
@@ -85,6 +97,8 @@ class RescueEvent(UUIDPKMixin, TimestampMixin, Base):
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     public_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    hidden_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    hidden_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
 class RescueAnimal(UUIDPKMixin, TimestampMixin, Base):
     """Una foto/ficha individual dentro de un RescueEvent."""
@@ -149,6 +163,8 @@ class AdoptionListing(UUIDPKMixin, TimestampMixin, Base):
     # Hasta cuándo se exhibe como historia de éxito (outcome_at + 30 días).
     public_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    hidden_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    hidden_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
 class CommunityComment(UUIDPKMixin, Base):
     """Comentario público (sin cuenta) en una publicación de la comunidad:
@@ -195,6 +211,49 @@ class SOSSighting(UUIDPKMixin, Base):
     photo_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+
+class CommunityReport(UUIDPKMixin, Base):
+    """Reporte de una publicación de la comunidad. Uno por persona y publicación."""
+
+    __tablename__ = "reports"
+    __table_args__ = ({"schema": "community"},)
+
+    entity_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    entity_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    reporter_customer_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("crm.customers.id", ondelete="SET NULL"), nullable=True
+    )
+    reporter_ip_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reason: Mapped[str] = mapped_column(String(30), nullable=False)
+    details: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="open")
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class CommunityBlock(Base):
+    """Cliente que bloqueó a otro: deja de ver lo que publica y de recibir sus avistamientos."""
+
+    __tablename__ = "blocks"
+    __table_args__ = (
+        PrimaryKeyConstraint("blocker_customer_id", "blocked_customer_id"),
+        {"schema": "community"},
+    )
+
+    blocker_customer_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("crm.customers.id", ondelete="CASCADE"), nullable=False
+    )
+    blocked_customer_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("crm.customers.id", ondelete="CASCADE"), nullable=False
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

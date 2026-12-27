@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 import { storeApi } from '@/lib/api';
 import { BreadcrumbSchema, SuccessStorySchema } from '@/components/seo/JsonLd';
 import { CommentsSection } from '@/components/community/CommentsSection';
+import { ReportarPublicacion } from '@/components/community/Moderacion';
 import { MapPin, Phone, ChevronLeft, CheckCircle2, PartyPopper } from 'lucide-react';
 
 export const revalidate = 300;
@@ -141,6 +142,10 @@ export default async function FoundEventDetailPage({ params }: { params: { id: s
             <Phone className="h-4 w-4" /> Escribir por WhatsApp
           </a>
         )}
+
+        <div className="mt-6 flex justify-center">
+          <ReportarPublicacion tipo="found" id={ev.id} />
+        </div>
 
         <CommentsSection
           entityType="found"

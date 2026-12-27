@@ -34,6 +34,7 @@ from app.models.community import (
     SOSEvent,
 )
 from app.services import community_lifecycle as lc
+from app.services import comunidad_moderacion as cm
 from app.services.media_upload import ALLOWED_CONTENT_TYPES, MAX_UPLOAD_BYTES, upload_image_webp
 from app.services.seo_notifications import notify_indexnow
 
@@ -166,7 +167,7 @@ async def public_list_lost(
 ) -> list[dict]:
     """`outcome=active`: reportes vigentes. `outcome=found`: historias de
     éxito (ya en casa) todavía dentro de su ventana pública."""
-    q = select(SOSEvent)
+    q = select(SOSEvent).where(SOSEvent.hidden_at.is_(None))
     if outcome == "found":
         q = q.where(SOSEvent.status == "found", SOSEvent.public_until > _now()).order_by(
             SOSEvent.found_at.desc()
@@ -186,6 +187,8 @@ async def public_get_lost(event_id: uuid.UUID, db: DBSession) -> dict:
 
 
 def _lost_is_public(row: SOSEvent) -> bool:
+    if row.hidden_at is not None:
+        return False
     if row.status == "active":
         return True
     return row.status == "found" and lc.is_publicly_visible(row.public_until)
@@ -222,7 +225,7 @@ async def public_list_found(
 ) -> list[dict]:
     """`outcome=pending`: animales esperando a su familia. `outcome=reunited`:
     historias de éxito dentro de su ventana pública."""
-    q = select(RescueEvent)
+    q = select(RescueEvent).where(RescueEvent.hidden_at.is_(None))
     if outcome == "reunited":
         q = q.where(RescueEvent.outcome == "reunited", RescueEvent.public_until > _now()).order_by(
             RescueEvent.resolved_at.desc()
@@ -237,6 +240,8 @@ async def public_list_found(
 
 
 def _found_is_public(row: RescueEvent) -> bool:
+    if row.hidden_at is not None:
+        return False
     if row.outcome == "reunited":
         return lc.is_publicly_visible(row.public_until)
     return row.status == "open"
@@ -265,7 +270,7 @@ async def public_list_adoption(
 ) -> list[dict]:
     """`outcome=pending` (default): publicaciones abiertas. `outcome=matched`:
     historias de éxito dentro de su ventana pública."""
-    q = select(AdoptionListing)
+    q = select(AdoptionListing).where(AdoptionListing.hidden_at.is_(None))
     if post_type:
         q = q.where(AdoptionListing.post_type == post_type)
     if outcome == "matched":
@@ -281,6 +286,8 @@ async def public_list_adoption(
 
 
 def _adoption_is_public(row: AdoptionListing) -> bool:
+    if row.hidden_at is not None:
+        return False
     if row.outcome == "matched":
         return lc.is_publicly_visible(row.public_until)
     return row.status == "open"
@@ -304,6 +311,7 @@ async def public_quick_adoption_post(
     contact_phone: str = Form(..., min_length=7, max_length=40),
     message: str = Form(..., min_length=5, max_length=1000),
     accepted_privacy: bool = Form(...),
+    acepta_reglas: bool = Form(default=False),
     photo: UploadFile | None = File(None),
 ) -> dict:
     """Foro rápido del store: cualquiera publica con solo nombre + teléfono,
@@ -321,6 +329,8 @@ async def public_quick_adoption_post(
             status_code=422,
             detail="Debes aceptar que tu nombre y teléfono sean visibles para publicar",
         )
+    if not acepta_reglas:
+        raise HTTPException(status_code=428, detail="Para publicar, lee y acepta las reglas de la comunidad.")
 
     photo_bytes: bytes | None = None
     if photo is not None:
@@ -404,7 +414,7 @@ async def public_success_stories(
         (
             await db.execute(
                 select(SOSEvent)
-                .where(SOSEvent.status == "found", SOSEvent.public_until > now)
+                .where(SOSEvent.status == "found", SOSEvent.public_until > now, SOSEvent.hidden_at.is_(None))
                 .order_by(SOSEvent.found_at.desc())
                 .limit(limit)
             )
@@ -416,7 +426,8 @@ async def public_success_stories(
         (
             await db.execute(
                 select(RescueEvent)
-                .where(RescueEvent.outcome == "reunited", RescueEvent.public_until > now)
+                .where(RescueEvent.outcome == "reunited", RescueEvent.public_until > now,
+                       RescueEvent.hidden_at.is_(None))
                 .order_by(RescueEvent.resolved_at.desc())
                 .limit(limit)
             )
@@ -429,7 +440,8 @@ async def public_success_stories(
         (
             await db.execute(
                 select(AdoptionListing)
-                .where(AdoptionListing.outcome == "matched", AdoptionListing.public_until > now)
+                .where(AdoptionListing.outcome == "matched", AdoptionListing.public_until > now,
+                       AdoptionListing.hidden_at.is_(None))
                 .order_by(AdoptionListing.outcome_at.desc())
                 .limit(limit)
             )
@@ -547,13 +559,12 @@ async def public_list_comments(
 class CommentIn(BaseModel):
     author_name: str = Field(min_length=1, max_length=120)
     body: str = Field(min_length=1, max_length=2000)
+    acepta_reglas: bool = False
 
 
 def _client_ip(request: Request) -> str | None:
-    fwd = request.headers.get("x-forwarded-for")
-    if fwd:
-        return fwd.split(",")[0].strip()
-    return request.client.host if request.client else None
+    # Detrás de Cloudflare: x-forwarded-for traía la IP del proxy y todos compartían el tope.
+    return cm.ip_cliente(request)
 
 
 @router.post("/comments/{entity_type}/{entity_id}", status_code=status.HTTP_201_CREATED)
@@ -567,6 +578,8 @@ async def public_create_comment(
     """Comentario público sin cuenta ("¡Qué bien que encontraron a Tito!").
     Se publica de inmediato; el admin puede ocultarlo o borrarlo."""
     await _public_entity_or_404(db, entity_type, entity_id)
+    if not payload.acepta_reglas:
+        raise HTTPException(status_code=428, detail="Para comentar, acepta las reglas de la comunidad.")
 
     name, text_body, err = lc.clean_comment(payload.author_name, payload.body)
     if err:

@@ -4,6 +4,7 @@ const WEB = 'https://bigotesypaticas.com';
 const ENLACES = [
   { label: 'Política de privacidad', href: `${WEB}/politica-privacidad` },
   { label: 'Términos y condiciones', href: `${WEB}/terminos` },
+  { label: 'Reglas de la comunidad', href: `${WEB}/terminos#reglas-comunidad` },
   { label: 'Devoluciones, retracto y garantías', href: `${WEB}/devoluciones` },
 ];
 

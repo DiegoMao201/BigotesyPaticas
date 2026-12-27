@@ -30,9 +30,14 @@ class NotificationPrefsIn(BaseModel):
 async def update_location(
     payload: LocationIn, db: DBSession, customer: Customer = PortalUser
 ) -> dict:
-    """Actualiza la última ubicación conocida del cliente (throttled en el cliente, no aquí)."""
-    customer.last_lat = payload.lat
-    customer.last_lng = payload.lng
+    """Ubicación GENERAL del cliente, para avisarle de mascotas perdidas cerca.
+
+    Se redondea a 2 decimales (~1 km): basta para el radio de las alertas (1 a 50 km) y no
+    guarda dónde vive exactamente. La ubicación precisa solo se pide al publicar un SOS o
+    una adopción, y solo esa publicación la muestra (política de privacidad v3, 27-dic-2026).
+    """
+    customer.last_lat = round(payload.lat, 2)
+    customer.last_lng = round(payload.lng, 2)
     customer.last_location_at = datetime.now(UTC)
     await db.commit()
     return {"ok": True}

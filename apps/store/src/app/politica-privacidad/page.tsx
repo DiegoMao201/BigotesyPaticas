@@ -16,12 +16,22 @@ const correo = (
   </a>
 );
 
-/** Versión 2 (8-nov-2026): cubre la app de Android, la ubicación, la huella, Google, Bold y la eliminación de cuenta. */
+// Se regenera cada hora: así Cloudflare nunca guarda esta página un año entero (27-dic-2026,
+// tras quedar sirviendo HTML viejo que pedía archivos ya borrados).
+export const revalidate = 3600;
+
+/**
+ * Versión 3 (27-dic-2026): chat Don Bigotes (Anthropic como encargado, 12 meses de
+ * conservación), ubicación general redondeada vs. ubicación de una publicación, reglas,
+ * reportes y bloqueos de la comunidad.
+ * Versión 2 (8-nov-2026): app de Android, ubicación, huella, Google, Bold y eliminación de cuenta.
+ */
+
 export default function PoliticaPrivacidadPage() {
   return (
     <div className="container-tight py-16 max-w-3xl">
       <h1 className="text-3xl font-display font-bold mb-2">Política de Tratamiento de Datos Personales</h1>
-      <p className="text-muted-foreground text-sm mb-8">Versión 2 · vigente desde el 8 de noviembre de 2026 · aplica a bigotesypaticas.com, mi.bigotesypaticas.com y la app Bigotes y Paticas</p>
+      <p className="text-muted-foreground text-sm mb-8">Versión 3 · vigente desde el 27 de diciembre de 2026 · aplica a bigotesypaticas.com, mi.bigotesypaticas.com y la app Bigotes y Paticas</p>
 
       <div className="prose prose-sm max-w-none space-y-6 text-gray-700 leading-relaxed">
         <section>
@@ -41,10 +51,13 @@ export default function PoliticaPrivacidadPage() {
             <li><strong>Cédula, nombre, teléfono, correo y dirección:</strong> identificarte, entregar tus pedidos, facturar y atenderte.</li>
             <li><strong>Datos de tus mascotas</strong> (nombre, especie, raza, fotos, vacunas e historial): carnet digital, recordatorios y citas de peluquería.</li>
             <li><strong>Pedidos, pagos, puntos y reseñas:</strong> procesar compras, el programa de puntos y mejorar el servicio.</li>
-            <li><strong>Ubicación aproximada, solo si la autorizas:</strong> avisarte de mascotas perdidas cerca de ti. Se pide con la app abierta, nunca en segundo plano, y nunca se muestra a otros clientes. Puedes quitar el permiso cuando quieras desde tu celular.</li>
+            <li><strong>Ubicación general, solo si la autorizas:</strong> avisarte de mascotas perdidas cerca de ti. Se pide con la app abierta, nunca en segundo plano. Guardamos solo una ubicación redondeada (a cerca de 1 km), nunca la exacta, y nunca se muestra a otros clientes. Puedes quitar el permiso cuando quieras desde tu celular.</li>
+            <li><strong>Ubicación de una publicación:</strong> cuando reportas una mascota perdida, un animal encontrado, das uno en adopción o avisas que viste una mascota perdida, la ubicación que envías con ese reporte (por ejemplo, dónde se vio por última vez) se guarda exacta y se muestra en esa publicación, para que la comunidad sepa dónde buscar. No se usa para nada más.</li>
             <li><strong>Cuenta de Google</strong> (nombre, correo e identificador), si eliges entrar con Google: iniciar sesión.</li>
             <li><strong>Huella o Face ID (llave de acceso):</strong> iniciar sesión. Tu huella o tu cara <strong>nunca salen de tu celular</strong>; solo guardamos una llave pública que no permite reconstruirlas.</li>
-            <li><strong>Publicaciones de mascotas perdidas o en adopción:</strong> lo que tú publiques lo verán otros usuarios.</li>
+            <li><strong>Mensajes del chat con Don Bigotes</strong> (nuestro asistente en la web y en la app): responder tus preguntas y ayudarte con pedidos. Las respuestas las genera un sistema de inteligencia artificial y una persona de la tienda puede leer la conversación y responderte. Si escribes desde tu cuenta, el asistente usa tu nombre, tus mascotas y tus compras para atenderte; no le enviamos tu cédula ni tu dirección. No escribas en el chat datos de tarjetas ni contraseñas.</li>
+            <li><strong>Publicaciones de la comunidad</strong> (mascotas perdidas, animales encontrados, adopción, avistamientos y comentarios): lo que publiques, con el teléfono de contacto que pongas, lo verán otras personas en la web y en la app. Antes de publicar aceptas las <Link href="/terminos#reglas-comunidad" className="text-teal-600 hover:underline">reglas de la comunidad</Link> y guardamos la fecha en que las aceptaste.</li>
+            <li><strong>Reportes y bloqueos:</strong> si reportas una publicación guardamos el motivo y, si no tienes cuenta, solo una huella cifrada de tu conexión (no tu dirección IP) para que un mismo reporte no se cuente dos veces. Quien publicó nunca sabe quién lo reportó. Si bloqueas a alguien, guardamos ese bloqueo para no mostrarte lo que publica.</li>
             <li><strong>Datos de uso</strong> (páginas vistas, dispositivo, cookies): medir la web y la app con Google Analytics (en la web) y el píxel de Meta (en la web y en la app), para saber qué funciona y medir nuestra publicidad.</li>
           </ul>
           <p className="mt-3">
@@ -63,6 +76,7 @@ export default function PoliticaPrivacidadPage() {
             <li><strong>Cloudflare</strong> — entrega segura y rápida de la web.</li>
             <li><strong>Google</strong> — inicio de sesión con Google, analítica de la web y envío de correos.</li>
             <li><strong>Meta</strong> — medición de publicidad (píxel) y atención por WhatsApp.</li>
+            <li><strong>Anthropic</strong> (Estados Unidos) — procesa los mensajes del chat Don Bigotes para generar las respuestas.</li>
             <li><strong>Transportadoras</strong> — solo para envíos fuera de Pereira y Dosquebradas.</li>
             <li>Autoridades, cuando la ley lo exija.</li>
           </ul>
@@ -95,7 +109,7 @@ export default function PoliticaPrivacidadPage() {
             Desde la app (<strong>Perfil → Eliminar mi cuenta</strong>) o en{' '}
             <Link href="/eliminar-cuenta" className="text-teal-600 hover:underline">bigotesypaticas.com/eliminar-cuenta</Link>.
             La cuenta se cierra de inmediato y no se puede volver a entrar con ella. En máximo 15 días hábiles borramos tus datos
-            personales, tus mascotas, tu ubicación, tus llaves de acceso y tus puntos. Las facturas y los registros contables de
+            personales, tus mascotas, tu ubicación, tus llaves de acceso y tus puntos; tu chat con Don Bigotes se borra en ese mismo momento. Las facturas y los registros contables de
             tus compras se conservan durante el tiempo que exige la ley comercial y tributaria, y después se eliminan.
           </p>
         </section>
@@ -121,7 +135,8 @@ export default function PoliticaPrivacidadPage() {
           <H2>8. Tiempo de conservación</H2>
           <p>
             Guardamos tus datos mientras tengas cuenta o una relación comercial con nosotros, y después solo lo que la ley
-            obliga a conservar (facturas y registros contables).
+            obliga a conservar (facturas y registros contables). Los mensajes del chat con Don Bigotes se borran solos a los
+            12 meses. Las publicaciones resueltas (la mascota apareció o fue adoptada) dejan de mostrarse 30 días después.
           </p>
         </section>
 

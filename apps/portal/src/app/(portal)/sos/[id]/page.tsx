@@ -13,6 +13,9 @@ import { useAuthStore } from '@/lib/auth-store';
 import { useGeolocation } from '@/hooks/useGeolocation';
 import { getSpeciesEmoji, formatDate, formatRelativeDate, whatsappLink } from '@/lib/utils';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
+import {
+  AccionesPublicacion, AceptarReglas, AvisoOculto, ReportarMini, useEstadoReglas, useRefrescarReglas,
+} from '@/components/portal/Comunidad';
 
 export default function SOSDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -23,6 +26,9 @@ export default function SOSDetailPage() {
 
   const [showSightingForm, setShowSightingForm] = useState(false);
   const [note, setNote] = useState('');
+  const [aceptaReglas, setAceptaReglas] = useState(false);
+  const { data: estadoReglas } = useEstadoReglas();
+  const refrescarReglas = useRefrescarReglas();
   const photoInputRef = useRef<HTMLInputElement>(null);
 
   const { data: event, isLoading } = useQuery({
@@ -49,12 +55,15 @@ export default function SOSDetailPage() {
   const { mutate: sendSighting, isPending: sendingSighting } = useMutation({
     mutationFn: async () => {
       const loc = await getCurrentPosition();
-      return sos.sighting(id, { lat: loc.lat, lng: loc.lng, note: note.trim() || undefined });
+      return sos.sighting(id, {
+        lat: loc.lat, lng: loc.lng, note: note.trim() || undefined, acepta_reglas: aceptaReglas || undefined,
+      });
     },
     onSuccess: () => {
       toast.success('¡Gracias! Le avisamos a quien la reportó 🐾');
       setShowSightingForm(false);
       setNote('');
+      refrescarReglas();
       qc.invalidateQueries({ queryKey: ['sos-detail', id] });
     },
     onError: (err: Error) => toast.error(err.message ?? 'No se pudo enviar el avistamiento'),
@@ -73,7 +82,8 @@ export default function SOSDetailPage() {
   if (isLoading) return <LoadingSpinner />;
   if (!event) return null;
 
-  const isReporter = customer?.customer_id === event.reporter_customer_id;
+  const isReporter = event.es_mio ?? customer?.customer_id === event.reporter_customer_id;
+  const puedeEnviarAviso = estadoReglas?.aceptadas === true || aceptaReglas;
   const isActive = event.status === 'active';
   const mapsUrl = `https://www.google.com/maps?q=${event.last_seen_lat},${event.last_seen_lng}`;
   const waLink = whatsappLink(
@@ -92,6 +102,7 @@ export default function SOSDetailPage() {
       </div>
 
       <div className="px-4 flex flex-col gap-4 -mt-10">
+        {isReporter && event.oculto && <AvisoOculto />}
         {/* Foto + info principal */}
         <div className="card flex flex-col gap-3">
           <div className="flex gap-3">
@@ -217,9 +228,10 @@ export default function SOSDetailPage() {
               onChange={(e) => setNote(e.target.value)}
             />
             <p className="text-[11px] text-muted">Vamos a usar tu ubicación actual para ubicar el avistamiento en el mapa.</p>
+            <AceptarReglas valor={aceptaReglas} onChange={setAceptaReglas} />
             <div className="grid grid-cols-2 gap-3">
               <button onClick={() => setShowSightingForm(false)} className="btn-outline text-sm">Cancelar</button>
-              <button onClick={() => sendSighting()} disabled={sendingSighting} className="sos-submit-btn text-sm">
+              <button onClick={() => sendSighting()} disabled={sendingSighting || !puedeEnviarAviso} className="sos-submit-btn text-sm disabled:opacity-50">
                 {sendingSighting ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Enviar aviso'}
               </button>
             </div>
@@ -236,13 +248,18 @@ export default function SOSDetailPage() {
               <div key={s.id} className="card py-3">
                 <div className="flex items-center justify-between">
                   <p className="text-sm font-semibold text-foreground">{s.spotter_name ?? 'Alguien de la comunidad'}</p>
-                  <span className="text-[11px] text-muted">{formatDate(s.seen_at)}</span>
+                  <span className="flex items-center gap-2 text-[11px] text-muted">
+                    {formatDate(s.seen_at)}
+                    {!s.es_mio && <ReportarMini tipo="sighting" id={s.id} />}
+                  </span>
                 </div>
                 {s.note && <p className="text-xs text-muted mt-1">{s.note}</p>}
               </div>
             ))}
           </div>
         )}
+
+        <AccionesPublicacion tipo="lost" id={event.id} esMio={isReporter} onBloqueado={() => router.replace('/sos')} />
       </div>
     </div>
   );

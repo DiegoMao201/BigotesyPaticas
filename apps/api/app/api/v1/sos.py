@@ -16,6 +16,7 @@ from app.api.v1.portal_notifications import notify_customer
 from app.deps import DBSession
 from app.models.community import SOSEvent, SOSSighting
 from app.models.crm import Customer
+from app.services import comunidad_moderacion as cm
 from app.services.media_upload import ALLOWED_CONTENT_TYPES, MAX_UPLOAD_BYTES, upload_image_webp
 from app.services.seo_notifications import notify_indexnow
 
@@ -33,6 +34,11 @@ def _ping_indexnow(urls: list[str]) -> None:
 SPECIES = {"perro", "gato", "otro"}
 
 
+def _primer_nombre(nombre: str | None) -> str | None:
+    """A desconocidos solo se les muestra el primer nombre (minimización, 27-dic-2026)."""
+    return (nombre or "").strip().split(" ")[0] or None
+
+
 # ── schemas ───────────────────────────────────────────────────────────
 
 
@@ -48,14 +54,16 @@ class SOSReportIn(BaseModel):
     contact_phone: str = Field(min_length=7, max_length=40)
     reward: Decimal | None = None
     radius_km: int = Field(default=5, ge=1, le=50)
+    acepta_reglas: bool | None = None
 
 
 class SightingIn(BaseModel):
     lat: float = Field(ge=-90, le=90)
     lng: float = Field(ge=-180, le=180)
     photo_url: str | None = None
-    note: str | None = None
+    note: str | None = Field(default=None, max_length=1000)
     seen_at: datetime | None = None
+    acepta_reglas: bool | None = None
 
 
 def _sos_out(
@@ -65,7 +73,7 @@ def _sos_out(
         "id": str(row.id),
         "pet_id": str(row.pet_id) if row.pet_id else None,
         "reporter_customer_id": str(row.reporter_customer_id),
-        "reporter_name": reporter_name,
+        "reporter_name": _primer_nombre(reporter_name),
         "pet_name": row.pet_name,
         "species": row.species,
         "breed": row.breed,
@@ -139,6 +147,7 @@ async def report_lost_pet(
         raise HTTPException(
             status_code=422, detail=f"species debe ser uno de: {', '.join(SPECIES)}"
         )
+    cm.exigir_puede_publicar(customer, payload.acepta_reglas)
 
     event = SOSEvent(
         pet_id=payload.pet_id,
@@ -171,7 +180,7 @@ async def report_lost_pet(
         event,
         notif_type="sos_nearby",
         title=f"🐾 {event.pet_name} se perdió cerca de ti",
-        body=f"{customer.full_name} reportó a {event.pet_name} ({event.species}) perdido(a). Toca para ver el reporte.",
+        body=f"{_primer_nombre(customer.full_name)} reportó a {event.pet_name} ({event.species}) perdido(a). Toca para ver el reporte.",
     )
     event.notified_count = notified
 
@@ -197,6 +206,7 @@ async def list_nearby(
     status_filter: str = Query(default="active", alias="status"),
     _customer: Customer = PortalUser,
 ) -> list[dict]:
+    bloqueados = await cm.bloqueados_por(db, _customer.id)
     distance_expr = (
         6371
         * func.acos(
@@ -216,7 +226,8 @@ async def list_nearby(
     subq = (
         select(SOSEvent, Customer.full_name.label("reporter_name"), distance_expr)
         .join(Customer, Customer.id == SOSEvent.reporter_customer_id)
-        .where(SOSEvent.status == status_filter)
+        .where(SOSEvent.status == status_filter, SOSEvent.hidden_at.is_(None))
+        .where(SOSEvent.reporter_customer_id.not_in(bloqueados) if bloqueados else True)
         .subquery()
     )
     rows = (
@@ -265,6 +276,10 @@ async def get_sos_detail(
     if not row:
         raise HTTPException(status_code=404, detail="Reporte no encontrado")
     event, reporter_name = row
+    es_mio = event.reporter_customer_id == _customer.id
+    bloqueados = await cm.bloqueados_por(db, _customer.id)
+    if not es_mio and (event.hidden_at is not None or event.reporter_customer_id in bloqueados):
+        raise HTTPException(status_code=404, detail="Este reporte ya no está disponible")
 
     sightings = (
         await db.execute(
@@ -276,10 +291,13 @@ async def get_sos_detail(
     ).all()
 
     out = _sos_out(event, reporter_name=reporter_name)
+    out["es_mio"] = es_mio
+    out["oculto"] = event.hidden_at is not None
     out["sightings"] = [
         {
             "id": str(s.id),
-            "spotter_name": name,
+            "es_mio": s.spotter_customer_id == _customer.id,
+            "spotter_name": _primer_nombre(name),
             "lat": float(s.lat),
             "lng": float(s.lng),
             "photo_url": s.photo_url,
@@ -287,6 +305,7 @@ async def get_sos_detail(
             "seen_at": s.seen_at.isoformat(),
         }
         for s, name in sightings
+        if s.spotter_customer_id not in bloqueados
     ]
     return out
 
@@ -298,8 +317,13 @@ async def report_sighting(
     event = (await db.execute(select(SOSEvent).where(SOSEvent.id == sos_id))).scalar_one_or_none()
     if not event:
         raise HTTPException(status_code=404, detail="Reporte no encontrado")
+    if event.hidden_at is not None:
+        raise HTTPException(status_code=404, detail="Este reporte ya no está disponible")
     if event.status != "active":
         raise HTTPException(status_code=409, detail="Este reporte ya no está activo")
+    cm.exigir_puede_publicar(customer, payload.acepta_reglas)
+    if await cm.me_bloqueo(db, event.reporter_customer_id, customer.id):
+        raise HTTPException(status_code=403, detail="No es posible enviar avistamientos a este reporte.")
 
     sighting = SOSSighting(
         sos_event_id=sos_id,
@@ -317,7 +341,7 @@ async def report_sighting(
         event.reporter_customer_id,
         notif_type="sos_sighting",
         title=f"👀 Alguien vio a {event.pet_name}",
-        body=f"{customer.full_name} reportó un avistamiento de {event.pet_name}. Toca para ver los detalles.",
+        body=f"{_primer_nombre(customer.full_name) or 'Alguien'} reportó un avistamiento de {event.pet_name}. Toca para ver los detalles.",
         data={"sos_event_id": str(sos_id)},
     )
 
@@ -367,6 +391,7 @@ async def upload_sos_photo(
         raise HTTPException(status_code=404, detail="Reporte no encontrado")
     if event.reporter_customer_id != customer.id:
         raise HTTPException(status_code=403, detail="Solo quien reportó puede agregar fotos")
+    cm.exigir_puede_publicar(customer, None)
 
     if file.content_type not in ALLOWED_CONTENT_TYPES:
         raise HTTPException(status_code=422, detail="Solo se aceptan imágenes JPEG, PNG o WebP")

@@ -1010,8 +1010,13 @@ async def _ficha_cliente(db, conv: WaConversacion) -> str:
     if cliente is None:
         return (f"CLIENTE NUEVO: el número {tel10} no está en el sistema. Nombre de perfil de WhatsApp: "
                 f"{conv.nombre_perfil or 'sin nombre'}. Es una oportunidad de venta: atiéndelo y, al cerrar, toma sus datos.")
-    lineas = [f"CLIENTE CONOCIDO: {cliente.full_name}" + (f" · cédula {cliente.document_id}" if cliente.document_id else "")
-              + (f" · {cliente.address}" if cliente.address else "")]
+    # Minimización (27-dic-2026): la cédula nunca va a la IA (basta saber que ya está para la
+    # factura). La dirección solo en WhatsApp, donde se usa para "¿a la misma de siempre?";
+    # en el chat de la app y la web el cliente la confirma al cerrar el pedido.
+    lineas = [f"CLIENTE CONOCIDO: {cliente.full_name}"
+              + (" · ya tiene cédula registrada para la factura (no se la pidas)" if cliente.document_id else "")
+              + ((f" · {cliente.address}" if conv.canal == "whatsapp" else " · tiene dirección registrada: pídele que la confirme")
+                 if cliente.address else "")]
     mascotas = (await db.execute(select(Pet).where(Pet.customer_id == cliente.id, Pet.deleted_at.is_(None)).limit(5))).scalars().all()
     if mascotas:
         lineas.append("Mascotas: " + "; ".join(

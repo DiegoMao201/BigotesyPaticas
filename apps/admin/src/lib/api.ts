@@ -2721,6 +2721,39 @@ export const adminComments = {
   remove: (id: string) => api<{ ok: boolean }>(`/v1/admin/portal/comments/${id}`, { method: 'DELETE' }),
 };
 
+// ─── Moderación de la comunidad: reportes (27-dic-2026) ─────────────────
+
+export type TipoPublicacion = 'lost' | 'found' | 'adoption' | 'comment' | 'sighting';
+
+export interface ReporteComunidad {
+  entity_type: TipoPublicacion;
+  entity_id: string;
+  reportes: number;
+  ultimo: string;
+  abierto: boolean;
+  motivos: string[];
+  detalles: string[];
+  visible: boolean;
+  oculta_motivo: string | null;
+  autor: { id: string; nombre: string; telefono: string | null; suspendida: boolean } | null;
+  titulo: string;
+  texto: string | null;
+  fotos: string[];
+  url: string | null;
+  telefono: string | null;
+}
+
+export const moderacion = {
+  cola: (estado: 'open' | 'all' = 'open') => api<ReporteComunidad[]>(`/v1/admin/community/reports?estado=${estado}`),
+  accion: (tipo: TipoPublicacion, id: string, accion: 'ocultar' | 'mostrar' | 'descartar', nota?: string) =>
+    api<{ ok: boolean }>(`/v1/admin/community/${tipo}/${id}`, { method: 'POST', body: JSON.stringify({ accion, nota }) }),
+  suspender: (clienteId: string, suspender: boolean, motivo?: string) =>
+    api<{ ok: boolean; suspendida: boolean }>(`/v1/admin/community/clientes/${clienteId}/suspension`, {
+      method: 'POST',
+      body: JSON.stringify({ suspender, motivo }),
+    }),
+};
+
 // ─── Foro de adopción ──────────────────────────────────────────────────
 
 export interface AdoptionListing {

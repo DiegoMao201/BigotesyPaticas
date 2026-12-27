@@ -9,6 +9,7 @@ import { auth, portalLocation } from '@/lib/api';
 import { useAuthStore } from '@/lib/auth-store';
 import { PageHeader } from '@/components/ui/page-header';
 import { EliminarCuenta } from '@/components/portal/EliminarCuenta';
+import { UsuariosBloqueados } from '@/components/portal/Comunidad';
 import { HuellaPerfil } from '@/components/auth/Huella';
 import { Legal } from '@/components/portal/Legal';
 import { CorreoFila } from '@/components/auth/CorreoSeguro';
@@ -167,6 +168,9 @@ export default function ProfilePage() {
           </a>
         ))}
       </div>
+
+      <p className="-mb-3 text-xs font-semibold text-muted uppercase tracking-wide px-1">Comunidad</p>
+      <UsuariosBloqueados />
 
       <p className="-mb-3 text-xs font-semibold text-muted uppercase tracking-wide px-1">Legal</p>
       <Legal />

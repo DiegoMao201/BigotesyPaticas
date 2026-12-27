@@ -8,11 +8,26 @@ export const metadata: Metadata = {
   openGraph: { url: 'https://bigotesypaticas.com/terminos' },
 };
 
+// Mismo texto que REGLAS en apps/api/app/services/comunidad_moderacion.py (lo que la app y
+// la web muestran antes de publicar). Si cambian allá, cambian aquí y sube REGLAS_VERSION.
+const REGLAS: [string, string][] = [
+  ['Animales y fotos reales', 'Publica solo mascotas perdidas, animales encontrados o en adopción, con fotos tuyas o tomadas con permiso. Nada de fotos sacadas de internet.'],
+  ['Adopción no es venta', 'No se vende ni se cobra por un animal, tampoco como «donación» o «gastos». Tampoco se ofrecen animales para cría.'],
+  ['Cero maltrato', 'Nada que muestre o promueva crueldad, peleas o abandono. El maltrato animal es delito en Colombia (Ley 1774 de 2016); si ves un caso, denúncialo ante la Policía o la alcaldía y repórtalo aquí.'],
+  ['Respeto', 'Sin insultos, amenazas, acoso, discriminación ni contenido sexual.'],
+  ['Tus datos, no los de otros', 'Publica solo tu propio teléfono. No publiques nombres, fotos, direcciones ni documentos de otras personas.'],
+  ['Ojo con las estafas', 'Nadie debe pedirte dinero por adelantado para devolverte tu mascota o para entregarte un animal. Si te lo piden, no pagues y repórtalo.'],
+  ['Sin publicidad', 'Nada de anuncios, enlaces ni ventas de productos o servicios.'],
+  ['Qué hace la tienda', 'Revisamos lo que se reporta y podemos ocultar o borrar publicaciones y suspender cuentas que incumplan. Si 3 personas distintas reportan una publicación, se oculta sola hasta que la revisemos. Puedes reportar cualquier publicación y bloquear a quien no quieras ver.'],
+];
+
+export const revalidate = 3600;
+
 export default function TerminosPage() {
   return (
     <div className="container-tight py-16 max-w-3xl">
       <h1 className="text-3xl font-display font-bold mb-2">Términos y Condiciones</h1>
-      <p className="text-muted-foreground text-sm mb-8">Última actualización: 8 de noviembre de 2026</p>
+      <p className="text-muted-foreground text-sm mb-8">Última actualización: 27 de diciembre de 2026</p>
 
       <div className="prose prose-sm max-w-none space-y-6 text-gray-700 leading-relaxed">
         <section>
@@ -128,8 +143,38 @@ export default function TerminosPage() {
           </p>
         </section>
 
+        <section id="reglas-comunidad" className="scroll-mt-24">
+          <h2 className="text-xl font-bold text-gray-900 mb-3">9. Publicaciones de la comunidad y sus reglas</h2>
+          <p>
+            En la web y en la app puedes publicar mascotas perdidas, animales encontrados y animales en adopción,
+            avisar que viste una mascota perdida y dejar comentarios. Antes de publicar aceptas estas reglas
+            (versión del 27 de diciembre de 2026):
+          </p>
+          <ol className="list-decimal pl-5 space-y-2 mt-3">
+            {REGLAS.map(([titulo, texto]) => (
+              <li key={titulo}>
+                <strong>{titulo}.</strong> {texto}
+              </li>
+            ))}
+          </ol>
+          <p className="mt-3">
+            <strong>Tu publicación es tuya y respondes por ella.</strong> Al publicar nos autorizas a mostrarla en
+            bigotesypaticas.com y en la app mientras esté activa y, si termina en final feliz, hasta 30 días después.
+            Bigotes y Paticas conecta a las personas; no gestiona ni garantiza las adopciones, las entregas ni los
+            acuerdos entre quienes publican, y no verifica cada publicación antes de que salga.
+          </p>
+          <p className="mt-3">
+            <strong>Reportar y bloquear.</strong> Cada publicación, comentario y avistamiento tiene la opción
+            «Reportar». Revisamos cada reporte lo antes posible y podemos ocultar o borrar lo que
+            incumpla y suspender la cuenta de quien lo publicó. Si tres personas distintas reportan una publicación,
+            se oculta sola mientras la revisamos. En la app también puedes bloquear a otra persona: dejas de ver lo
+            que publica y no te puede enviar avistamientos; lo deshaces en Mi perfil › Usuarios bloqueados. Si crees
+            que ocultamos algo tuyo por error, escríbenos por WhatsApp al 320 687 6633.
+          </p>
+        </section>
+
         <section>
-          <h2 className="text-xl font-bold text-gray-900 mb-3">9. Ley aplicable</h2>
+          <h2 className="text-xl font-bold text-gray-900 mb-3">10. Ley aplicable</h2>
           <p>
             Estos términos se rigen por las leyes de la República de Colombia. Cualquier disputa
             será resuelta en los tribunales de Pereira, Risaralda.

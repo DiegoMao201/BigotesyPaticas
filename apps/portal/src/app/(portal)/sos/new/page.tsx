@@ -9,6 +9,7 @@ import { sos, type SOSReportInput } from '@/lib/api';
 import { useGeolocation } from '@/hooks/useGeolocation';
 import { useAuthStore } from '@/lib/auth-store';
 import { cn } from '@/lib/utils';
+import { AceptarReglas, useEstadoReglas, useRefrescarReglas } from '@/components/portal/Comunidad';
 
 const SPECIES = [
   { value: 'perro' as const, emoji: '🐶', label: 'Perro' },
@@ -29,6 +30,10 @@ export default function ReportSOSPage() {
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [aceptaReglas, setAceptaReglas] = useState(false);
+  const { data: estadoReglas } = useEstadoReglas();
+  const refrescarReglas = useRefrescarReglas();
+  const puedePublicar = estadoReglas?.aceptadas === true || aceptaReglas;
   const galleryRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
 
@@ -52,6 +57,7 @@ export default function ReportSOSPage() {
     if (!form.pet_name?.trim()) return toast.error('Escribe el nombre de tu mascota');
     if (!form.color?.trim()) return toast.error('Describe el color');
     if (!form.contact_phone?.trim()) return toast.error('Escribe un teléfono de contacto');
+    if (!puedePublicar) return toast.error('Para publicar, lee y acepta las reglas de la comunidad');
 
     let loc = coords;
     if (!loc) {
@@ -68,6 +74,7 @@ export default function ReportSOSPage() {
         ...(form as SOSReportInput),
         last_seen_lat: loc.lat,
         last_seen_lng: loc.lng,
+        acepta_reglas: aceptaReglas || undefined,
       });
       if (photoFile) {
         try {
@@ -76,6 +83,7 @@ export default function ReportSOSPage() {
           toast.error('El reporte se publicó, pero la foto no se pudo subir. Puedes agregarla desde el detalle.');
         }
       }
+      refrescarReglas();
       toast.success('🐾 Reporte publicado — la comunidad ya fue notificada');
       router.push(`/sos/${event.id}`);
     } catch (err) {
@@ -282,6 +290,8 @@ export default function ReportSOSPage() {
           </button>
           {geoError && <p className="text-xs text-red-600 mt-1.5">{geoError}</p>}
         </div>
+
+        <AceptarReglas valor={aceptaReglas} onChange={setAceptaReglas} />
 
         <button type="submit" disabled={submitting} className="sos-submit-btn">
           {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : '🐾 Publicar reporte'}

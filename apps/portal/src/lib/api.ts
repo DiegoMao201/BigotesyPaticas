@@ -205,6 +205,7 @@ export interface SOSSighting {
   photo_url: string | null;
   note: string | null;
   seen_at: string;
+  es_mio?: boolean;
 }
 
 export interface SOSEvent {
@@ -229,6 +230,8 @@ export interface SOSEvent {
   created_at: string;
   distance_km: number | null;
   sightings?: SOSSighting[];
+  es_mio?: boolean;
+  oculto?: boolean;
 }
 
 export type SOSReportInput = {
@@ -243,6 +246,7 @@ export type SOSReportInput = {
   contact_phone: string;
   reward?: number | null;
   radius_km?: number;
+  acepta_reglas?: boolean;
 };
 
 export const sos = {
@@ -255,7 +259,14 @@ export const sos = {
   get: (id: string) => requestSos<SOSEvent>(`/${id}`),
   sighting: (
     id: string,
-    data: { lat: number; lng: number; photo_url?: string | null; note?: string | null; seen_at?: string }
+    data: {
+      lat: number;
+      lng: number;
+      photo_url?: string | null;
+      note?: string | null;
+      seen_at?: string;
+      acepta_reglas?: boolean;
+    }
   ) => requestSos<{ ok: boolean }>(`/${id}/sighting`, { method: 'POST', body: JSON.stringify(data) }),
   markFound: (id: string) =>
     requestSos<{ ok: boolean; status: string }>(`/${id}/found`, { method: 'POST' }),
@@ -292,6 +303,7 @@ export interface RescueAnimal {
 
 export interface RescueEvent {
   id: string;
+  reporter_customer_id: string | null;
   title: string;
   description: string | null;
   address: string | null;
@@ -306,6 +318,8 @@ export interface RescueEvent {
   cover_thumb_url: string | null;
   animals: RescueAnimal[];
   distance_km: number | null;
+  es_mio?: boolean;
+  oculto?: boolean;
 }
 
 export type RescueEventInput = {
@@ -316,6 +330,7 @@ export type RescueEventInput = {
   lng: number;
   found_at?: string;
   contact_phone: string;
+  acepta_reglas?: boolean;
 };
 
 export const rescues = {
@@ -367,6 +382,8 @@ export interface AdoptionListing {
   photos: string[];
   status: 'open' | 'closed';
   created_at: string;
+  es_mio?: boolean;
+  oculto?: boolean;
 }
 
 export type AdoptionListingInput = {
@@ -380,6 +397,7 @@ export type AdoptionListingInput = {
   lng?: number | null;
   delivery_notes?: string | null;
   contact_phone: string;
+  acepta_reglas?: boolean;
 };
 
 export const adoption = {
@@ -402,6 +420,45 @@ export const adoption = {
     }
     return res.json();
   },
+};
+
+// ── Comunidad: reglas, reportar y bloquear (27-dic-2026) ──────────────
+// Google Play exige, en apps donde la gente publica, poder reportar contenido y
+// bloquear a quien lo publicó, y que las reglas se acepten antes de publicar.
+
+export type TipoPublicacion = 'lost' | 'found' | 'adoption' | 'comment' | 'sighting';
+
+export interface ReglasComunidad {
+  version: string;
+  reglas: { titulo: string; texto: string }[];
+  motivos: { codigo: string; texto: string }[];
+}
+
+export interface UsuarioBloqueado {
+  id: string;
+  nombre: string;
+  desde: string;
+}
+
+const COMMUNITY_BASE = '/api/v1/community';
+
+export const comunidad = {
+  reglas: () => requestBase<ReglasComunidad>(COMMUNITY_BASE, '/reglas'),
+  estado: () =>
+    requestBase<{ version: string; aceptadas: boolean; suspendida: boolean }>(COMMUNITY_BASE, '/reglas/estado'),
+  reportar: (data: { entity_type: TipoPublicacion; entity_id: string; reason: string; details?: string }) =>
+    requestBase<{ ok: boolean; ya_reportado: boolean; mensaje: string }>(COMMUNITY_BASE, '/reports', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  bloquear: (entity_type: TipoPublicacion, entity_id: string) =>
+    requestBase<{ ok: boolean; nombre: string }>(COMMUNITY_BASE, '/blocks', {
+      method: 'POST',
+      body: JSON.stringify({ entity_type, entity_id }),
+    }),
+  bloqueados: () => requestBase<UsuarioBloqueado[]>(COMMUNITY_BASE, '/blocks'),
+  desbloquear: (id: string) =>
+    requestBase<{ ok: boolean }>(COMMUNITY_BASE, `/blocks/${id}`, { method: 'DELETE' }),
 };
 
 // ── Ubicación del cliente (para SOS + futuro directorio de aliados) ────

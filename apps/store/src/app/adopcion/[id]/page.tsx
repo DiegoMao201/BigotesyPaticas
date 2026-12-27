@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 import { storeApi } from '@/lib/api';
 import { BreadcrumbSchema, SuccessStorySchema } from '@/components/seo/JsonLd';
 import { CommentsSection } from '@/components/community/CommentsSection';
+import { ReportarPublicacion } from '@/components/community/Moderacion';
 import { MapPin, Phone, ChevronLeft, ClipboardList, PartyPopper } from 'lucide-react';
 
 export const revalidate = 300;
@@ -168,6 +169,10 @@ export default async function AdoptionListingDetailPage({ params }: { params: { 
             <Link href="/adopcion#foro" className="font-semibold text-[#187f77]">Publica en el foro</Link>.
           </p>
         )}
+
+        <div className="mt-6 flex justify-center">
+          <ReportarPublicacion tipo="adoption" id={listing.id} />
+        </div>
 
         <CommentsSection
           entityType="adoption"

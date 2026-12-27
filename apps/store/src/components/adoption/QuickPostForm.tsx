@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { Loader2, Send, Home, Search, Camera, X } from 'lucide-react';
+import { CasillaReglas } from '@/components/community/Moderacion';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || '';
 const ALLOWED_PHOTO_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -18,6 +19,7 @@ export function QuickPostForm() {
   const [message, setMessage] = useState('');
   const [accepted, setAccepted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [reglas, setReglas] = useState(false);
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -52,6 +54,7 @@ export function QuickPostForm() {
     }
     if (!message.trim() || message.trim().length < 5) return toast.error('Cuéntanos un poco más en el mensaje');
     if (!accepted) return toast.error('Debes aceptar que tu nombre y teléfono sean visibles para publicar');
+    if (!reglas) return toast.error('Acepta las reglas de la comunidad para publicar');
 
     setSubmitting(true);
     try {
@@ -61,6 +64,7 @@ export function QuickPostForm() {
       form.set('contact_phone', phoneDigits);
       form.set('message', message.trim());
       form.set('accepted_privacy', String(accepted));
+      form.set('acepta_reglas', 'true');
       if (photo) form.set('photo', photo);
 
       const res = await fetch(`${API_BASE}/v1/public/community/adoption/quick-post`, {
@@ -76,6 +80,7 @@ export function QuickPostForm() {
       setPhone('');
       setMessage('');
       setAccepted(false);
+      setReglas(false);
       removePhoto();
       router.refresh();
     } catch (err) {
@@ -191,6 +196,8 @@ export function QuickPostForm() {
           </Link>
           .
         </label>
+
+        <CasillaReglas checked={reglas} onChange={setReglas} />
 
         <button
           type="submit"

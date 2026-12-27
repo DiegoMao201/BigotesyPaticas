@@ -127,6 +127,11 @@ def create_app() -> FastAPI:
 
         app.state.tarea_pendientes = asyncio.create_task(pendientes.bucle())
 
+        # Chat de Don Bigotes (web y app): se borra a los 12 meses (política de privacidad v3).
+        from app.services import retencion_chat
+
+        app.state.tarea_retencion = asyncio.create_task(retencion_chat.bucle())
+
         if bold.esta_configurado():
             app.state.tarea_conciliacion = asyncio.create_task(bucle_conciliacion())
         else:
@@ -134,7 +139,7 @@ def create_app() -> FastAPI:
 
     @app.on_event("shutdown")
     async def _shutdown() -> None:
-        for nombre in ("tarea_conciliacion", "tarea_pendientes"):
+        for nombre in ("tarea_conciliacion", "tarea_pendientes", "tarea_retencion"):
             tarea = getattr(app.state, nombre, None)
             if tarea is not None:
                 tarea.cancel()

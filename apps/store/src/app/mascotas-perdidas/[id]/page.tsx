@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 import { storeApi } from '@/lib/api';
 import { BreadcrumbSchema, SuccessStorySchema } from '@/components/seo/JsonLd';
 import { CommentsSection } from '@/components/community/CommentsSection';
+import { ReportarPublicacion } from '@/components/community/Moderacion';
 import { MapPin, Phone, Gift, ChevronLeft, PartyPopper } from 'lucide-react';
 
 export const revalidate = 300;
@@ -170,6 +171,10 @@ export default async function LostPetDetailPage({ params }: { params: { id: stri
               </p>
             )}
           </div>
+        </div>
+
+        <div className="mt-6 flex justify-center">
+          <ReportarPublicacion tipo="lost" id={pet.id} />
         </div>
 
         <CommentsSection

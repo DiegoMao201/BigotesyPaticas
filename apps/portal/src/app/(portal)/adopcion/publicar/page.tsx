@@ -9,6 +9,7 @@ import { adoption, type AdoptionListingInput } from '@/lib/api';
 import { useGeolocation } from '@/hooks/useGeolocation';
 import { useAuthStore } from '@/lib/auth-store';
 import { cn } from '@/lib/utils';
+import { AceptarReglas, useEstadoReglas, useRefrescarReglas } from '@/components/portal/Comunidad';
 
 interface Draft {
   file: File;
@@ -29,6 +30,10 @@ export default function PublishAdoptionPage() {
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [aceptaReglas, setAceptaReglas] = useState(false);
+  const { data: estadoReglas } = useEstadoReglas();
+  const refrescarReglas = useRefrescarReglas();
+  const puedePublicar = estadoReglas?.aceptadas === true || aceptaReglas;
 
   const set = <K extends keyof AdoptionListingInput>(k: K, v: AdoptionListingInput[K]) =>
     setForm((f) => ({ ...f, [k]: v }));
@@ -59,6 +64,7 @@ export default function PublishAdoptionPage() {
     e.preventDefault();
     if (!form.title?.trim()) return toast.error('Escribe un título, ej: "Cachorro busca hogar"');
     if (!form.contact_phone?.trim()) return toast.error('Escribe un teléfono de contacto');
+    if (!puedePublicar) return toast.error('Para publicar, lee y acepta las reglas de la comunidad');
 
     let loc = coords;
     if (!loc) {
@@ -71,8 +77,11 @@ export default function PublishAdoptionPage() {
 
     setSubmitting(true);
     try {
-      const listing = await createListing({ ...(form as AdoptionListingInput), lat: loc.lat, lng: loc.lng });
+      const listing = await createListing({
+        ...(form as AdoptionListingInput), lat: loc.lat, lng: loc.lng, acepta_reglas: aceptaReglas || undefined,
+      });
       setCreatedId(listing.id);
+      refrescarReglas();
       toast.success('Publicación creada — ahora sube las fotos');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'No se pudo crear la publicación');
@@ -212,6 +221,8 @@ export default function PublishAdoptionPage() {
             </button>
             {geoError && <p className="text-xs text-red-600 mt-1.5">{geoError}</p>}
           </div>
+
+          <AceptarReglas valor={aceptaReglas} onChange={setAceptaReglas} />
 
           <button
             type="submit"

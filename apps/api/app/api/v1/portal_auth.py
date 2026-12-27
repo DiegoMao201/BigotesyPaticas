@@ -602,6 +602,9 @@ async def _cerrar_cuenta(db, customer: Customer, origen: str) -> None:
     customer.last_location_at = None
     customer.notification_prefs = {"push": False, "email": False, "whatsapp": False}
     await db.execute(delete(PortalSession).where(PortalSession.customer_id == customer.id))
+    from app.services.retencion_chat import borrar_chat_de_cliente
+
+    await borrar_chat_de_cliente(db, customer.id)
     await db.commit()
     try:
         from app.services.email import send_email
@@ -612,7 +615,7 @@ async def _cerrar_cuenta(db, customer: Customer, origen: str) -> None:
             (
                 f"<p>El cliente <b>{customer.full_name or '(sin nombre)'}</b> (cédula {customer.document_id}, "
                 f"tel. {customer.phone}) pidió eliminar su cuenta desde <b>{origen}</b>.</p>"
-                "<p>Ya no puede entrar y su ubicación quedó borrada. Falta borrar sus datos "
+                "<p>Ya no puede entrar; su ubicación y su chat con Don Bigotes quedaron borrados. Falta borrar sus datos "
                 "personales y mascotas conservando las facturas. Plazo legal: 15 días hábiles "
                 "(Ley 1581 de 2012).</p>"
             ),

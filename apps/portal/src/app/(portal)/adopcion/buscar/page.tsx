@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import { adoption, type AdoptionListingInput } from '@/lib/api';
 import { useAuthStore } from '@/lib/auth-store';
+import { AceptarReglas, useEstadoReglas, useRefrescarReglas } from '@/components/portal/Comunidad';
 
 export default function SearchAdoptionPage() {
   const router = useRouter();
@@ -17,6 +18,10 @@ export default function SearchAdoptionPage() {
     contact_phone: customer?.phone ?? '',
   });
   const [submitting, setSubmitting] = useState(false);
+  const [aceptaReglas, setAceptaReglas] = useState(false);
+  const { data: estadoReglas } = useEstadoReglas();
+  const refrescarReglas = useRefrescarReglas();
+  const puedePublicar = estadoReglas?.aceptadas === true || aceptaReglas;
 
   const set = <K extends keyof AdoptionListingInput>(k: K, v: AdoptionListingInput[K]) =>
     setForm((f) => ({ ...f, [k]: v }));
@@ -29,10 +34,12 @@ export default function SearchAdoptionPage() {
     e.preventDefault();
     if (!form.title?.trim()) return toast.error('Escribe un título, ej: "Busco perrito pequeño"');
     if (!form.contact_phone?.trim()) return toast.error('Escribe un teléfono de contacto');
+    if (!puedePublicar) return toast.error('Para publicar, lee y acepta las reglas de la comunidad');
 
     setSubmitting(true);
     try {
-      await createListing(form as AdoptionListingInput);
+      await createListing({ ...(form as AdoptionListingInput), acepta_reglas: aceptaReglas || undefined });
+      refrescarReglas();
       toast.success('🐾 Publicado — te pueden contactar directamente');
       router.push('/adopcion');
     } catch (err) {
@@ -115,6 +122,8 @@ export default function SearchAdoptionPage() {
             required
           />
         </div>
+
+        <AceptarReglas valor={aceptaReglas} onChange={setAceptaReglas} />
 
         <button
           type="submit"

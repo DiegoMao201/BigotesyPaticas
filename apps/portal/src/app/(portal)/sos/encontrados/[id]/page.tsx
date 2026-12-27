@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, MapPin, Phone, CalendarDays, CheckCircle2 } from 'lucide-react';
@@ -9,9 +9,11 @@ import { rescues } from '@/lib/api';
 import { formatRelativeDate } from '@/lib/utils';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { PhotoLightbox } from '@/components/PhotoLightbox';
+import { AccionesPublicacion, AvisoOculto } from '@/components/portal/Comunidad';
 
 export default function RescueEventDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const router = useRouter();
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const { data: event, isLoading } = useQuery({
@@ -54,6 +56,7 @@ export default function RescueEventDetailPage() {
       </div>
 
       <div className="px-4 flex flex-col gap-4">
+        {event.es_mio && event.oculto && <AvisoOculto />}
         {event.address && (
           <a href={mapsLink} target="_blank" rel="noopener noreferrer" className="card flex items-center gap-3 py-3 hover:shadow-card-hover transition-shadow">
             <div className="h-10 w-10 rounded-xl bg-[#E6F5F1] flex items-center justify-center shrink-0">
@@ -99,6 +102,14 @@ export default function RescueEventDetailPage() {
             <Phone className="h-4 w-4" /> Escribir por WhatsApp
           </a>
         )}
+
+        <AccionesPublicacion
+          tipo="found"
+          id={event.id}
+          esMio={event.es_mio}
+          conAutor={!!event.reporter_customer_id}
+          onBloqueado={() => router.replace('/sos/encontrados')}
+        />
       </div>
 
       {lightboxIndex !== null && (

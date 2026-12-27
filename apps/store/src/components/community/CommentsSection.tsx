@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { MessageCircle, Send, Loader2 } from 'lucide-react';
+import { CasillaReglas, ReportarPublicacion } from './Moderacion';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || '';
 
@@ -47,11 +48,13 @@ export function CommentsSection({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState(false);
+  const [reglas, setReglas] = useState(false);
 
   useEffect(() => {
     try {
       const saved = localStorage.getItem('byp_comment_name');
       if (saved) setName(saved);
+      if (localStorage.getItem('byp_reglas_comunidad')) setReglas(true);
     } catch {}
     fetch(`${API_BASE}/v1/public/community/comments/${entityType}/${entityId}`, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : []))
@@ -67,12 +70,13 @@ export function CommentsSection({
     const b = body.trim();
     if (n.length < 2) return setError('Escribe tu nombre');
     if (b.length < 2) return setError('Escribe un mensaje');
+    if (!reglas) return setError('Acepta las reglas de la comunidad para comentar');
     setSending(true);
     try {
       const res = await fetch(`${API_BASE}/v1/public/community/comments/${entityType}/${entityId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ author_name: n, body: b }),
+        body: JSON.stringify({ author_name: n, body: b, acepta_reglas: true }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -82,7 +86,10 @@ export function CommentsSection({
       setComments((prev) => [data as Comment, ...prev]);
       setBody('');
       setOk(true);
-      try { localStorage.setItem('byp_comment_name', n); } catch {}
+      try {
+        localStorage.setItem('byp_comment_name', n);
+        localStorage.setItem('byp_reglas_comunidad', '1');
+      } catch {}
     } catch {
       setError('No se pudo publicar el comentario, intenta de nuevo');
     } finally {
@@ -119,6 +126,7 @@ export function CommentsSection({
             style={{ ['--tw-ring-color' as string]: accent }}
           />
         </div>
+        <CasillaReglas checked={reglas} onChange={setReglas} />
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <p className="text-[11px] text-muted-foreground">
             {error ? <span className="text-red-600 font-medium">{error}</span> : ok ? <span className="text-emerald-700 font-medium">¡Comentario publicado! 💛</span> : `${body.length}/500 · Sin enlaces, con cariño.`}
@@ -147,6 +155,9 @@ export function CommentsSection({
                 </span>
                 <span className="font-semibold text-sm">{c.author_name}</span>
                 <span className="text-xs text-muted-foreground">· {timeAgo(c.created_at)}</span>
+                <span className="ml-auto">
+                  <ReportarPublicacion tipo="comment" id={c.id} compacto />
+                </span>
               </div>
               <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-line">{c.body}</p>
             </li>

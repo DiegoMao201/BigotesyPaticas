@@ -26,6 +26,7 @@ from app.api.v1.portal_auth import PortalUser
 from app.deps import DBSession
 from app.models.community import RescueAnimal, RescueEvent
 from app.models.crm import Customer
+from app.services import comunidad_moderacion as cm
 from app.services.media_upload import ALLOWED_CONTENT_TYPES, MAX_UPLOAD_BYTES, upload_image_webp
 from app.services.seo_notifications import notify_indexnow
 
@@ -53,6 +54,7 @@ class RescueEventIn(BaseModel):
     lng: float = Field(ge=-180, le=180)
     found_at: datetime | None = None
     contact_phone: str = Field(min_length=7, max_length=40)
+    acepta_reglas: bool | None = None
 
 
 def _animal_out(a: RescueAnimal) -> dict:
@@ -124,11 +126,11 @@ async def list_rescue_events(
     lat: float | None = Query(default=None, ge=-90, le=90),
     lng: float | None = Query(default=None, ge=-180, le=180),
 ) -> list[dict]:
-    rows = (
-        (await db.execute(select(RescueEvent).where(RescueEvent.status == status_filter)))
-        .scalars()
-        .all()
-    )
+    bloqueados = await cm.bloqueados_por(db, _customer.id)
+    q = select(RescueEvent).where(RescueEvent.status == status_filter, RescueEvent.hidden_at.is_(None))
+    if bloqueados:
+        q = q.where(RescueEvent.reporter_customer_id.is_(None) | RescueEvent.reporter_customer_id.not_in(bloqueados))
+    rows = (await db.execute(q)).scalars().all()
     animals_by_event = await _get_animals(db, [r.id for r in rows])
 
     result = []
@@ -158,14 +160,24 @@ async def get_rescue_event(
     ).scalar_one_or_none()
     if not row:
         raise HTTPException(status_code=404, detail="Evento de rescate no encontrado")
+    es_mio = row.reporter_customer_id == _customer.id
+    if not es_mio and (
+        row.hidden_at is not None
+        or (row.reporter_customer_id and row.reporter_customer_id in await cm.bloqueados_por(db, _customer.id))
+    ):
+        raise HTTPException(status_code=404, detail="Este reporte ya no está disponible")
     animals_by_event = await _get_animals(db, [event_id])
-    return _event_out(row, animals_by_event.get(event_id))
+    out = _event_out(row, animals_by_event.get(event_id))
+    out["es_mio"] = es_mio
+    out["oculto"] = row.hidden_at is not None
+    return out
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def report_rescue_event(
     payload: RescueEventIn, db: DBSession, customer: Customer = PortalUser
 ) -> dict:
+    cm.exigir_puede_publicar(customer, payload.acepta_reglas)
     event = RescueEvent(
         reporter_customer_id=customer.id,
         title=payload.title,
@@ -211,6 +223,7 @@ async def upload_rescue_animals(
         raise HTTPException(status_code=404, detail="Evento de rescate no encontrado")
     if event.reporter_customer_id != customer.id:
         raise HTTPException(status_code=403, detail="Solo quien reportó puede agregar fotos")
+    cm.exigir_puede_publicar(customer, None)
     if len(files) > MAX_PHOTOS_PER_UPLOAD:
         raise HTTPException(
             status_code=422, detail=f"Máximo {MAX_PHOTOS_PER_UPLOAD} fotos por solicitud"
