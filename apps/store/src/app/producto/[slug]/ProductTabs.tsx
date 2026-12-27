@@ -155,6 +155,16 @@ export function ProductTabs({ product }: { product: Product }) {
                     <td className="py-3 px-5 text-muted-foreground capitalize">{ai.detalles_tecnicos.tamano_recomendado}</td>
                   </tr>
                 )}
+                {([
+                  ['Análisis garantizado', ai?.detalles_tecnicos?.analisis_garantizado],
+                  ['Fabricante', ai?.detalles_tecnicos?.fabricante],
+                  ['Registro ICA', ai?.detalles_tecnicos?.registro_ica],
+                ] as const).filter(([, v]) => v).map(([k, v]) => (
+                  <tr key={k} className="hover:bg-muted/30 transition-colors">
+                    <td className="py-3 px-5 font-medium text-foreground">{k}</td>
+                    <td className="py-3 px-5 text-muted-foreground">{v}</td>
+                  </tr>
+                ))}
                 {/* Atributos del catálogo (species, etc.) */}
                 {Object.entries(attrs).map(([k, v]) => (
                   <tr key={k} className="hover:bg-muted/30 transition-colors">

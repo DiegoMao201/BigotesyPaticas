@@ -81,6 +81,9 @@ export interface EnrichedContent {
     ingredientes_principales?: string | null;
     edad_recomendada?: string | null;
     tamano_recomendado?: string | null;
+    analisis_garantizado?: string | null;
+    fabricante?: string | null;
+    registro_ica?: string | null;
   };
   modo_de_uso?: string;
   recomendado_para?: string[];

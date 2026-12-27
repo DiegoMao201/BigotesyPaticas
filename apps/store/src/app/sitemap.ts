@@ -81,14 +81,16 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   let page = 1;
   while (true) {
     const data = await fetchJson<{
-      items: { slug: string }[];
+      items: { slug: string; enriched_at?: string | null }[];
       total: number;
     }>(`/v1/products?is_published=true&per_page=${POR_PAGINA}&page=${page}`);
     if (!data || data.items.length === 0) break;
     productPages.push(
       ...data.items.map((p) => ({
         url: `${BASE}/producto/${p.slug}`,
-            changeFrequency: 'weekly' as const,
+        // Fecha real del último cambio de la ficha: así Google sabe cuáles releer primero.
+        ...(p.enriched_at ? { lastModified: new Date(p.enriched_at) } : {}),
+        changeFrequency: 'weekly' as const,
         priority: 0.7,
       })),
     );
