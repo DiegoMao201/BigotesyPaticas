@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
-import { ArrowRight, Truck, ShieldCheck, MessageCircle, FileCheck2, MapPin, PawPrint } from 'lucide-react';
+import { ArrowRight, Truck, ShieldCheck, MessageCircle, FileCheck2, MapPin, PawPrint, Building2, Home, Mail } from 'lucide-react';
 
 export const revalidate = 600; // 10 min
 
@@ -33,10 +33,10 @@ const CATEGORIES = [
 // seleccionadas por veterinarios" y "solo productos de la mejor calidad", que nadie
 // podía verificar.
 const VALUES = [
-  { icon: Truck,         title: 'Domicilio propio',      desc: 'El mismo día en Pereira y Dosquebradas, gratis desde $30.000. Al resto de Colombia, por transportadora.', color: 'from-teal-500 to-teal-600'      },
-  { icon: ShieldCheck,   title: 'Pago protegido',        desc: 'Pagas en línea con Bold, la pasarela colombiana, o directamente en la tienda.',       color: 'from-emerald-500 to-emerald-600' },
-  { icon: MessageCircle, title: 'Asesoría que responde', desc: 'Por edad, tamaño o condición: en la tienda, por WhatsApp o con Don Bigotes a cualquier hora.',             color: 'from-rose-500 to-rose-600'       },
-  { icon: FileCheck2,    title: 'Fichas con fuente',     desc: 'Ingredientes, análisis garantizado y registro ICA tomados del fabricante, no inventados.',               color: 'from-amber-500 to-orange-500'    },
+  { icon: Truck,         img: '/vitrina/domicilio.webp', fondo: 'from-teal-300 to-teal-600',       title: 'Domicilio propio',      desc: 'El mismo día en Pereira y Dosquebradas, gratis desde $30.000. Al resto de Colombia, por transportadora.', color: 'from-teal-500 to-teal-600'      },
+  { icon: ShieldCheck,   img: '/vitrina/pago.webp',      fondo: 'from-emerald-300 to-emerald-600', title: 'Pago protegido',        desc: 'Pagas en línea con Bold, la pasarela colombiana, o directamente en la tienda.',       color: 'from-emerald-500 to-emerald-600' },
+  { icon: MessageCircle, img: '/vitrina/asesoria.webp',  fondo: 'from-rose-300 to-rose-600',       title: 'Asesoría que responde', desc: 'Por edad, tamaño o condición: en la tienda, por WhatsApp o con Don Bigotes a cualquier hora.',             color: 'from-rose-500 to-rose-600'       },
+  { icon: FileCheck2,    img: '/vitrina/fichas.webp',    fondo: 'from-amber-300 to-orange-500',    title: 'Fichas con fuente',     desc: 'Ingredientes, análisis garantizado y registro ICA tomados del fabricante, no inventados.',               color: 'from-amber-500 to-orange-500'    },
 ];
 
 const MARQUEE_ITEMS = [
@@ -191,19 +191,30 @@ export default async function HomePage() {
           <p className="text-brand-600 font-semibold text-sm mb-2">Lo que sí puedes comprobar</p>
           <h2 className="text-3xl md:text-4xl font-display font-extrabold">El estándar Bigotes y Paticas</h2>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        {/* Cada promesa con su protagonista: el animal sale por encima de la franja de color */}
+        <div className="grid grid-cols-1 gap-x-6 gap-y-20 pt-16 sm:grid-cols-2 lg:grid-cols-4">
           {VALUES.map((v) => {
             const Icon = v.icon;
             return (
               <div
                 key={v.title}
-                className="group rounded-3xl border border-border bg-card p-6 transition-all hover:shadow-warm hover:-translate-y-1 duration-300"
+                className="group relative rounded-[2rem] bg-card shadow-[0_18px_40px_-24px_rgba(0,0,0,.35)] ring-1 ring-black/5 transition-transform duration-500 ease-out hover:-translate-y-1.5"
               >
-                <div className={`w-14 h-14 rounded-2xl bg-gradient-to-br ${v.color} flex items-center justify-center text-white mb-5 transition-transform group-hover:scale-110 duration-300 shadow-md`}>
-                  <Icon className="h-6 w-6" />
+                <div className={`relative h-36 rounded-t-[2rem] bg-gradient-to-br ${v.fondo}`}>
+                  <span aria-hidden className="absolute inset-0 rounded-t-[2rem] bg-paw-pattern opacity-20" />
+                  <div className="absolute inset-x-0 bottom-0 h-[150%]" style={{ clipPath: 'inset(-30% 0 0 0)' }}>
+                    <div className="vitrina-animal absolute inset-0">
+                      <Image src={v.img} alt="" fill sizes="(min-width: 1024px) 22vw, (min-width: 640px) 45vw, 90vw" className="object-contain object-bottom drop-shadow-[0_14px_18px_rgba(0,0,0,.3)] transition-transform duration-500 ease-out group-hover:scale-[1.05]" style={{ transformOrigin: 'bottom center' }} />
+                    </div>
+                  </div>
+                  <div className={`absolute -bottom-6 left-6 z-10 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br ${v.color} text-white shadow-lg ring-4 ring-card`}>
+                    <Icon className="h-5 w-5" />
+                  </div>
                 </div>
-                <h3 className="font-display font-bold text-lg mb-2">{v.title}</h3>
-                <p className="text-sm text-muted-foreground leading-relaxed">{v.desc}</p>
+                <div className="px-6 pb-7 pt-10">
+                  <h3 className="font-display font-bold text-lg mb-2">{v.title}</h3>
+                  <p className="text-sm text-muted-foreground leading-relaxed">{v.desc}</p>
+                </div>
               </div>
             );
           })}
@@ -222,12 +233,12 @@ export default async function HomePage() {
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-2xl mx-auto">
           {[
-            { ciudad: 'Pereira', barrios: 'Circunvalar, Cuba, Álamos, Centro, Pinares, Cerritos', emoji: '🏙️' },
-            { ciudad: 'Dosquebradas', barrios: 'La Pradera, El Balso, Otún, Fermín López, Molinos', emoji: '🏘️' },
+            { ciudad: 'Pereira', barrios: 'Circunvalar, Cuba, Álamos, Centro, Pinares, Cerritos', Icono: Building2 },
+            { ciudad: 'Dosquebradas', barrios: 'La Pradera, El Balso, Otún, Fermín López, Molinos', Icono: Home },
           ].map((z) => (
             <div key={z.ciudad} className="rounded-3xl border border-border bg-card p-7 flex gap-4 items-start">
-              <div className="w-12 h-12 rounded-2xl gradient-brand flex items-center justify-center text-2xl shrink-0">
-                {z.emoji}
+              <div className="w-12 h-12 rounded-2xl gradient-brand flex items-center justify-center text-white shrink-0">
+                <z.Icono className="h-5 w-5" />
               </div>
               <div>
                 <p className="font-display font-bold text-lg">{z.ciudad}</p>
@@ -332,18 +343,30 @@ export default async function HomePage() {
       {/* REDES: la misma tienda en todos los canales */}
       <FollowUsSection />
 
-      {/* CTA NEWSLETTER */}
-      <section className="container-wide py-16">
-        <div className="rounded-[2.5rem] gradient-brand text-white p-12 md:p-16 text-center shadow-glow relative overflow-hidden bg-paw-pattern">
-          <div className="relative">
-            <p className="text-white/80 text-sm font-semibold mb-3 uppercase tracking-widest">Club Bigotes y Paticas</p>
-            <h2 className="text-3xl md:text-5xl font-display font-extrabold mb-4">
-              $5.000 para la primera compra
-            </h2>
-            <p className="text-white/85 text-lg max-w-xl mx-auto mb-8">
-              Suscríbete y te llega el código de bienvenida al correo: $5.000 en tu primera compra desde $30.000, más consejos de cuidado para tu mascota.
-            </p>
-            <NewsletterForm />
+      {/* CTA NEWSLETTER — el cachorro trae el sobre: lo que le llega al correo */}
+      <section className="container-wide pb-16 pt-28">
+        <div className="relative rounded-[2.5rem] gradient-brand text-white shadow-glow">
+          <span aria-hidden className="absolute inset-0 rounded-[2.5rem] bg-paw-pattern opacity-25" />
+          <div className="relative grid items-stretch md:grid-cols-[1.3fr_1fr]">
+            <div className="p-8 pb-10 text-center md:p-14 md:text-left">
+              <p className="mb-3 inline-flex items-center gap-2 text-sm font-semibold uppercase tracking-widest text-white/80">
+                <Mail className="h-4 w-4" /> Club Bigotes y Paticas
+              </p>
+              <h2 className="mb-4 text-3xl font-display font-extrabold md:text-5xl">
+                $5.000 para la primera compra
+              </h2>
+              <p className="mx-auto mb-8 max-w-xl text-lg text-white/85 md:mx-0">
+                Suscríbete y te llega el código de bienvenida al correo: $5.000 en tu primera compra desde $30.000, más consejos de cuidado para tu mascota.
+              </p>
+              <NewsletterForm />
+            </div>
+            <div className="relative order-first h-56 md:order-none md:h-full md:min-h-[360px]">
+              <div className="absolute inset-x-0 bottom-0 h-[125%] md:h-[118%]" style={{ clipPath: 'inset(-30% 0 0 0 round 0 0 2.5rem 2.5rem)' }}>
+                <div className="vitrina-animal absolute inset-0">
+                  <Image src="/vitrina/correo.webp" alt="" fill sizes="(min-width: 768px) 40vw, 80vw" className="object-contain object-bottom drop-shadow-[0_20px_25px_rgba(0,0,0,.3)]" />
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
