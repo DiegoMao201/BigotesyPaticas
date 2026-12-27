@@ -131,6 +131,19 @@ export function DonBigotes() {
   const [texto, setTexto] = useState('');
   const [error, setError] = useState('');
   const [nombre, setNombre] = useState('');
+  // El nombre se presenta una vez por visita y después queda solo la cara: un botón
+  // flotante con texto encima de la página tapaba tarjetas y botones (27-dic-2026).
+  const [etiqueta, setEtiqueta] = useState(false);
+  useEffect(() => {
+    if (!activo) return;
+    try {
+      if (sessionStorage.getItem('bp_db_presentado')) return;
+      sessionStorage.setItem('bp_db_presentado', '1');
+    } catch { /* sin storage: se presenta igual */ }
+    setEtiqueta(true);
+    const t = setTimeout(() => setEtiqueta(false), 5000);
+    return () => clearTimeout(t);
+  }, [activo]);
   const fin = useRef<HTMLDivElement>(null);
 
   const traer = useCallback(async () => {
@@ -187,14 +200,18 @@ export function DonBigotes() {
       {!abierto && (
         <button
           onClick={() => setAbierto(true)}
-          className="db-flota fixed bottom-[9.5rem] right-4 short:bottom-28 z-50 flex items-center gap-2 rounded-full bg-[#0d4a45] text-white shadow-2xl pl-2 pr-4 py-2 hover:bg-[#0a3a36] transition-colors"
+          className="fixed bottom-[5.25rem] right-4 short:bottom-16 z-50 flex items-center"
           aria-label="Pregúntale a Don Bigotes"
         >
-          <span className="db-halo h-14 w-14 -my-3 -ml-1 rounded-full bg-white ring-2 ring-[#f5a641] flex items-center justify-center overflow-hidden">
-            <Avatar size={56} />
+          <span
+            className={`mr-2 rounded-2xl rounded-br-md bg-[#0d4a45] px-3.5 py-2 text-left text-[13px] font-semibold leading-tight text-white shadow-xl transition-all duration-300 ${
+              etiqueta ? 'translate-x-0 opacity-100' : 'pointer-events-none translate-x-3 opacity-0'
+            }`}
+          >
+            ¿Te ayudo?<br /><span className="text-[#f5a641]">Soy Don Bigotes</span>
           </span>
-          <span className="text-sm font-semibold leading-tight text-left">
-            Pregúntale a<br className="sm:hidden" /> <span className="text-[#f5a641]">Don Bigotes</span>
+          <span className="db-flota db-halo h-14 w-14 rounded-full bg-white ring-[2.5px] ring-[#f5a641] shadow-[0_10px_24px_rgba(13,74,69,.35)] flex items-center justify-center overflow-hidden">
+            <Avatar size={56} />
           </span>
         </button>
       )}
@@ -208,6 +225,15 @@ export function DonBigotes() {
               <p className="font-bold leading-tight">Don Bigotes</p>
               <p className="text-[11px] text-white/70">Asesor de Bigotes y Paticas · responde en segundos</p>
             </div>
+            <a
+              href={`https://wa.me/573206876633?text=${encodeURIComponent('¡Hola! Te escribo desde la app de Bigotes y Paticas.')}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Escribir por WhatsApp"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 hover:bg-white/20"
+            >
+              <svg viewBox="0 0 24 24" className="h-[18px] w-[18px] fill-white" aria-hidden><path d="M17.5 14.4c-.3-.1-1.8-.9-2-1-.3-.1-.5-.1-.7.1-.2.3-.8 1-.9 1.2-.2.2-.3.2-.6.1-.3-.1-1.3-.5-2.4-1.5-.9-.8-1.5-1.8-1.7-2.1-.2-.3 0-.5.1-.6l.4-.5c.1-.2.2-.3.3-.5.1-.2 0-.4 0-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6c-.2 0-.5.1-.8.4-.3.3-1 1-1 2.5s1.1 2.9 1.2 3.1c.1.2 2.1 3.2 5.1 4.5.7.3 1.3.5 1.7.6.7.2 1.4.2 1.9.1.6-.1 1.8-.7 2-1.4.2-.7.2-1.3.2-1.4-.1-.1-.3-.2-.6-.3zM12 21.8c-1.8 0-3.5-.5-5-1.4l-.4-.2-3.7 1 1-3.6-.2-.4C2.7 15.6 2.2 13.8 2.2 12 2.2 6.6 6.6 2.2 12 2.2S21.8 6.6 21.8 12 17.4 21.8 12 21.8zM12 0C5.4 0 0 5.4 0 12c0 2.1.6 4.2 1.6 6L0 24l6.2-1.6c1.8 1 3.8 1.5 5.8 1.5 6.6 0 12-5.4 12-12S18.6 0 12 0z"/></svg>
+            </a>
             <button onClick={() => setAbierto(false)} aria-label="Cerrar" className="p-1"><X className="h-5 w-5" /></button>
           </div>
           <div className="flex-1 overflow-y-auto px-3 py-4 space-y-3">

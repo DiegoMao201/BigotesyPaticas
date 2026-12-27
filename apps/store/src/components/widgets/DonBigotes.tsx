@@ -129,6 +129,19 @@ export function DonBigotes() {
   const [pensando, setPensando] = useState(false);
   const [texto, setTexto] = useState('');
   const [error, setError] = useState('');
+  // Se presenta 5 s una vez por visita y luego queda solo la cara (27-dic-2026): la
+  // pastilla con texto tapaba los botones del inicio en el celular.
+  const [etiqueta, setEtiqueta] = useState(false);
+  useEffect(() => {
+    if (!activo) return;
+    try {
+      if (sessionStorage.getItem('bp_db_presentado')) return;
+      sessionStorage.setItem('bp_db_presentado', '1');
+    } catch { /* sin storage: se presenta igual */ }
+    setEtiqueta(true);
+    const t = setTimeout(() => setEtiqueta(false), 5000);
+    return () => clearTimeout(t);
+  }, [activo]);
   const sesion = useRef<string | null>(null);
   const fin = useRef<HTMLDivElement>(null);
 
@@ -196,14 +209,18 @@ export function DonBigotes() {
       {!abierto && (
         <button
           onClick={() => setAbierto(true)}
-          className="db-flota fixed bottom-24 right-6 short:bottom-16 short:right-3 z-50 flex items-center gap-2 rounded-full bg-[#0d4a45] text-white shadow-2xl pl-2 pr-4 py-2 hover:bg-[#0a3a36] transition-colors"
+          className="group fixed bottom-24 right-6 short:bottom-16 short:right-3 z-50 flex items-center"
           aria-label="Pregúntale a Don Bigotes"
         >
-          <span className="db-halo h-14 w-14 -my-3 -ml-1 rounded-full bg-white ring-2 ring-[#f5a641] flex items-center justify-center overflow-hidden">
-            <Avatar size={56} />
+          <span
+            className={`mr-2 rounded-2xl rounded-br-md bg-[#0d4a45] px-3.5 py-2 text-left text-[13px] font-semibold leading-tight text-white shadow-xl transition-all duration-300 md:group-hover:translate-x-0 md:group-hover:opacity-100 ${
+              etiqueta ? 'translate-x-0 opacity-100' : 'pointer-events-none translate-x-3 opacity-0'
+            }`}
+          >
+            ¿Te ayudo?<br /><span className="text-[#f5a641]">Soy Don Bigotes</span>
           </span>
-          <span className="text-sm font-semibold leading-tight text-left">
-            Pregúntale a<br className="sm:hidden" /> <span className="text-[#f5a641]">Don Bigotes</span>
+          <span className="db-flota db-halo h-14 w-14 rounded-full bg-white ring-[2.5px] ring-[#f5a641] shadow-[0_10px_24px_rgba(13,74,69,.35)] flex items-center justify-center overflow-hidden">
+            <Avatar size={56} />
           </span>
         </button>
       )}

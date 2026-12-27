@@ -4,7 +4,7 @@ import { DashboardShop } from '@/components/shop/DashboardShop';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Star, Package, Calendar, ChevronRight, RefreshCw } from 'lucide-react';
+import { Star, Package, Calendar, ChevronRight, RefreshCw, PartyPopper, PawPrint, ShoppingBag, CalendarHeart, Gift, Stethoscope } from 'lucide-react';
 import { pets, loyalty, orders, intelligence } from '@/lib/api';
 import { useAuthStore } from '@/lib/auth-store';
 import { usePetStore } from '@/lib/pet-store';
@@ -323,11 +323,11 @@ export default function DashboardPage() {
         className="grid grid-cols-2 gap-3"
       >
         {[
-          { href: '/pets', emoji: '🐾', label: 'Mascotas', sub: 'Salud y carnet', grad: 'linear-gradient(135deg,#1ea89e,#085041)' },
-          { href: '/orders/new', emoji: '📦', label: 'Pedir', sub: 'Alimento y más', grad: 'linear-gradient(135deg,#ff8a5c,#c2410c)' },
-          { href: '/appointments/new', emoji: '📅', label: 'Agendar cita', sub: 'Baño, vacunas...', grad: 'linear-gradient(135deg,#f5b942,#b8760a)' },
-          { href: '/dashboard/invitar', emoji: '🎁', label: 'Invitar', sub: 'Gana puntos', grad: 'linear-gradient(150deg,#0d4a45,#062e2a)' },
-        ].map(({ href, emoji, label, sub, grad }, i) => (
+          { href: '/pets', Icono: PawPrint, label: 'Mascotas', sub: 'Salud y carnet', grad: 'linear-gradient(135deg,#1ea89e,#085041)' },
+          { href: '/orders/new', Icono: ShoppingBag, label: 'Pedir', sub: 'Alimento y más', grad: 'linear-gradient(135deg,#ff8a5c,#c2410c)' },
+          { href: '/appointments/new', Icono: CalendarHeart, label: 'Agendar cita', sub: 'Baño, vacunas...', grad: 'linear-gradient(135deg,#f5b942,#b8760a)' },
+          { href: '/dashboard/invitar', Icono: Gift, label: 'Invitar', sub: 'Gana puntos', grad: 'linear-gradient(150deg,#0d4a45,#062e2a)' },
+        ].map(({ href, Icono, label, sub, grad }, i) => (
           <motion.div
             key={href}
             initial={{ opacity: 0, y: 10 }}
@@ -341,10 +341,10 @@ export default function DashboardPage() {
               className="relative flex flex-col gap-3 rounded-2xl bg-white p-4 overflow-hidden shadow-card transition-shadow hover:shadow-card-hover"
             >
               <div
-                className="h-11 w-11 rounded-xl flex items-center justify-center text-xl shrink-0 shadow-sm"
+                className="h-11 w-11 rounded-xl flex items-center justify-center shrink-0 shadow-sm"
                 style={{ background: grad }}
               >
-                {emoji}
+                <Icono className="h-[22px] w-[22px] text-white" strokeWidth={2.2} />
               </div>
               <div className="min-w-0">
                 <p className="font-display font-bold text-[15px] leading-tight text-foreground">{label}</p>
@@ -362,8 +362,8 @@ export default function DashboardPage() {
           className="relative flex items-center gap-3 rounded-2xl p-4 overflow-hidden shadow-card hover:shadow-card-hover transition-shadow"
           style={{ background: 'linear-gradient(135deg,#1ea89e,#085041)' }}
         >
-          <div className="h-11 w-11 rounded-xl bg-white/15 flex items-center justify-center text-xl shrink-0">
-            🩺
+          <div className="h-11 w-11 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+            <Stethoscope className="h-[22px] w-[22px] text-white" strokeWidth={2.2} />
           </div>
           <div className="flex-1 min-w-0">
             <p className="font-display font-bold text-white text-[15px] leading-tight">Aliados cerca de ti</p>
@@ -382,8 +382,8 @@ export default function DashboardPage() {
           className="relative flex items-center gap-3 rounded-2xl p-4 overflow-hidden shadow-card hover:shadow-card-hover transition-shadow"
           style={{ background: 'linear-gradient(135deg,#34d399,#047857)' }}
         >
-          <div className="h-11 w-11 rounded-xl bg-white/15 flex items-center justify-center text-xl shrink-0">
-            🎉
+          <div className="h-11 w-11 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+            <PartyPopper className="h-[22px] w-[22px] text-white" strokeWidth={2.2} />
           </div>
           <div className="flex-1 min-w-0">
             <p className="font-display font-bold text-white text-[15px] leading-tight">Finales felices</p>

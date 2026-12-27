@@ -1,6 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import { Clock } from 'lucide-react';
 import { serviceStatus } from '@/lib/api';
 
 export function ServiceStatusBanner() {
@@ -14,7 +15,9 @@ export function ServiceStatusBanner() {
 
   return (
     <div className="mx-4 mt-3 rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 flex items-start gap-3">
-      <span className="text-lg shrink-0 mt-0.5">⏰</span>
+      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-100">
+        <Clock className="h-4 w-4 text-amber-700" strokeWidth={2.4} />
+      </span>
       <div className="flex-1 min-w-0">
         <p className="text-amber-800 text-sm font-medium leading-snug">{data.message}</p>
         {data.next_delivery_window && (

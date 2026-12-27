@@ -76,12 +76,13 @@ export default async function HomePage() {
               <h2 className="text-3xl md:text-4xl font-display font-extrabold">Destacados</h2>
               <p className="text-muted-foreground mt-2">Los favoritos de nuestra comunidad</p>
             </div>
-            <Link href="/categorias/todos" className="text-sm font-semibold text-brand-600 hover:text-brand-500 flex items-center gap-1">
+            <Link href="/categorias/todos" className="shrink-0 whitespace-nowrap text-sm font-semibold text-brand-600 hover:text-brand-500 flex items-center gap-1">
               Ver todo <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-            {featured.slice(0, 8).map((p) => (
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 md:gap-6">
+            {/* Destacados = lo que hay para llevar hoy; lo agotado no se exhibe (27-dic-2026) */}
+            {[...featured.filter((p) => p.in_stock), ...featured.filter((p) => !p.in_stock)].slice(0, 8).map((p) => (
               <Link
                 key={p.id}
                 href={`/producto/${p.slug}`}
@@ -99,15 +100,13 @@ export default async function HomePage() {
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-6xl bg-gradient-to-br from-orange-50 to-amber-50">🐾</div>
                   )}
-                  <div className={`absolute top-3 left-3 text-xs font-semibold px-2.5 py-1 rounded-full backdrop-blur-sm ${
-                    p.in_stock
-                      ? 'bg-emerald-100/90 text-emerald-700 border border-emerald-200/60'
-                      : 'bg-gray-100/90 text-gray-500 border border-gray-200/60'
-                  }`}>
-                    {p.in_stock ? '✓ Disponible' : 'Sin stock'}
-                  </div>
-                  <div className="absolute inset-0 gradient-brand opacity-0 group-hover:opacity-90 transition-opacity flex items-center justify-center">
-                    <span className="text-white font-bold text-sm">Agregar al carrito 🛒</span>
+                  {!p.in_stock && (
+                    <div className="absolute top-3 left-3 text-xs font-semibold px-2.5 py-1 rounded-full backdrop-blur-sm bg-gray-100/90 text-gray-500 border border-gray-200/60">
+                      Sin stock
+                    </div>
+                  )}
+                  <div className="absolute inset-x-3 bottom-3 hidden md:flex translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-300 items-center justify-center rounded-full bg-[#0d4a45]/90 py-2 backdrop-blur-sm">
+                    <span className="text-white font-semibold text-sm">Ver producto</span>
                   </div>
                 </div>
                 <div className="p-4">

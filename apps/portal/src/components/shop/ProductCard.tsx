@@ -32,7 +32,7 @@ export function ProductCard({ p, onOpen }: { p: ShopProduct; onOpen: (p: ShopPro
   }
 
   return (
-    <div className="group relative flex flex-col rounded-[1.35rem] bg-white shadow-[0_1px_2px_rgba(16,24,40,.04),0_4px_16px_rgba(16,24,40,.06)] overflow-hidden">
+    <div className="group relative flex h-full flex-col rounded-[1.35rem] bg-white shadow-[0_1px_2px_rgba(16,24,40,.04),0_4px_16px_rgba(16,24,40,.06)] overflow-hidden">
       <button
         type="button"
         onClick={() => onOpen(p)}
@@ -63,9 +63,11 @@ export function ProductCard({ p, onOpen }: { p: ShopProduct; onOpen: (p: ShopPro
       </button>
 
       <div className="flex flex-1 flex-col gap-1 px-3 pb-3 pt-1">
-        {p.brand && p.brand.toLowerCase() !== 'varios' && (
-          <p className="text-[10.5px] font-semibold uppercase tracking-wide text-muted line-clamp-1">{p.brand}</p>
-        )}
+        {/* La línea de marca existe siempre (vacía si no hay): así nombre y precio quedan
+            a la misma altura en toda la fila. */}
+        <p className="min-h-[1.3em] text-[10.5px] font-semibold uppercase tracking-wide text-muted line-clamp-1">
+          {p.brand && p.brand.toLowerCase() !== 'varios' ? p.brand : ''}
+        </p>
         <p className="text-[13px] font-medium leading-snug text-foreground line-clamp-2 min-h-[2.4em]">{p.name}</p>
         <div className="mt-auto flex items-end justify-between gap-2 pt-1">
           <div className="leading-tight">

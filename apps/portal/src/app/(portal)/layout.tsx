@@ -6,7 +6,6 @@ import { useQuery } from '@tanstack/react-query';
 import { auth } from '@/lib/api';
 import { useAuthStore } from '@/lib/auth-store';
 import { BottomNav } from '@/components/ui/bottom-nav';
-import { WhatsAppButton } from '@/components/ui/whatsapp-button';
 import { SOSButton } from '@/components/ui/sos-button';
 import { CartButton } from '@/components/cart/CartButton';
 import { PageLoader } from '@/components/ui/loading-spinner';
@@ -43,7 +42,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   if (!data) return null;
 
   return (
-    <div className="min-h-[100dvh] pb-24 short:pb-14" style={{ background: 'transparent' }}>
+    <div className="min-h-[100dvh] pb-40 short:pb-14" style={{ background: 'transparent' }}>
       <LocationTracker />
       <PromoGroomer />
 
@@ -59,7 +58,6 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
       {!enTienda && <CartButton />}
       <BottomNav />
       {!enTienda && <SOSButton />}
-      {!enTienda && <WhatsAppButton />}
       {!enTienda && <DonBigotes />}
 
       {/* Modal de términos — solo primera vez */}

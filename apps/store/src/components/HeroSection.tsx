@@ -121,7 +121,7 @@ export function HeroSection() {
           {/* CTAs */}
           <div className="flex flex-wrap gap-3 pt-2">
             <Link href="/categorias/perros">
-              <Button size="lg" className="bg-white text-teal-800 hover:bg-white/90 shadow-xl font-bold text-sm">
+              <Button size="lg" className="!bg-none !bg-white text-teal-800 hover:!bg-white/90 shadow-xl font-bold text-sm">
                 Comprar ahora <ArrowRight className="h-4 w-4" />
               </Button>
             </Link>

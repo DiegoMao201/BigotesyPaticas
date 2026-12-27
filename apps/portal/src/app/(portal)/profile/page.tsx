@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { LogOut, Star, ChevronRight, LifeBuoy, ShoppingBag, CalendarClock, Instagram, Facebook, Music2, Youtube } from 'lucide-react';
+import { LogOut, MessageCircle, Star, ChevronRight, LifeBuoy, ShoppingBag, CalendarClock, Instagram, Facebook, Music2, Youtube } from 'lucide-react';
 import { auth, portalLocation } from '@/lib/api';
 import { useAuthStore } from '@/lib/auth-store';
 import { PageHeader } from '@/components/ui/page-header';
@@ -132,7 +132,7 @@ export default function ProfilePage() {
                 >
                   <span
                     className={cn(
-                      'absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform',
+                      'absolute left-0 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform',
                       enabled ? 'translate-x-[22px]' : 'translate-x-0.5'
                     )}
                   />
@@ -152,7 +152,7 @@ export default function ProfilePage() {
           rel="noopener noreferrer"
           className="flex items-center justify-between py-3"
         >
-          <span className="text-sm font-medium">Soporte por WhatsApp</span>
+          <span className="flex items-center gap-2 text-sm font-medium"><MessageCircle className="h-4 w-4 text-primary-700" />Soporte por WhatsApp</span>
           <ChevronRight className="h-4 w-4 text-muted" />
         </a>
         {/* Redes verificadas de la tienda: la misma marca en todos los canales */}
