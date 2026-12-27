@@ -11,6 +11,7 @@ export const metadata: Metadata = {
 import { storeApi } from '@/lib/api';
 import { formatCurrency } from '@/lib/utils';
 import { HeroSection } from '@/components/HeroSection';
+import { VitrinaCategorias } from '@/components/home/VitrinaCategorias';
 import { PortalCTA } from '@/components/PortalCTA';
 import { CommunityCTA } from '@/components/CommunityCTA';
 import { NewsletterForm } from '@/components/NewsletterForm';
@@ -19,13 +20,13 @@ import { StoreMapEmbed } from '@/components/maps/StoreMapEmbed';
 import { BUSINESS_INFO } from '@/lib/business-info';
 import { FollowUsSection } from '@/components/social/SocialLinks';
 
-// Las tarjetas de categoría muestran productos REALES de esa categoría (empaque,
-// conteo) en vez de un emoji gigante: el emoji era lo primero que delataba plantilla.
+// Vitrina de categorías: cada una con su animal, su color y datos reales (conteo,
+// productos y marcas que de verdad hay). Ver components/home/VitrinaCategorias.tsx.
 const CATEGORIES = [
-  { slug: 'perros',       name: 'Perros',     q: { species: 'perro' }, fotosQ: { species: 'perro', category_slug: 'alimento-seco' },             tone: 'from-orange-100 to-amber-50', accent: 'text-orange-700' },
-  { slug: 'gatos',        name: 'Gatos',      q: { species: 'gato' }, fotosQ: { species: 'gato', category_slug: 'alimento-seco' },              tone: 'from-teal-100 to-emerald-50',  accent: 'text-teal-800'   },
-  { slug: 'medicamentos', name: 'Salud',      q: { category_slug: 'medicamentos' }, tone: 'from-sky-100 to-cyan-50',     accent: 'text-sky-800'    },
-  { slug: 'snacks',       name: 'Snacks',     q: { category_slug: 'snacks' },       tone: 'from-amber-100 to-yellow-50', accent: 'text-amber-800'  },
+  { slug: 'perros',       name: 'Perros', bajada: 'Concentrado, antipulgas, snacks y accesorios', animal: '/vitrina/perro.webp',  fondo: 'from-amber-400 via-orange-500 to-orange-600', grande: true,  q: { species: 'perro' }, fotosQ: { species: 'perro', category_slug: 'alimento-seco' } },
+  { slug: 'gatos',        name: 'Gatos',  bajada: 'Concentrado, arena, sachets y snacks',          animal: '/vitrina/gato.webp',   fondo: 'from-teal-400 via-teal-600 to-teal-800',     grande: true,  q: { species: 'gato' },  fotosQ: { species: 'gato', category_slug: 'alimento-seco' } },
+  { slug: 'medicamentos', name: 'Salud',  bajada: 'Antipulgas, desparasitantes y medicamentos veterinarios', animal: '/vitrina/salud.webp', fondo: 'from-sky-400 via-blue-500 to-indigo-600', grande: false, q: { category_slug: 'medicamentos' } },
+  { slug: 'snacks',       name: 'Snacks', bajada: 'Premios, sachets y caldos para consentir',     animal: '/vitrina/snacks.webp', fondo: 'from-rose-400 via-pink-500 to-fuchsia-600',  grande: false, altoMovil: 'h-[56%]', q: { category_slug: 'snacks' } },
 ] as const;
 
 // Solo lo que es cierto y se puede comprobar (27-dic-2026): se quitaron "marcas
@@ -55,7 +56,7 @@ export default async function HomePage() {
     storeApi.adoptionListings(),
     storeApi.lostPets(),
     storeApi.foundAnimals(),
-    ...CATEGORIES.map((c) => storeApi.list({ ...c.q, per_page: 24 })),
+    ...CATEGORIES.map((c) => storeApi.list({ ...c.q, per_page: 60 })),
   ]);
   // Perros y gatos se cuentan por especie, pero el abanico muestra concentrado
   // (si no, salían cajas de antibiótico encabezando "Perros").
@@ -76,6 +77,9 @@ export default async function HomePage() {
       .filter((p) => p.primary_image_url && p.in_stock)
       .slice(0, 3)
       .map((p) => ({ src: p.primary_image_url as string, alt: p.name })),
+    marcas: Array.from(new Set((porCategoria[i]?.items ?? [])
+      .map((p) => p.brand?.name?.trim())
+      .filter((m): m is string => !!m && m.toLowerCase() !== 'varios'))).slice(0, 12),
   }));
 
   return (
@@ -158,46 +162,14 @@ export default async function HomePage() {
 
       {/* CATEGORIES — Compra por categoría */}
       <section className="container-wide py-20">
-        <div className="flex items-end justify-between mb-10">
+        <div className="flex items-end justify-between mb-4">
           <div>
             <p className="text-brand-600 font-semibold text-sm mb-1">Catálogo</p>
             <h2 className="text-3xl md:text-4xl font-display font-extrabold">¿Para quién compras hoy?</h2>
             <p className="text-muted-foreground mt-2">Cada producto con foto, precio y existencias al día</p>
           </div>
         </div>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-5">
-          {vitrina.map((cat) => (
-            <Link
-              key={cat.slug}
-              href={`/categorias/${cat.slug}`}
-              className={`group relative flex aspect-[4/5] flex-col justify-between overflow-hidden rounded-3xl border border-white/60 bg-gradient-to-br ${cat.tone} p-5 transition-[box-shadow,transform] duration-300 ease-out hover:-translate-y-1 hover:shadow-warm active:scale-[0.98]`}
-            >
-              {/* Abanico de 3 empaques reales: se abre al pasar el cursor */}
-              <div className="relative mx-auto mt-2 h-[58%] w-full">
-                {cat.fotos.map((f, i) => (
-                  <div
-                    key={f.src}
-                    className={`absolute top-0 left-1/2 aspect-square w-[52%] overflow-hidden rounded-2xl bg-white p-1.5 shadow-md ring-1 ring-black/5 transition-transform duration-300 ease-out ${
-                      i === 0 ? 'z-20 -translate-x-1/2' :
-                      i === 1 ? 'z-10 -translate-x-[95%] -rotate-[9deg] translate-y-2 group-hover:-translate-x-[110%] group-hover:-rotate-[13deg]' :
-                                'z-10 -translate-x-[5%] rotate-[9deg] translate-y-2 group-hover:translate-x-[10%] group-hover:rotate-[13deg]'
-                    }`}
-                  >
-                    <div className="relative h-full w-full">
-                      <Image src={f.src} alt={f.alt} fill sizes="120px" className="object-contain" />
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div>
-                <h3 className={`text-2xl font-display font-extrabold ${cat.accent}`}>{cat.name}</h3>
-                <div className={`flex items-center gap-1 text-sm font-semibold ${cat.accent} opacity-75 transition-all group-hover:gap-2 group-hover:opacity-100`}>
-                  {cat.total > 0 ? `${cat.total} productos` : 'Ver productos'} <ArrowRight className="h-3 w-3" />
-                </div>
-              </div>
-            </Link>
-          ))}
-        </div>
+        <VitrinaCategorias categorias={vitrina.map(({ q: _q, ...c }) => c)} />
       </section>
 
       {/* PORTAL CTA */}

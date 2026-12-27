@@ -665,3 +665,20 @@
   .murcielago-cruza-rev { transform: translate(62vw, 0) scaleX(-1); }
   .fantasma-pasa-rev { animation: none; transform: translateX(22vw); opacity: 0.4; }
 }
+
+/* Vitrina de categorías (27-dic-2026): el animal "sube" a la tarjeta a medida que la
+   tarjeta entra en pantalla. Animación ligada al scroll (Chrome/Android); donde no se
+   soporta, o si la persona pidió menos movimiento, el animal simplemente está ahí. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .vitrina-animal {
+      animation: vitrina-subir linear both;
+      animation-timeline: view();
+      animation-range: entry 10% cover 40%;
+    }
+  }
+}
+@keyframes vitrina-subir {
+  from { transform: translateY(24%) scale(0.9); }
+  to { transform: none; }
+}
