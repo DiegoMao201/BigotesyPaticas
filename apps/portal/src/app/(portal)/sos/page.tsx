@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { PawPrint, MapPin, Gift, Plus, RefreshCw, LocateFixed } from 'lucide-react';
+import { PawPrint, MapPin, Gift, Plus, RefreshCw, LocateFixed, HeartHandshake, PartyPopper, ShieldCheck } from 'lucide-react';
 import { sos, portalLocation } from '@/lib/api';
 import { getSpeciesEmoji, formatRelativeDate } from '@/lib/utils';
 import { useGeolocation } from '@/hooks/useGeolocation';
@@ -56,7 +56,7 @@ export default function SOSListPage() {
             href="/sos/encontrados"
             className="inline-flex items-center gap-2 rounded-xl bg-white/15 backdrop-blur px-5 py-3 text-sm font-bold text-white active:scale-95 transition-transform"
           >
-            🏠 Ver animalitos encontrados
+            <HeartHandshake className="h-4 w-4" /> Ver animalitos encontrados
           </Link>
           <a
             href="https://bigotesypaticas.com/finales-felices"
@@ -64,7 +64,7 @@ export default function SOSListPage() {
             rel="noopener noreferrer"
             className="inline-flex items-center gap-2 rounded-xl bg-white/15 backdrop-blur px-5 py-3 text-sm font-bold text-white active:scale-95 transition-transform"
           >
-            🎉 Finales felices
+            <PartyPopper className="h-4 w-4" /> Finales felices
           </a>
         </div>
       </div>
@@ -125,7 +125,7 @@ export default function SOSListPage() {
 
         {coords && !isLoading && events?.length === 0 && (
           <div className="card flex flex-col items-center gap-2 py-12 text-center">
-            <span className="text-4xl">🎉</span>
+            <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-green-50 text-green-600"><ShieldCheck className="h-7 w-7" /></span>
             <p className="font-semibold text-foreground">No hay mascotas perdidas cerca de ti</p>
             <p className="text-xs text-muted">Te avisaremos si alguien reporta una en tu zona</p>
           </div>

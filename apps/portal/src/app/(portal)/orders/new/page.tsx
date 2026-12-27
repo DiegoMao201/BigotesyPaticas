@@ -13,22 +13,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { Search, X, SlidersHorizontal, RotateCcw } from 'lucide-react';
+import { Search, X, SlidersHorizontal, RotateCcw, Wheat, Bone, Stethoscope, Pill, Bath, Puzzle, Tag, Carrot, Dog, Cat, LayoutGrid, SearchX, type LucideIcon } from 'lucide-react';
 import { orders, pets as petsApi, catalog } from '@/lib/api';
 import { ProductCard, ProductCardSkeleton } from '@/components/shop/ProductCard';
 import { ProductSheet } from '@/components/shop/ProductSheet';
 import { CartBar } from '@/components/shop/CartBar';
 import { toShop, type ShopProduct } from '@/components/shop/types';
 
-const CATEGORIAS: { slug: string; nombre: string; icono: string }[] = [
-  { slug: 'alimento-seco', nombre: 'Concentrado', icono: '🥣' },
-  { slug: 'snacks', nombre: 'Snacks', icono: '🦴' },
-  { slug: 'alimento-medicado', nombre: 'Dietas vet.', icono: '🩺' },
-  { slug: 'medicamentos', nombre: 'Salud', icono: '💊' },
-  { slug: 'higiene-y-cuidado', nombre: 'Aseo y arena', icono: '🫧' },
-  { slug: 'juguetes', nombre: 'Juguetes', icono: '🧸' },
-  { slug: 'accesorios', nombre: 'Accesorios', icono: '🎀' },
-  { slug: 'alimento-natural', nombre: 'Natural', icono: '🥕' },
+// Iconos de trazo propios con un color por categoría (antes, emoji: cada celular los
+// dibuja distinto y se veían de plantilla).
+const CATEGORIAS: { slug: string; nombre: string; Icono: LucideIcon; tono: string }[] = [
+  { slug: 'alimento-seco', nombre: 'Concentrado', Icono: Wheat, tono: 'bg-amber-50 text-amber-700' },
+  { slug: 'snacks', nombre: 'Snacks', Icono: Bone, tono: 'bg-orange-50 text-orange-700' },
+  { slug: 'alimento-medicado', nombre: 'Dietas vet.', Icono: Stethoscope, tono: 'bg-sky-50 text-sky-700' },
+  { slug: 'medicamentos', nombre: 'Salud', Icono: Pill, tono: 'bg-rose-50 text-rose-700' },
+  { slug: 'higiene-y-cuidado', nombre: 'Aseo y arena', Icono: Bath, tono: 'bg-cyan-50 text-cyan-700' },
+  { slug: 'juguetes', nombre: 'Juguetes', Icono: Puzzle, tono: 'bg-violet-50 text-violet-700' },
+  { slug: 'accesorios', nombre: 'Accesorios', Icono: Tag, tono: 'bg-pink-50 text-pink-700' },
+  { slug: 'alimento-natural', nombre: 'Natural', Icono: Carrot, tono: 'bg-lime-50 text-lime-700' },
 ];
 const ORDEN = [
   { v: 'relevance', l: 'Destacados' },
@@ -147,7 +149,7 @@ export default function TiendaPage() {
 
         {!buscando && (
           <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 scrollbar-hide">
-            {[{ v: null as string | null, l: 'Todo', e: '✨' }, { v: 'dog', l: 'Perros', e: '🐶' }, { v: 'cat', l: 'Gatos', e: '🐱' }].map((o) => (
+            {[{ v: null as string | null, l: 'Todo', I: LayoutGrid }, { v: 'dog', l: 'Perros', I: Dog }, { v: 'cat', l: 'Gatos', I: Cat }].map((o) => (
               <button
                 key={o.l}
                 onClick={() => setPetType(o.v)}
@@ -155,7 +157,7 @@ export default function TiendaPage() {
                   petType === o.v ? 'bg-gray-900 text-white' : 'bg-white text-gray-700 ring-1 ring-black/5'
                 }`}
               >
-                <span>{o.e}</span>{o.l}
+                <o.I className="h-4 w-4" />{o.l}
               </button>
             ))}
             <button
@@ -192,7 +194,7 @@ export default function TiendaPage() {
                   activa ? 'bg-primary-700 text-white shadow-[0_6px_16px_rgba(24,127,119,.3)]' : 'bg-white text-gray-700 ring-1 ring-black/5'
                 }`}
               >
-                <span className="text-[22px] leading-none">{c.icono}</span>
+                <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${activa ? 'bg-white/15 text-white' : c.tono}`}><c.Icono className="h-[18px] w-[18px]" /></span>
                 <span className="text-[11px] font-semibold leading-tight">{c.nombre}</span>
               </motion.button>
             );
@@ -246,7 +248,7 @@ export default function TiendaPage() {
 
         {!cargando && productos.length === 0 && (
           <div className="flex flex-col items-center py-14 text-center">
-            <span className="text-5xl">🔎</span>
+            <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-teal-50 text-teal-600"><SearchX className="h-8 w-8" /></span>
             <p className="mt-3 font-semibold">No encontramos eso</p>
             <p className="mt-1 max-w-[260px] text-sm text-muted">Prueba con la marca o escríbenos por WhatsApp: si no lo tenemos, te lo conseguimos.</p>
           </div>

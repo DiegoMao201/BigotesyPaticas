@@ -7,7 +7,7 @@ import { DayPicker } from 'react-day-picker';
 import { es } from 'date-fns/locale';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
-import { Loader2, CalendarDays, Clock } from 'lucide-react';
+import { Loader2, CalendarDays, Clock, Store, MapPin, AlarmClock, BadgeCheck, Scissors, Percent, Dog, Cat } from 'lucide-react';
 import { appointments, pets, type PetCreate } from '@/lib/api';
 import { useMetaPixelEvent } from '@/hooks/useMetaPixelEvent';
 import { getSpeciesEmoji, cn } from '@/lib/utils';
@@ -19,7 +19,7 @@ import 'react-day-picker/dist/style.css';
 const SERVICES = [
   {
     value: 'grooming',
-    icon: '🛁',
+    icon: Scissors,
     label: 'Baño y peluquería',
     sublabel: 'Canina y felina',
     description: 'Baño, corte, cepillado y corte de uñas',
@@ -100,7 +100,7 @@ export default function NewAppointmentPage() {
       <PageHeader title="Solicitar cita" subtitle="Baño y peluquería canina y felina" back />
 
       <div className="rounded-2xl bg-gradient-to-r from-teal-600 to-emerald-500 text-white p-4 shadow-md">
-        <p className="text-lg font-extrabold leading-tight">🎉 10% de descuento</p>
+        <p className="flex items-center gap-2 text-lg font-extrabold leading-tight"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/20"><Percent className="h-4 w-4" /></span>10% de descuento</p>
         <p className="text-sm opacity-95">por reservar tu cita de peluquería aquí en el portal. Lunes a sábado, 10 a. m. a 7 p. m.</p>
       </div>
 
@@ -142,7 +142,7 @@ export default function NewAppointmentPage() {
               <button key={sp} type="button" onClick={() => setNewPetSpecies(sp)}
                 className={cn('flex-1 py-2.5 rounded-xl border-2 text-sm font-semibold',
                   newPetSpecies === sp ? 'border-primary-700 bg-primary-50 text-primary-700' : 'border-border bg-white text-muted')}>
-                {sp === 'perro' ? '🐶 Perro' : '🐱 Gato'}
+                <span className="inline-flex items-center gap-1.5">{sp === 'perro' ? <><Dog className="h-4 w-4" />Perro</> : <><Cat className="h-4 w-4" />Gato</>}</span>
               </button>
             ))}
           </div>
@@ -170,7 +170,7 @@ export default function NewAppointmentPage() {
                   : 'border-border bg-white hover:border-primary-300'
               )}
             >
-              <span className="text-4xl">{svc.icon}</span>
+              <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-teal-500 to-teal-700 text-white shadow-md"><svc.icon className="h-7 w-7" /></span>
               <div>
                 <p className={cn('font-bold text-sm', service === svc.value ? 'text-primary-700' : 'text-foreground')}>
                   {svc.label}
@@ -285,7 +285,7 @@ export default function NewAppointmentPage() {
               <p className="font-semibold text-foreground">Resumen</p>
               <p className="text-muted">
                 <span className="text-foreground font-medium">
-                  {SERVICES.find((s) => s.value === service)?.icon} {SERVICES.find((s) => s.value === service)?.label}
+                  {SERVICES.find((s) => s.value === service)?.label}
                 </span>
                 {' · '}
                 {selectedDay?.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' })}
@@ -296,10 +296,14 @@ export default function NewAppointmentPage() {
 
             {/* Mismas reglas que la reserva de la web (28-sep-2026): sin vacíos para el cliente */}
             <div className="rounded-2xl bg-primary-50 px-4 py-3 text-xs text-foreground flex flex-col gap-1">
-              <p>🏪 Traes a tu mascota a la tienda: no hacemos recogida.</p>
-              <p>📍 Samara Plaza Mall, Cl. 15 #3A-07, Local 2, Dosquebradas.</p>
-              <p>⏰ Llega 20 minutos antes de tu cita.</p>
-              <p>✅ La cita queda en firme cuando te la confirmemos por WhatsApp.</p>
+              {([
+                [Store, 'Traes a tu mascota a la tienda: no hacemos recogida.'],
+                [MapPin, 'Samara Plaza Mall, Cl. 15 #3A-07, Local 2, Dosquebradas.'],
+                [AlarmClock, 'Llega 20 minutos antes de tu cita.'],
+                [BadgeCheck, 'La cita queda en firme cuando te la confirmemos por WhatsApp.'],
+              ] as const).map(([I, t]) => (
+                <p key={t} className="flex items-start gap-2"><I className="mt-px h-3.5 w-3.5 shrink-0 text-primary-700" />{t}</p>
+              ))}
             </div>
 
             <button

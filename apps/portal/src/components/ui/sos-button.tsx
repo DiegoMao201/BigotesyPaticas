@@ -8,6 +8,8 @@ import { motion } from 'framer-motion';
 export function SOSButton() {
   const pathname = usePathname();
   const active = pathname.startsWith('/sos');
+  // Dentro de SOS el botón sobra: ya estás ahí y tapaba la lista.
+  if (active) return null;
 
   return (
     <Link

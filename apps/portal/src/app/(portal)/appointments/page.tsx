@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { Plus, Calendar } from 'lucide-react';
+import { Plus, Calendar, Bath, Scissors, Stethoscope, Syringe, ShieldPlus, type LucideIcon } from 'lucide-react';
 import { appointments } from '@/lib/api';
 import { formatDate } from '@/lib/utils';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
@@ -16,10 +16,14 @@ const STATUS: Record<string, { label: string; color: string }> = {
   cancelled: { label: 'Cancelada',   color: 'bg-red-50 text-red-700' },
 };
 
-const SERVICE_EMOJIS: Record<string, string> = {
-  baño: '🛁', grooming: '✂️', consulta: '🩺', vacuna: '💉',
-  desparasitacion: '🪱', peluqueria: '✂️', otro: '📅',
+const SERVICE_ICONS: Record<string, LucideIcon> = {
+  baño: Bath, grooming: Scissors, consulta: Stethoscope, vacuna: Syringe,
+  desparasitacion: ShieldPlus, peluqueria: Scissors, otro: Calendar,
 };
+function IconoServicio({ tipo, className }: { tipo: string; className?: string }) {
+  const I = SERVICE_ICONS[tipo.toLowerCase()] ?? Calendar;
+  return <I className={className} />;
+}
 
 export default function AppointmentsPage() {
   const { data, isLoading } = useQuery({
@@ -68,10 +72,10 @@ export default function AppointmentsPage() {
                   className="card flex items-center gap-4 py-3"
                 >
                   <div
-                    className="h-12 w-12 rounded-xl flex items-center justify-center text-2xl shrink-0 shadow-sm"
+                    className="h-12 w-12 rounded-xl flex items-center justify-center text-white shrink-0 shadow-sm"
                     style={{ background: 'linear-gradient(135deg,#f5b942,#b8760a)' }}
                   >
-                    {SERVICE_EMOJIS[appt.service_type.toLowerCase()] ?? '📅'}
+                    <IconoServicio tipo={appt.service_type} className="h-6 w-6" />
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="font-semibold text-foreground text-sm capitalize">{appt.service_type}</p>
@@ -95,8 +99,8 @@ export default function AppointmentsPage() {
               const { label, color } = STATUS[appt.status];
               return (
                 <div key={appt.id} className="card flex items-center gap-4 py-3 opacity-75">
-                  <div className="h-10 w-10 rounded-xl bg-gray-50 flex items-center justify-center text-xl shrink-0">
-                    {SERVICE_EMOJIS[appt.service_type.toLowerCase()] ?? '📅'}
+                  <div className="h-10 w-10 rounded-xl bg-gray-50 flex items-center justify-center text-gray-500 shrink-0">
+                    <IconoServicio tipo={appt.service_type} className="h-5 w-5" />
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="font-semibold text-foreground text-sm capitalize">{appt.service_type}</p>

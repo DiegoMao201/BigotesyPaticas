@@ -7,7 +7,8 @@ import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
   ArrowLeft, Download, Plus, AlertCircle,
-  CheckCircle, Clock, ChevronDown, ChevronUp
+  CheckCircle, Clock, ChevronDown, ChevronUp,
+  Syringe, ShieldPlus, Stethoscope, Hospital, ClipboardList, Utensils, type LucideIcon,
 } from 'lucide-react';
 import { pets, type HealthRecord } from '@/lib/api';
 import { PET_THEME_COLORS } from '@/lib/pet-store';
@@ -126,7 +127,7 @@ export default function PetDetailPage() {
           </p>
 
           {pet.food_brand && (
-            <p className="text-white/65 text-xs mt-1.5">🍖 {pet.food_brand}</p>
+            <p className="text-white/65 text-xs mt-1.5 flex items-center gap-1"><Utensils className="h-3 w-3" /> {pet.food_brand}</p>
           )}
         </div>
       </div>
@@ -267,21 +268,22 @@ function HealthRecordCard({
       <CheckCircle className="h-4 w-4 text-green-500" />
     ) : null;
 
-  const RECORD_ICONS: Record<string, string> = {
-    vacuna: '💉',
-    desparasitacion: '🪱',
-    consulta: '🩺',
-    cirugia: '🏥',
-    otro: '📋',
+  const RECORD_ICONS: Record<string, LucideIcon> = {
+    vacuna: Syringe,
+    desparasitacion: ShieldPlus,
+    consulta: Stethoscope,
+    cirugia: Hospital,
+    otro: ClipboardList,
   };
+  const IconoRegistro = RECORD_ICONS[record.record_type] ?? ClipboardList;
 
   return (
     <div className="card py-3 flex items-start gap-3">
       <div
-        className="h-9 w-9 rounded-xl flex items-center justify-center text-lg shrink-0"
-        style={{ backgroundColor: theme.light }}
+        className="h-9 w-9 rounded-xl flex items-center justify-center shrink-0"
+        style={{ backgroundColor: theme.light, color: theme.dark }}
       >
-        {RECORD_ICONS[record.record_type] ?? '📋'}
+        <IconoRegistro className="h-4 w-4" />
       </div>
       <div className="flex-1 min-w-0">
         <p className="text-sm font-semibold text-foreground">{record.name}</p>

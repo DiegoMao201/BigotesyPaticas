@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { ArrowLeft, Loader2, Zap, Banknote, CreditCard, Smartphone, Landmark, MapPin, Wallet, NotebookPen, Calculator, Sparkles, Clock, PawPrint, Check, type LucideIcon } from 'lucide-react';
 import { usePortalCart } from '@/lib/cart-store';
 import { auth, orders } from '@/lib/api';
 import { formatCOP } from '@/lib/utils';
@@ -13,13 +13,22 @@ const PAYMENT_METHODS = [
   // Primero el que cierra la venta al momento. Los demás siguen ahí, completos:
   // esconderlos los haría parecer un castigo, y son como ha vendido esta tienda
   // desde siempre.
-  { value: 'bold', label: '⚡ Pagar ahora en línea', nota: 'Tarjeta, PSE, Nequi o Daviplata' },
-  { value: 'cash', label: '💵 Efectivo contra entrega' },
-  { value: 'card', label: '💳 Tarjeta al recibir' },
-  { value: 'nequi', label: '📱 Nequi' },
-  { value: 'daviplata', label: '📱 Daviplata' },
-  { value: 'transfer', label: '🏦 Transferencia bancaria' },
-];
+  { value: 'bold', label: 'Pagar ahora en línea', nota: 'Tarjeta, PSE, Nequi o Daviplata', Icono: Zap },
+  { value: 'cash', label: 'Efectivo contra entrega', Icono: Banknote },
+  { value: 'card', label: 'Tarjeta al recibir', Icono: CreditCard },
+  { value: 'nequi', label: 'Nequi', Icono: Smartphone },
+  { value: 'daviplata', label: 'Daviplata', Icono: Smartphone },
+  { value: 'transfer', label: 'Transferencia bancaria', Icono: Landmark },
+] as { value: string; label: string; nota?: string; Icono: LucideIcon }[];
+
+function Titulo({ Icono, children }: { Icono: LucideIcon; children: React.ReactNode }) {
+  return (
+    <h2 className="mb-3 flex items-center gap-2 text-base font-bold">
+      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-teal-50 text-teal-700"><Icono className="h-4 w-4" /></span>
+      {children}
+    </h2>
+  );
+}
 
 function isOutOfHours() {
   const now = new Date();
@@ -114,10 +123,11 @@ export default function PedidoPage() {
       <form onSubmit={handleSubmit} className="p-4 flex flex-col gap-5 pb-10">
         {/* Fuera de horario */}
         {isOutOfHours() && (
-          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-sm text-amber-800">
-            📦 Estamos cerrados ahora. Tu pedido será procesado el{' '}
+          <div className="flex gap-3 bg-amber-50 border border-amber-200 rounded-2xl p-4 text-sm text-amber-800">
+            <Clock className="h-5 w-5 shrink-0 text-amber-600" />
+            <span>Estamos cerrados ahora. Tu pedido será procesado el{' '}
             <strong>{nextBusinessDay()}</strong> cuando abramos (10am-7pm L-S). Si necesitas
-            algo urgente, escríbenos por WhatsApp.
+            algo urgente, escríbenos por WhatsApp.</span>
           </div>
         )}
 
@@ -132,7 +142,7 @@ export default function PedidoPage() {
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={item.image_url} alt={item.name} className="w-full h-full object-cover" />
                   ) : (
-                    <div className="w-full h-full flex items-center justify-center text-xl">🐾</div>
+                    <div className="w-full h-full flex items-center justify-center text-gray-300"><PawPrint className="h-5 w-5" /></div>
                   )}
                 </div>
                 <div className="flex-1 min-w-0">
@@ -147,7 +157,7 @@ export default function PedidoPage() {
 
         {/* Sección 2: Dirección de entrega */}
         <div className="bg-white rounded-2xl shadow-sm p-4">
-          <h2 className="font-bold text-base mb-3">📍 Dirección de entrega</h2>
+          <Titulo Icono={MapPin}>Dirección de entrega</Titulo>
           {me?.address && (
             <button
               type="button"
@@ -171,7 +181,7 @@ export default function PedidoPage() {
 
         {/* Sección 3: Método de pago */}
         <div className="bg-white rounded-2xl shadow-sm p-4">
-          <h2 className="font-bold text-base mb-3">💳 Método de pago</h2>
+          <Titulo Icono={Wallet}>Método de pago</Titulo>
           {/* La cobertura, dicha antes de elegir. Diego: "no quiero tener problemas
               por falta de información para el cliente". */}
           <p className="text-xs text-gray-500 mb-3 leading-relaxed">
@@ -185,7 +195,7 @@ export default function PedidoPage() {
             {PAYMENT_METHODS.map((pm) => (
               <label
                 key={pm.value}
-                className={`flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition ${paymentMethod === pm.value ? 'border-teal-500 bg-teal-50' : 'border-gray-200 hover:bg-gray-50'}`}
+                className={`flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-teal-500 ${paymentMethod === pm.value ? 'border-teal-500 bg-teal-50' : 'border-gray-200 hover:bg-gray-50'}`}
               >
                 <input
                   type="radio"
@@ -193,13 +203,19 @@ export default function PedidoPage() {
                   value={pm.value}
                   checked={paymentMethod === pm.value}
                   onChange={() => setPaymentMethod(pm.value)}
-                  className="accent-teal-600"
+                  className="sr-only"
                 />
-                <span className="min-w-0">
+                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${paymentMethod === pm.value ? 'bg-teal-600 text-white' : 'bg-gray-100 text-gray-500'}`}>
+                  <pm.Icono className="h-4 w-4" />
+                </span>
+                <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium">{pm.label}</span>
-                  {'nota' in pm && pm.nota && (
+                  {pm.nota && (
                     <span className="block text-xs text-gray-500">{pm.nota}</span>
                   )}
+                </span>
+                <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${paymentMethod === pm.value ? 'border-teal-600 bg-teal-600 text-white' : 'border-gray-300'}`}>
+                  {paymentMethod === pm.value && <Check className="h-3 w-3" strokeWidth={3} />}
                 </span>
               </label>
             ))}
@@ -208,7 +224,7 @@ export default function PedidoPage() {
 
         {/* Sección 4: Notas generales */}
         <div className="bg-white rounded-2xl shadow-sm p-4">
-          <h2 className="font-bold text-base mb-3">📝 Notas del pedido (opcional)</h2>
+          <Titulo Icono={NotebookPen}>Notas del pedido <span className="font-normal text-gray-400">(opcional)</span></Titulo>
           <textarea
             value={generalNotes}
             onChange={(e) => setGeneralNotes(e.target.value)}
@@ -220,21 +236,21 @@ export default function PedidoPage() {
 
         {/* Sección 5: Resumen final */}
         <div className="bg-white rounded-2xl shadow-sm p-4 space-y-2">
-          <h2 className="font-bold text-base mb-3">💰 Resumen</h2>
+          <Titulo Icono={Calculator}>Resumen</Titulo>
           <div className="flex justify-between text-sm text-gray-600">
             <span>Subtotal</span>
             <span>{formatCOP(subtotal)}</span>
           </div>
           <div className="flex justify-between text-sm text-gray-600">
             <span>Envío</span>
-            <span>{shipping === 0 ? '¡Gratis! 🎉' : formatCOP(shipping)}</span>
+            <span>{shipping === 0 ? 'Gratis' : formatCOP(shipping)}</span>
           </div>
           <div className="flex justify-between font-bold text-lg border-t pt-2 mt-2">
             <span>Total</span>
             <span className="text-teal-700">{formatCOP(total)}</span>
           </div>
-          <p className="text-xs text-teal-600 text-center pt-1">
-            🌟 Ganarás <strong>{pointsToEarn} Puntos Bigotes</strong> con este pedido
+          <p className="flex items-center justify-center gap-1.5 text-xs text-teal-600 pt-1">
+            <Sparkles className="h-3.5 w-3.5" /> Ganarás <strong>{pointsToEarn} Puntos Bigotes</strong> con este pedido
           </p>
         </div>
 
@@ -250,7 +266,7 @@ export default function PedidoPage() {
               Confirmando pedido...
             </>
           ) : (
-            'Confirmar pedido ✓'
+            <>Confirmar pedido <Check className="h-5 w-5" /></>
           )}
         </button>
       </form>
