@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { ShoppingBag, Search, Menu, User, X, ChevronRight, MessageCircle } from 'lucide-react';
+import { ShoppingBag, Search, Menu, User, X, ChevronRight, MessageCircle, Dog, Cat, Bone, Sparkles, LayoutGrid, Heart, BookOpen, Newspaper, Store, MapPin, Scissors, LifeBuoy } from 'lucide-react';
 import { useCart } from '@/lib/cart-store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,16 +15,18 @@ import { useMounted } from '@/lib/use-mounted';
 // Enlaces del menú móvil. Antes las 3 rayitas no tenían acción: el botón existía
 // pero no abría nada (Diego, 27-sep-2026: "las 3 rayitas del celular no funcionan").
 const MENU_MOVIL = [
-  { href: '/categorias/perros', label: 'Perros', emoji: '🐶' },
-  { href: '/categorias/gatos', label: 'Gatos', emoji: '🐱' },
-  { href: '/categorias/snacks', label: 'Snacks', emoji: '🦴' },
-  { href: '/categorias/accesorios', label: 'Accesorios', emoji: '🎾' },
-  { href: '/categorias/todos', label: 'Todo el catálogo', emoji: '🛍️' },
-  { href: '/adopcion', label: 'Adopción', emoji: '🏠' },
-  { href: '/blog', label: 'Blog', emoji: '📖' },
-  { href: '/noticias', label: 'Noticias', emoji: '📰' },
-  { href: '/nosotros', label: 'Nosotros', emoji: '💚' },
-  { href: '/contacto', label: 'Contacto y ubicación', emoji: '📍' },
+  { href: '/categorias/perros', label: 'Perros', Icono: Dog },
+  { href: '/categorias/gatos', label: 'Gatos', Icono: Cat },
+  { href: '/categorias/snacks', label: 'Snacks', Icono: Bone },
+  { href: '/categorias/accesorios', label: 'Accesorios', Icono: Sparkles },
+  { href: '/categorias/todos', label: 'Todo el catálogo', Icono: LayoutGrid },
+  { href: '/peluqueria', label: 'Peluquería', Icono: Scissors },
+  { href: '/mascotas-perdidas', label: 'SOS mascotas perdidas', Icono: LifeBuoy },
+  { href: '/adopcion', label: 'Adopción', Icono: Heart },
+  { href: '/blog', label: 'Blog', Icono: BookOpen },
+  { href: '/noticias', label: 'Noticias', Icono: Newspaper },
+  { href: '/nosotros', label: 'Nosotros', Icono: Store },
+  { href: '/contacto', label: 'Contacto y ubicación', Icono: MapPin },
 ];
 
 // Icono-enlace del encabezado. Antes era <Link><Button/></Link>: un botón DENTRO de un
@@ -81,9 +83,10 @@ export function Header() {
             <Link href="/categorias/gatos" className="hover:text-brand transition-colors">Gatos</Link>
             <Link href="/categorias/accesorios" className="hover:text-brand transition-colors">Accesorios</Link>
             <Link href="/categorias/snacks" className="hover:text-brand transition-colors">Snacks</Link>
+            <Link href="/peluqueria" className="hover:text-brand transition-colors">Peluquería</Link>
             <Link href="/blog" className="hover:text-brand transition-colors">Blog</Link>
             <Link href="/noticias" className="hover:text-teal-700 transition-colors">Noticias</Link>
-            <Link href="/adopcion" className="text-[#187f77] font-semibold hover:text-[#0d4a45] transition-colors">🏠 Adopción</Link>
+            <Link href="/adopcion" className="text-[#187f77] font-semibold hover:text-[#0d4a45] transition-colors inline-flex items-center gap-1"><Heart className="h-3.5 w-3.5" />Adopción</Link>
             <Link href="/nosotros" className="hover:text-brand transition-colors">Nosotros</Link>
           </nav>
         )}
@@ -163,7 +166,7 @@ export function Header() {
                     pathname === l.href && 'text-[#187f77] bg-[#187f77]/5',
                   )}
                 >
-                  <span className="text-xl w-7 text-center">{l.emoji}</span>
+                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-teal-50 text-teal-700"><l.Icono className="h-4 w-4" /></span>
                   <span className="flex-1">{l.label}</span>
                   <ChevronRight className="h-4 w-4 text-gray-300" />
                 </Link>

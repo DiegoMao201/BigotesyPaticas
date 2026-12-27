@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
-import { ArrowRight, Truck, ShieldCheck, Heart, Sparkles, MapPin } from 'lucide-react';
+import { ArrowRight, Truck, ShieldCheck, MessageCircle, FileCheck2, MapPin, PawPrint } from 'lucide-react';
 
 export const revalidate = 600; // 10 min
 
@@ -19,39 +19,64 @@ import { StoreMapEmbed } from '@/components/maps/StoreMapEmbed';
 import { BUSINESS_INFO } from '@/lib/business-info';
 import { FollowUsSection } from '@/components/social/SocialLinks';
 
+// Las tarjetas de categoría muestran productos REALES de esa categoría (empaque,
+// conteo) en vez de un emoji gigante: el emoji era lo primero que delataba plantilla.
 const CATEGORIES = [
-  { slug: 'perros',     name: 'Perros',     emoji: '🐕', tone: 'from-orange-100 to-amber-50', accent: 'text-orange-700' },
-  { slug: 'gatos',      name: 'Gatos',      emoji: '🐈', tone: 'from-brand-100 to-orange-50', accent: 'text-brand-700' },
-  { slug: 'accesorios', name: 'Accesorios', emoji: '🎀', tone: 'from-rose-100 to-pink-50',    accent: 'text-rose-700'  },
-  { slug: 'snacks',     name: 'Snacks',     emoji: '🦴', tone: 'from-amber-100 to-yellow-50', accent: 'text-amber-700' },
-];
+  { slug: 'perros',       name: 'Perros',     q: { species: 'perro' }, fotosQ: { species: 'perro', category_slug: 'alimento-seco' },             tone: 'from-orange-100 to-amber-50', accent: 'text-orange-700' },
+  { slug: 'gatos',        name: 'Gatos',      q: { species: 'gato' }, fotosQ: { species: 'gato', category_slug: 'alimento-seco' },              tone: 'from-teal-100 to-emerald-50',  accent: 'text-teal-800'   },
+  { slug: 'medicamentos', name: 'Salud',      q: { category_slug: 'medicamentos' }, tone: 'from-sky-100 to-cyan-50',     accent: 'text-sky-800'    },
+  { slug: 'snacks',       name: 'Snacks',     q: { category_slug: 'snacks' },       tone: 'from-amber-100 to-yellow-50', accent: 'text-amber-800'  },
+] as const;
 
+// Solo lo que es cierto y se puede comprobar (27-dic-2026): se quitaron "marcas
+// seleccionadas por veterinarios" y "solo productos de la mejor calidad", que nadie
+// podía verificar.
 const VALUES = [
-  { icon: Truck,       title: 'Envío rápido',      desc: 'El mismo día en Pereira y Dosquebradas · a toda Colombia por transportadora', color: 'from-teal-500 to-teal-600'      },
-  { icon: ShieldCheck, title: 'Compra segura',      desc: 'Pagos protegidos y garantía de calidad',       color: 'from-emerald-500 to-emerald-600' },
-  { icon: Heart,       title: 'Curado con cariño', desc: 'Marcas seleccionadas por veterinarios',         color: 'from-rose-500 to-rose-600'       },
-  { icon: Sparkles,    title: 'Premium siempre',   desc: 'Solo productos de la mejor calidad',            color: 'from-amber-500 to-orange-500'    },
+  { icon: Truck,         title: 'Domicilio propio',      desc: 'El mismo día en Pereira y Dosquebradas, gratis desde $30.000. Al resto de Colombia, por transportadora.', color: 'from-teal-500 to-teal-600'      },
+  { icon: ShieldCheck,   title: 'Pago protegido',        desc: 'Pagas en línea con Bold, la pasarela colombiana, o directamente en la tienda.',       color: 'from-emerald-500 to-emerald-600' },
+  { icon: MessageCircle, title: 'Asesoría que responde', desc: 'Por edad, tamaño o condición: en la tienda, por WhatsApp o con Don Bigotes a cualquier hora.',             color: 'from-rose-500 to-rose-600'       },
+  { icon: FileCheck2,    title: 'Fichas con fuente',     desc: 'Ingredientes, análisis garantizado y registro ICA tomados del fabricante, no inventados.',               color: 'from-amber-500 to-orange-500'    },
 ];
-
 
 const MARQUEE_ITEMS = [
-  '🐾 Envío gratis desde $30.000',
-  '⭐ 4.9 en satisfacción',
-  '🐕 +500 productos',
-  '🚚 Entrega el mismo día',
-  '🎁 10% en tu primera compra',
-  '💉 Carnet digital gratis',
-  '📦 Pereira y Dosquebradas',
-  '🚚 Envíos a toda Colombia',
+  'Domicilio gratis desde $30.000',
+  '5,0 en Google',
+  'Más de 650 productos publicados',
+  'Entrega el mismo día en Pereira y Dosquebradas',
+  '$5.000 de bienvenida al suscribirte',
+  'Carnet digital de tu mascota en el portal',
+  'Peluquería: 10% menos reservando en línea',
+  'Envíos a toda Colombia',
 ];
 
 export default async function HomePage() {
-  const [featured, adoptionListings, lostPets, foundAnimals] = await Promise.all([
+  const [featured, adoptionListings, lostPets, foundAnimals, ...porCategoria] = await Promise.all([
     storeApi.featured(),
     storeApi.adoptionListings(),
     storeApi.lostPets(),
     storeApi.foundAnimals(),
+    ...CATEGORIES.map((c) => storeApi.list({ ...c.q, per_page: 24 })),
   ]);
+  // Perros y gatos se cuentan por especie, pero el abanico muestra concentrado
+  // (si no, salían cajas de antibiótico encabezando "Perros").
+  const fotosEspecie = await Promise.all(
+    CATEGORIES.map((c) => ('fotosQ' in c ? storeApi.list({ ...c.fotosQ, per_page: 24 }) : null)),
+  );
+  // "Listos para llevar" solo muestra lo que hay en estante (en número par para
+  // que la rejilla de 2 columnas no quede coja); si hubiera menos de 4, se
+  // completa con el resto para no dejar la sección vacía.
+  const enEstante = featured.filter((p) => p.in_stock);
+  const destacados = enEstante.length >= 4
+    ? enEstante.slice(0, Math.min(8, enEstante.length - (enEstante.length % 2)))
+    : [...enEstante, ...featured.filter((p) => !p.in_stock)].slice(0, 8);
+  const vitrina = CATEGORIES.map((c, i) => ({
+    ...c,
+    total: porCategoria[i]?.total ?? 0,
+    fotos: ((fotosEspecie[i] ?? porCategoria[i])?.items ?? [])
+      .filter((p) => p.primary_image_url && p.in_stock)
+      .slice(0, 3)
+      .map((p) => ({ src: p.primary_image_url as string, alt: p.name })),
+  }));
 
   return (
     <>
@@ -59,7 +84,10 @@ export default async function HomePage() {
       <div className="gradient-brand text-white py-2.5 overflow-hidden short:hidden">
         <div className="flex whitespace-nowrap animate-marquee">
           {[...MARQUEE_ITEMS, ...MARQUEE_ITEMS].map((item, i) => (
-            <span key={i} className="mx-8 text-sm font-medium shrink-0">{item}</span>
+            <span key={i} className="mx-6 inline-flex shrink-0 items-center gap-6 text-sm font-medium">
+              {item}
+              <PawPrint className="h-3.5 w-3.5 text-amber-300" aria-hidden />
+            </span>
           ))}
         </div>
       </div>
@@ -72,9 +100,9 @@ export default async function HomePage() {
         <section className="container-wide py-20 bg-paw-pattern">
           <div className="flex items-end justify-between mb-10">
             <div>
-              <p className="text-brand-600 font-semibold text-sm mb-1">Más vendidos</p>
-              <h2 className="text-3xl md:text-4xl font-display font-extrabold">Destacados</h2>
-              <p className="text-muted-foreground mt-2">Los favoritos de nuestra comunidad</p>
+              <p className="text-brand-600 font-semibold text-sm mb-1">En estante ahora</p>
+              <h2 className="text-3xl md:text-4xl font-display font-extrabold">Listos para llevar</h2>
+              <p className="text-muted-foreground mt-2">Existencias reales de la tienda, con domicilio el mismo día</p>
             </div>
             <Link href="/categorias/todos" className="shrink-0 whitespace-nowrap text-sm font-semibold text-brand-600 hover:text-brand-500 flex items-center gap-1">
               Ver todo <ArrowRight className="h-4 w-4" />
@@ -82,7 +110,7 @@ export default async function HomePage() {
           </div>
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 md:gap-6">
             {/* Destacados = lo que hay para llevar hoy; lo agotado no se exhibe (27-dic-2026) */}
-            {[...featured.filter((p) => p.in_stock), ...featured.filter((p) => !p.in_stock)].slice(0, 8).map((p) => (
+            {destacados.map((p) => (
               <Link
                 key={p.id}
                 href={`/producto/${p.slug}`}
@@ -132,25 +160,39 @@ export default async function HomePage() {
       <section className="container-wide py-20">
         <div className="flex items-end justify-between mb-10">
           <div>
-            <p className="text-brand-600 font-semibold text-sm mb-1">Explora nuestro catálogo</p>
-            <h2 className="text-3xl md:text-4xl font-display font-extrabold">Compra por categoría</h2>
-            <p className="text-muted-foreground mt-2">Encuentra justo lo que tu mascota necesita</p>
+            <p className="text-brand-600 font-semibold text-sm mb-1">Catálogo</p>
+            <h2 className="text-3xl md:text-4xl font-display font-extrabold">¿Para quién compras hoy?</h2>
+            <p className="text-muted-foreground mt-2">Cada producto con foto, precio y existencias al día</p>
           </div>
         </div>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-5">
-          {CATEGORIES.map((cat) => (
+          {vitrina.map((cat) => (
             <Link
               key={cat.slug}
               href={`/categorias/${cat.slug}`}
-              className={`group relative overflow-hidden rounded-3xl bg-gradient-to-br ${cat.tone} p-6 aspect-[4/5] flex flex-col justify-between transition-all hover:shadow-warm hover:-translate-y-2 border border-white/60`}
+              className={`group relative flex aspect-[4/5] flex-col justify-between overflow-hidden rounded-3xl border border-white/60 bg-gradient-to-br ${cat.tone} p-5 transition-[box-shadow,transform] duration-300 ease-out hover:-translate-y-1 hover:shadow-warm active:scale-[0.98]`}
             >
-              <div className="text-8xl transition-transform group-hover:scale-110 group-hover:rotate-6 duration-300">
-                {cat.emoji}
+              {/* Abanico de 3 empaques reales: se abre al pasar el cursor */}
+              <div className="relative mx-auto mt-2 h-[58%] w-full">
+                {cat.fotos.map((f, i) => (
+                  <div
+                    key={f.src}
+                    className={`absolute top-0 left-1/2 aspect-square w-[52%] overflow-hidden rounded-2xl bg-white p-1.5 shadow-md ring-1 ring-black/5 transition-transform duration-300 ease-out ${
+                      i === 0 ? 'z-20 -translate-x-1/2' :
+                      i === 1 ? 'z-10 -translate-x-[95%] -rotate-[9deg] translate-y-2 group-hover:-translate-x-[110%] group-hover:-rotate-[13deg]' :
+                                'z-10 -translate-x-[5%] rotate-[9deg] translate-y-2 group-hover:translate-x-[10%] group-hover:rotate-[13deg]'
+                    }`}
+                  >
+                    <div className="relative h-full w-full">
+                      <Image src={f.src} alt={f.alt} fill sizes="120px" className="object-contain" />
+                    </div>
+                  </div>
+                ))}
               </div>
               <div>
                 <h3 className={`text-2xl font-display font-extrabold ${cat.accent}`}>{cat.name}</h3>
-                <div className={`flex items-center gap-1 text-sm font-medium ${cat.accent} opacity-70 group-hover:opacity-100 group-hover:gap-2 transition-all`}>
-                  Ver productos <ArrowRight className="h-3 w-3" />
+                <div className={`flex items-center gap-1 text-sm font-semibold ${cat.accent} opacity-75 transition-all group-hover:gap-2 group-hover:opacity-100`}>
+                  {cat.total > 0 ? `${cat.total} productos` : 'Ver productos'} <ArrowRight className="h-3 w-3" />
                 </div>
               </div>
             </Link>
@@ -174,7 +216,7 @@ export default async function HomePage() {
       {/* VALUES */}
       <section className="container-wide py-20">
         <div className="text-center mb-12">
-          <p className="text-brand-600 font-semibold text-sm mb-2">¿Por qué elegirnos?</p>
+          <p className="text-brand-600 font-semibold text-sm mb-2">Lo que sí puedes comprobar</p>
           <h2 className="text-3xl md:text-4xl font-display font-extrabold">El estándar Bigotes y Paticas</h2>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -321,16 +363,13 @@ export default async function HomePage() {
       {/* CTA NEWSLETTER */}
       <section className="container-wide py-16">
         <div className="rounded-[2.5rem] gradient-brand text-white p-12 md:p-16 text-center shadow-glow relative overflow-hidden bg-paw-pattern">
-          <div className="absolute inset-0 opacity-10 text-[200px] flex items-center justify-around pointer-events-none select-none leading-none">
-            🐾🐕🐈🦴
-          </div>
           <div className="relative">
-            <p className="text-white/80 text-sm font-semibold mb-3 uppercase tracking-widest">Club de mascotas felices</p>
+            <p className="text-white/80 text-sm font-semibold mb-3 uppercase tracking-widest">Club Bigotes y Paticas</p>
             <h2 className="text-3xl md:text-5xl font-display font-extrabold mb-4">
-              Únete al club Bigotes y Paticas
+              $5.000 para la primera compra
             </h2>
             <p className="text-white/85 text-lg max-w-xl mx-auto mb-8">
-              Suscríbete y recibe 10% de descuento en tu primera compra + tips de cuidado para tu mascota.
+              Suscríbete y te llega el código de bienvenida al correo: $5.000 en tu primera compra desde $30.000, más consejos de cuidado para tu mascota.
             </p>
             <NewsletterForm />
           </div>

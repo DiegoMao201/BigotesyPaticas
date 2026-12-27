@@ -3,7 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRef, useState, useEffect } from 'react';
-import { ArrowRight, Star, Truck, VolumeX, Volume2 } from 'lucide-react';
+import { ArrowRight, Star, Truck, VolumeX, Volume2, MapPin, MessageCircle, Smartphone, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 const CDN = 'https://catalogo-ferreinox.nyc3.cdn.digitaloceanspaces.com/bigotesypaticas/branding';
@@ -11,19 +11,43 @@ const VIDEO_MP4  = process.env.NEXT_PUBLIC_HERO_VIDEO_MP4  ?? `${CDN}/login-bg.m
 const VIDEO_WEBM = process.env.NEXT_PUBLIC_HERO_VIDEO_WEBM ?? `${CDN}/login-bg.webm`;
 const VIDEO_POSTER = process.env.NEXT_PUBLIC_HERO_VIDEO_POSTER ?? `${CDN}/login-poster.jpg`;
 
+type EstadoServicio = { is_delivery_day: boolean; is_delivery_hour: boolean; next_delivery_window: string };
+type Perdida = { id: string; pet_name: string; species: string; color?: string | null; photos?: string[]; resolved?: boolean };
+
 export function HeroSection() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [muted, setMuted] = useState(true);
   const [rating, setRating] = useState<number | null>(null);
   const [videoReady, setVideoReady] = useState(false);
   const [enableVideo, setEnableVideo] = useState(false);
+  const [resenas, setResenas] = useState<number | null>(null);
+  const [estado, setEstado] = useState<EstadoServicio | null>(null);
+  const [perdidas, setPerdidas] = useState<Perdida[]>([]);
 
+  // Todo lo que dice la portada sale de la API en vivo: calificación y número de
+  // reseñas de Google, si hoy se despacha o cuándo es el próximo despacho, y las
+  // mascotas perdidas que la comunidad está buscando. Nada escrito a mano que
+  // pueda quedar desactualizado.
   useEffect(() => {
     fetch('/api/v1/public/gbp-reviews?limit=1')
       .then((r) => r.json())
-      .then((d) => { if (d?.aggregate?.avg) setRating(d.aggregate.avg); })
+      .then((d) => {
+        if (d?.aggregate?.avg) setRating(d.aggregate.avg);
+        if (d?.aggregate?.count) setResenas(d.aggregate.count);
+      })
+      .catch(() => null);
+    fetch('/api/v1/portal/service-status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d && typeof d.is_delivery_day === 'boolean') setEstado(d); })
+      .catch(() => null);
+    fetch('/api/v1/public/community/lost')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d) => { if (Array.isArray(d)) setPerdidas(d.filter((x: Perdida) => !x.resolved)); })
       .catch(() => null);
   }, []);
+
+  const despachandoHoy = !!estado && estado.is_delivery_day && estado.is_delivery_hour;
+  const buscada = perdidas.find((p) => p.photos?.length);
 
   useEffect(() => {
     // El video de fondo (~1-2.7 MB) es el LCP más pesado del sitio y en 4G lento
@@ -91,15 +115,26 @@ export function HeroSection() {
       {/* CONTENT */}
       <div className="container-wide relative z-10 py-20 md:py-28">
         <div className="max-w-2xl space-y-7 animate-slide-up">
-          {/* Badge */}
-          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 backdrop-blur-sm border border-white/20 text-white text-xs font-semibold">
-            ✨ Nueva temporada · Productos premium 2026
-          </div>
+          {/* Estado del domicilio EN VIVO (antes: "✨ Nueva temporada", genérico) */}
+          {estado && (
+            <Link
+              href="/domicilio-mascotas"
+              className="group inline-flex items-center gap-2.5 rounded-full border border-white/20 bg-white/10 py-2 pl-3 pr-4 text-xs font-semibold text-white backdrop-blur-sm transition-colors hover:bg-white/15"
+            >
+              <span className="relative flex h-2.5 w-2.5">
+                {despachandoHoy && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75 motion-reduce:hidden" />}
+                <span className={`relative inline-flex h-2.5 w-2.5 rounded-full ${despachandoHoy ? 'bg-emerald-400' : 'bg-amber-300'}`} />
+              </span>
+              {despachandoHoy
+                ? 'Despachando ahora · pide y te llega hoy'
+                : `Próximo despacho: ${estado.next_delivery_window}`}
+            </Link>
+          )}
 
-          {/* Headline */}
-          <h1 className="text-5xl md:text-6xl lg:text-7xl font-display font-extrabold text-white leading-[1.05] tracking-tight drop-shadow-2xl">
-            El amor que se<br />
-            <span className="text-amber-300">merece tu mascota.</span>
+          {/* Headline: juega con el nombre de la marca en vez de una frase de catálogo */}
+          <h1 className="text-[2.75rem] sm:text-5xl md:text-6xl lg:text-7xl font-display font-extrabold text-white leading-[1.05] tracking-tight drop-shadow-2xl">
+            Bigotes felices,<br />
+            <span className="text-amber-300">paticas bien cuidadas.</span>
             {/* OJO (18-sep-2026): el h1 lleva `tracking-tight` y el span lo heredaba;
                 a 18 px las letras quedaban PEGADAS ("Tiendademascotas"). Por eso este
                 span fija `tracking-normal`.
@@ -112,59 +147,98 @@ export function HeroSection() {
             </span>
           </h1>
 
-          <p className="text-lg md:text-xl text-white/85 max-w-lg leading-relaxed">
-            Tu petshop de confianza en Samara Plaza Mall: alimento premium, accesorios,
-            medicamentos veterinarios y peluquería para perros y gatos.
-            Entregamos el mismo día en Pereira y Dosquebradas, y enviamos a toda Colombia por transportadora.
+          <p className="text-base md:text-lg text-white/85 max-w-lg leading-relaxed">
+            Alimento, medicamentos veterinarios, accesorios y peluquería en Samara Plaza.{' '}
+            <span className="hidden sm:inline">Más que una tienda: una comunidad que busca a los perdidos, un asistente que
+            responde al instante y una app con todo lo de tu mascota.</span>
           </p>
 
           {/* CTAs */}
-          <div className="flex flex-wrap gap-3 pt-2">
+          <div className="flex flex-wrap gap-3 pt-1">
             <Link href="/categorias/perros">
               <Button size="lg" className="!bg-none !bg-white text-teal-800 hover:!bg-white/90 shadow-xl font-bold text-sm">
                 Comprar ahora <ArrowRight className="h-4 w-4" />
               </Button>
             </Link>
-            <Link href="/nosotros">
+            <Link href="/peluqueria">
               <Button size="lg" variant="outline" className="border-white/40 text-white hover:bg-white/10 backdrop-blur-sm">
-                Conoce la marca
+                Reservar peluquería
               </Button>
             </Link>
           </div>
 
-          {/* Stats */}
-          <div className="flex flex-wrap items-center gap-6 pt-2">
-            {rating !== null && (
-              <div className="flex items-center gap-1.5">
-                {[1,2,3,4,5].map((i) => (
-                  <Star key={i} className="h-4 w-4 fill-amber-400 text-amber-400" />
-                ))}
-                <span className="text-white font-bold ml-1">{rating % 1 === 0 ? rating.toFixed(0) : rating.toFixed(1)}</span>
-              </div>
-            )}
-            <div className="text-white/75 text-sm">+500 productos disponibles</div>
-            <div className="flex items-center gap-1.5 text-white/75 text-sm">
-              <Truck className="h-4 w-4 text-teal-300" />
-              Entrega el mismo día
+          {/* El ecosistema: cada pieza es real y lleva a donde funciona */}
+          <ul className="grid max-w-xl grid-cols-2 gap-2 pt-1">
+            {[
+              { href: '/domicilio-mascotas', Icono: Truck, t: despachandoHoy ? 'Llega hoy' : 'Domicilio en el día', d: 'Gratis desde $30.000 · y a toda Colombia' },
+              { href: '/mascotas-perdidas', Icono: Search, t: 'SOS mascotas', d: perdidas.length ? `${perdidas.length} buscando su casa ahora` : 'Red de búsqueda local' },
+              { href: '/don-bigotes', Icono: MessageCircle, t: 'Don Bigotes', d: 'Te asesora al instante' },
+              { href: 'https://mi.bigotesypaticas.com', Icono: Smartphone, t: 'Tu portal', d: 'Mascotas, citas y puntos' },
+            ].map(({ href, Icono, t, d }) => (
+              <li key={t}>
+                <Link
+                  href={href}
+                  className="group flex h-full flex-col gap-1 rounded-2xl border border-white/15 bg-white/[0.07] p-3 text-white backdrop-blur-md transition-[background-color,transform] duration-200 ease-out hover:bg-white/15 active:scale-[0.97]"
+                >
+                  <Icono className="h-4 w-4 text-amber-300" />
+                  <span className="text-sm font-bold leading-tight">{t}</span>
+                  <span className="text-[11px] leading-snug text-white/70">{d}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+
+          {/* Prueba social con el número real de reseñas */}
+          {rating !== null && (
+            <div className="flex items-center gap-1.5 text-sm">
+              {[1,2,3,4,5].map((i) => (
+                <Star key={i} className="h-4 w-4 fill-amber-400 text-amber-400" />
+              ))}
+              <span className="ml-1 font-bold text-white">{rating.toFixed(1).replace('.', ',')}</span>
+              <span className="text-white/70">en Google{resenas ? ` · ${resenas} reseñas reales` : ''}</span>
             </div>
-          </div>
+          )}
         </div>
       </div>
 
-      {/* Free shipping badge — desktop only */}
-      <div className="absolute bottom-8 right-8 hidden md:block">
-        <div className="bg-white/95 backdrop-blur-xl rounded-2xl p-4 shadow-2xl border border-white/60">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-500 to-teal-700 flex items-center justify-center text-white">
-              <Truck className="h-5 w-5" />
+      {/* Tarjeta en vivo (escritorio): una mascota perdida de verdad. Ninguna otra
+          tienda pone en su portada a quien la comunidad está buscando hoy. */}
+      {buscada ? (
+        <Link
+          href={`/mascotas-perdidas/${buscada.id}`}
+          className="group absolute right-8 top-24 z-10 hidden w-72 items-center gap-3 rounded-2xl border border-white/60 bg-white/95 p-3 shadow-2xl backdrop-blur-xl transition-transform duration-200 ease-out hover:-translate-y-0.5 lg:flex"
+        >
+          <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-muted">
+            <Image src={buscada.photos![0]} alt={`${buscada.pet_name.trim()}, ${buscada.species} que la comunidad está buscando`} fill sizes="64px" className="object-cover" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-red-600">
+              <span className="h-1.5 w-1.5 rounded-full bg-red-500" /> Se busca
             </div>
-            <div>
-              <div className="text-xs text-muted-foreground">Envío gratis</div>
-              <div className="font-bold text-sm">desde $30.000</div>
+            <div className="truncate font-bold">{buscada.pet_name.trim()}</div>
+            <div className="truncate text-xs text-muted-foreground">
+              {[buscada.species.charAt(0).toUpperCase() + buscada.species.slice(1), buscada.color?.trim()].filter(Boolean).join(' · ')}
+            </div>
+            <div className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-teal-700">
+              <MapPin className="h-3 w-3" /> Ayuda a que vuelva a casa
+            </div>
+          </div>
+        </Link>
+      ) : (
+        <div className="absolute bottom-8 right-8 hidden md:block">
+          <div className="bg-white/95 backdrop-blur-xl rounded-2xl p-4 shadow-2xl border border-white/60">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-500 to-teal-700 flex items-center justify-center text-white">
+                <Truck className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="text-xs text-muted-foreground">Envío gratis</div>
+                <div className="font-bold text-sm">desde $30.000</div>
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      )}
     </section>
   );
 }
