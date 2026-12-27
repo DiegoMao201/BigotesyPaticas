@@ -149,6 +149,8 @@ def _detalles_producto(p, ec: dict, categoria: str = "") -> list[tuple[str, str]
         out.append(("Tamaño de raza", talla))
     if dt.get("principio_activo"):
         out.append(("Principio activo", str(dt["principio_activo"])[:100]))
+    if dt.get("fabricante"):
+        out.append(("Fabricante", str(dt["fabricante"])[:100]))
     return out
 
 
@@ -172,6 +174,13 @@ def _descripcion_rica(p, ec: dict, detalles: list[tuple[str, str]]) -> str:
     uso = (ec or {}).get("modo_de_uso")
     if uso:
         partes.append("Modo de uso: " + str(uso).strip())
+    # 27-dic-2026: las fichas investigadas en la web traen ingredientes y análisis
+    # garantizado reales; son justo lo que se busca ("sin granos", "salmón", "proteína").
+    dt = (ec or {}).get("detalles_tecnicos") or {}
+    if dt.get("ingredientes_principales"):
+        partes.append("Ingredientes: " + str(dt["ingredientes_principales"]).strip())
+    if dt.get("analisis_garantizado"):
+        partes.append("Análisis garantizado: " + str(dt["analisis_garantizado"]).strip())
     return "\n\n".join(x for x in partes if x)[:5000]
 
 

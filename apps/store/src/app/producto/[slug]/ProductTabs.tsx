@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import type { Product } from '@/lib/api';
 
+const ESPECIE: Record<string, string> = { perro: 'Perro', gato: 'Gato', mixto: 'Perro y gato' };
+
 const TABS = ['Descripción', 'Detalles', 'Modo de uso', 'Reseñas', 'Envío'] as const;
 type Tab = (typeof TABS)[number];
 
@@ -165,15 +167,14 @@ export function ProductTabs({ product }: { product: Product }) {
                     <td className="py-3 px-5 text-muted-foreground">{v}</td>
                   </tr>
                 ))}
-                {/* Atributos del catálogo (species, etc.) */}
-                {Object.entries(attrs).map(([k, v]) => (
-                  <tr key={k} className="hover:bg-muted/30 transition-colors">
-                    <td className="py-3 px-5 font-medium text-foreground capitalize">
-                      {k.replace(/_/g, ' ')}
-                    </td>
-                    <td className="py-3 px-5 text-muted-foreground capitalize">{String(v)}</td>
+                {/* De los atributos del catálogo solo la especie es para el cliente: el resto
+                    (IVA, oferta, peso_fuente, gtin) es interno y salía publicado. */}
+                {ESPECIE[String(attrs.species)] && (
+                  <tr className="hover:bg-muted/30 transition-colors">
+                    <td className="py-3 px-5 font-medium text-foreground">Especie</td>
+                    <td className="py-3 px-5 text-muted-foreground">{ESPECIE[String(attrs.species)]}</td>
                   </tr>
-                ))}
+                )}
               </tbody>
             </table>
           </div>
