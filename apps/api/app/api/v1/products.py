@@ -297,8 +297,17 @@ async def catalog_products(
         stmt = stmt.where(Product.size_range.in_(sizes))
 
     if brand:
-        brands_list = [b.strip() for b in brand.split(",")]
-        stmt = stmt.where(Product.brand_normalized.in_(brands_list))
+        # 27-dic-2026: el filtro va por la MARCA REAL (catalog.brands.slug). Antes iba por
+        # brand_normalized, un texto suelto que se desincronizó: "Agility" salía dos veces
+        # (agility y agility_gold) y 33 productos de Calabaza decían "sin_marca". Se sigue
+        # aceptando el valor viejo para no romper enlaces ya compartidos o indexados.
+        brands_list = [b.strip() for b in brand.split(",") if b.strip()]
+        stmt = stmt.where(
+            or_(
+                Product.brand_id.in_(select(Brand.id).where(Brand.slug.in_(brands_list))),
+                Product.brand_normalized.in_(brands_list),
+            )
+        )
 
     if pet_type:
         stmt = stmt.where(
@@ -365,17 +374,23 @@ async def catalog_products(
         # 30-oct-2026: antes cargaba los 521 productos publicados como objetos ORM
         # completos (1,3 KB de enriched_content cada uno) para contar cuatro columnas:
         # 175 ms por llamada. Solo las cuatro columnas.
-        facet_stmt = select(
-            Product.life_stage, Product.size_range, Product.brand_normalized, Product.pet_type
-        ).where(
-            Product.is_published == True,  # noqa: E712
-            Product.deleted_at.is_(None),
+        facet_stmt = (
+            select(
+                Product.life_stage, Product.size_range, Product.pet_type,
+                Brand.slug.label("brand_slug"), Brand.name.label("brand_name"),
+            )
+            .outerjoin(Brand, Brand.id == Product.brand_id)
+            .where(
+                Product.is_published == True,  # noqa: E712
+                Product.deleted_at.is_(None),
+            )
         )
         facet_rows = (await db.execute(facet_stmt)).all()
 
         life_stages: dict = {}
         size_ranges: dict = {}
         brands_count: dict = {}
+        brand_names: dict = {}
         pet_types: dict = {}
 
         for p in facet_rows:
@@ -383,15 +398,18 @@ async def catalog_products(
                 life_stages[p.life_stage] = life_stages.get(p.life_stage, 0) + 1
             if p.size_range and p.size_range != "all":
                 size_ranges[p.size_range] = size_ranges.get(p.size_range, 0) + 1
-            if p.brand_normalized:
-                brands_count[p.brand_normalized] = brands_count.get(p.brand_normalized, 0) + 1
+            # "Varios" no es una marca: es el cajón de lo que no tiene marca.
+            if p.brand_slug and p.brand_slug != "varios":
+                brands_count[p.brand_slug] = brands_count.get(p.brand_slug, 0) + 1
+                brand_names[p.brand_slug] = p.brand_name
             if p.pet_type and p.pet_type != "both":
                 pet_types[p.pet_type] = pet_types.get(p.pet_type, 0) + 1
 
         facets = {
             "life_stages": life_stages,
             "size_ranges": size_ranges,
-            "brands": dict(sorted(brands_count.items(), key=lambda x: -x[1])[:20]),
+            "brands": dict(sorted(brands_count.items(), key=lambda x: (-x[1], x[0]))),
+            "brand_names": brand_names,
             "pet_types": pet_types,
         }
     except Exception:

@@ -2,12 +2,14 @@
 
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { useCallback, useState } from 'react';
-import { ChevronDown, ChevronUp, SlidersHorizontal, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Search, SlidersHorizontal, X } from 'lucide-react';
 
 export interface Facets {
   life_stages?: Record<string, number>;
   size_ranges?: Record<string, number>;
   brands?: Record<string, number>;
+  /** slug → nombre real de la marca (27-dic-2026: el filtro va por catalog.brands) */
+  brand_names?: Record<string, string>;
   pet_types?: Record<string, number>;
 }
 
@@ -103,7 +105,57 @@ function FilterCheckbox({
   );
 }
 
+// Marca va DE PRIMERA y abierta: es como más busca la gente (Diego, 27-dic-2026).
+// Se ven las 10 con más productos; el resto con "Ver todas" o escribiendo el nombre.
+function FiltroMarcas({
+  marcas, nombre, elegidas, onCambio,
+}: {
+  marcas: [string, number][];
+  nombre: (slug: string) => string;
+  elegidas: string[];
+  onCambio: (slug: string, c: boolean) => void;
+}) {
+  const [todas, setTodas] = useState(false);
+  const [q, setQ] = useState('');
+  const norm = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const filtradas = q ? marcas.filter(([slug]) => norm(nombre(slug)).includes(norm(q))) : marcas;
+  // Las elegidas siempre visibles aunque estén más abajo en la lista
+  const visibles = todas || q ? filtradas : filtradas.filter(([slug], i) => i < 10 || elegidas.includes(slug));
+  return (
+    <>
+      {marcas.length > 10 && (
+        <div className="relative mb-2">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Buscar marca"
+            aria-label="Buscar marca"
+            className="w-full rounded-xl border border-gray-200 bg-white py-2 pl-8 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+          />
+        </div>
+      )}
+      {visibles.map(([slug, count]) => (
+        <FilterCheckbox
+          key={slug}
+          label={nombre(slug)}
+          count={count}
+          checked={elegidas.includes(slug)}
+          onChange={(c) => onCambio(slug, c)}
+        />
+      ))}
+      {q && filtradas.length === 0 && <p className="text-xs text-gray-400">No hay una marca con ese nombre.</p>}
+      {!q && marcas.length > 10 && (
+        <button type="button" onClick={() => setTodas((t) => !t)} className="pt-1 text-xs font-semibold text-teal-700 hover:underline">
+          {todas ? 'Ver menos' : `Ver todas las marcas (${marcas.length})`}
+        </button>
+      )}
+    </>
+  );
+}
+
 export function FilterSidebar({ facets }: FilterSidebarProps) {
+  const nombreMarca = (slug: string) => facets.brand_names?.[slug] ?? BRAND_LABELS[slug] ?? slug;
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -138,7 +190,7 @@ export function FilterSidebar({ facets }: FilterSidebarProps) {
   const activeFilters = [
     ...getParam('life_stage').map((v) => ({ key: 'life_stage', value: v, label: LIFE_STAGE_LABELS[v] ?? v })),
     ...getParam('size_range').map((v) => ({ key: 'size_range', value: v, label: SIZE_RANGE_LABELS[v] ?? v })),
-    ...getParam('brand').map((v) => ({ key: 'brand', value: v, label: BRAND_LABELS[v] ?? v })),
+    ...getParam('brand').map((v) => ({ key: 'brand', value: v, label: nombreMarca(v) })),
     ...getParam('pet_type').map((v) => ({ key: 'pet_type', value: v, label: PET_TYPE_LABELS[v] ?? v })),
   ];
 
@@ -166,6 +218,18 @@ export function FilterSidebar({ facets }: FilterSidebarProps) {
             Limpiar todos
           </button>
         </div>
+      )}
+
+      {/* Marca — de primera */}
+      {facets.brands && Object.keys(facets.brands).length > 0 && (
+        <Section title="Marca">
+          <FiltroMarcas
+            marcas={Object.entries(facets.brands).filter(([, c]) => c > 0)}
+            nombre={nombreMarca}
+            elegidas={getParam('brand')}
+            onCambio={(slug, c) => updateParam('brand', slug, c)}
+          />
+        </Section>
       )}
 
       {/* Etapa de vida */}
@@ -213,22 +277,6 @@ export function FilterSidebar({ facets }: FilterSidebarProps) {
         </Section>
       )}
 
-      {/* Marca */}
-      {facets.brands && Object.keys(facets.brands).length > 0 && (
-        <Section title="Marca" defaultOpen={false}>
-          {Object.entries(facets.brands)
-            .filter(([, c]) => c > 0)
-            .map(([brand, count]) => (
-              <FilterCheckbox
-                key={brand}
-                label={BRAND_LABELS[brand] ?? brand}
-                count={count}
-                checked={getParam('brand').includes(brand)}
-                onChange={(c) => updateParam('brand', brand, c)}
-              />
-            ))}
-        </Section>
-      )}
     </div>
   );
 
