@@ -129,12 +129,11 @@ async def filtro_busqueda(db, q: str, base: list[ColumnElement]):
     # desempate: el nombre que más se parece a la búsqueda entera ("Pro Plan OM" antes que "Pro Plan Omega")
     puntaje = promedio + func.similarity(literal(" ".join(toks)), d) * 0.01
 
-    if conteos[-1]:
-        return minimo >= 1.0, puntaje, False
-    # 27-dic-2026: lo que el cliente busca por lo que el producto HACE o TIENE y el
-    # nombre no dice ("pulgas", "fluralaner", "renal", "struvite", "hipoalergénico").
-    # Las fichas investigadas en la web traen principio activo, para quién es y
-    # beneficios: si todas las palabras están ahí, eso es una coincidencia real.
+    # 27-dic-2026: también lo que el producto HACE o TIENE y el nombre no dice ("pulgas"
+    # trae los antiparasitarios, no solo el champú "antipulgas"; "fluralaner", "renal",
+    # "struvite"). Las fichas investigadas en la web traen principio activo, para quién
+    # es y beneficios. El nombre sigue pesando más en el orden (puntaje).
+    cond_c = None
     if all(len(t) >= 4 for t in toks):
         ec = Product.enriched_content
         contenido = func.lower(func.unaccent(func.concat_ws(
@@ -142,8 +141,11 @@ async def filtro_busqueda(db, q: str, base: list[ColumnElement]):
             ec["descripcion_corta"].astext, ec["recomendado_para"].astext,
             ec["beneficios"].astext)))
         cond_c = and_(*[contenido.like(f"%{t}%") for t in toks])
-        if (await db.execute(select(func.count()).select_from(Product).where(*base, cond_c))).scalar_one():
-            return cond_c, puntaje, False
+    if conteos[-1]:
+        return (or_(minimo >= 1.0, cond_c) if cond_c is not None else minimo >= 1.0), puntaje, False
+    if cond_c is not None and (await db.execute(
+            select(func.count()).select_from(Product).where(*base, cond_c))).scalar_one():
+        return cond_c, puntaje, False
     for cond in (minimo >= _PARECIDO, promedio >= _CERCANO):
         mejor = (await db.execute(select(func.max(puntaje)).where(*base, cond))).scalar_one()
         if mejor is not None:
