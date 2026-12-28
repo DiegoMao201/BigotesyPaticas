@@ -19,6 +19,7 @@ Tres columnas:
                   conversiones a Google Ads más adelante.
   purchase_sent_at  candado de idempotencia: el purchase se manda UNA vez por pedido.
 """
+
 from alembic import op
 
 revision = "0044_pedidos_web_google"

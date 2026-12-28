@@ -38,8 +38,11 @@ log = logging.getLogger(__name__)
 TZ = agente.TZ
 
 webhook = APIRouter(prefix="/webhooks/whatsapp", tags=["whatsapp"])
-router = APIRouter(prefix="/admin/whatsapp", tags=["whatsapp"],
-                   dependencies=[Depends(require_permission("crm:write"))])
+router = APIRouter(
+    prefix="/admin/whatsapp",
+    tags=["whatsapp"],
+    dependencies=[Depends(require_permission("crm:write"))],
+)
 
 _tareas: set[asyncio.Task] = set()
 
@@ -87,14 +90,19 @@ async def recibir(request: Request):
                     if campo == "messages":
                         await _entrantes(db, v)
                         await _estados(db, v.get("statuses") or [])
-                    elif campo in ("account_update", "account_alerts", "phone_number_quality_update", "security"):
+                    elif campo in (
+                        "account_update",
+                        "account_alerts",
+                        "phone_number_quality_update",
+                        "security",
+                    ):
                         await _aviso_meta(db, campo, v)
                     elif campo == "smb_app_state_sync":
                         await _contactos(db, v.get("state_sync") or [])
                     elif campo == "smb_message_echoes":
                         _lanzar(_ecos_despues(v.get("message_echoes") or []))
                     await db.commit()
-                except Exception:  # noqa: BLE001
+                except Exception:
                     # Meta reintenta si no contestamos 200; un mensaje mal formado no puede
                     # trabar los demás. Se registra y se sigue.
                     log.exception("WHATSAPP · no se pudo procesar un aviso: %s", str(v)[:800])
@@ -108,8 +116,17 @@ async def _cliente_de(db, telefono: str):
         return None
     tel10 = telefono[2:] if telefono.startswith("57") and len(telefono) == 12 else telefono
     digitos = func.regexp_replace(Customer.phone, r"\D", "", "g")
-    filas = (await db.execute(select(Customer.id).where(
-        Customer.deleted_at.is_(None), digitos.in_([tel10, telefono])).limit(2))).scalars().all()
+    filas = (
+        (
+            await db.execute(
+                select(Customer.id)
+                .where(Customer.deleted_at.is_(None), digitos.in_([tel10, telefono]))
+                .limit(2)
+            )
+        )
+        .scalars()
+        .all()
+    )
     return filas[0] if len(filas) == 1 else None
 
 
@@ -118,16 +135,29 @@ async def _es_proveedor(db, telefono: str) -> bool:
     if not telefono or telefono.startswith(("sim", "web-", "portal-")):
         return False
     tel10 = telefono[2:] if telefono.startswith("57") and len(telefono) == 12 else telefono
-    return bool((await db.execute(text(
-        "SELECT 1 FROM purchasing.suppliers WHERE regexp_replace(coalesce(phone,''), '\\D', '', 'g') IN (:a, :b) LIMIT 1"),
-        {"a": tel10, "b": telefono})).first())
+    return bool(
+        (
+            await db.execute(
+                text(
+                    "SELECT 1 FROM purchasing.suppliers WHERE regexp_replace(coalesce(phone,''), '\\D', '', 'g') IN (:a, :b) LIMIT 1"
+                ),
+                {"a": tel10, "b": telefono},
+            )
+        ).first()
+    )
 
 
 async def _conversacion(db, telefono: str, nombre: str | None = None) -> WaConversacion:
-    conv = (await db.execute(select(WaConversacion).where(WaConversacion.telefono == telefono))).scalar_one_or_none()
+    conv = (
+        await db.execute(select(WaConversacion).where(WaConversacion.telefono == telefono))
+    ).scalar_one_or_none()
     if conv is None:
-        conv = WaConversacion(telefono=telefono, nombre_perfil=nombre, datos={},
-                              customer_id=await _cliente_de(db, telefono))
+        conv = WaConversacion(
+            telefono=telefono,
+            nombre_perfil=nombre,
+            datos={},
+            customer_id=await _cliente_de(db, telefono),
+        )
         if await _es_proveedor(db, telefono):
             conv.datos = {"tipo": "proveedor"}
         db.add(conv)
@@ -146,7 +176,11 @@ def _contenido(m: dict) -> tuple[str, str | None, dict | None]:
         return tipo, (m.get("text") or {}).get("body"), None
     if tipo in ("image", "audio", "video", "document", "sticker"):
         d = m.get(tipo) or {}
-        return tipo, d.get("caption") or d.get("filename"), {"id": d.get("id"), "mime": d.get("mime_type")}
+        return (
+            tipo,
+            d.get("caption") or d.get("filename"),
+            {"id": d.get("id"), "mime": d.get("mime_type")},
+        )
     if tipo == "location":
         d = m.get("location") or {}
         txt = " · ".join(x for x in [d.get("name"), d.get("address")] if x)
@@ -163,11 +197,18 @@ def _contenido(m: dict) -> tuple[str, str | None, dict | None]:
 
 
 async def _entrantes(db, v: dict) -> None:
-    nombres = {c.get("wa_id"): (c.get("profile") or {}).get("name") for c in v.get("contacts") or []}
+    nombres = {
+        c.get("wa_id"): (c.get("profile") or {}).get("name") for c in v.get("contacts") or []
+    }
     aj = await agente.ajustes(db)
     for m in v.get("messages") or []:
         tel = agente.normalizar_telefono(m.get("from"))
-        if not tel or (await db.execute(select(WaMensaje.id).where(WaMensaje.wa_id == m.get("id")))).first():
+        if (
+            not tel
+            or (
+                await db.execute(select(WaMensaje.id).where(WaMensaje.wa_id == m.get("id")))
+            ).first()
+        ):
             continue  # Meta a veces repite el aviso
         conv = await _conversacion(db, tel, nombres.get(m.get("from")))
         tipo, texto, media = _contenido(m)
@@ -175,8 +216,16 @@ async def _entrantes(db, v: dict) -> None:
             continue
         if tipo == "location" and media and media.get("lat") is not None:
             conv.datos = {**(conv.datos or {}), "ubicacion": media}
-        msj = WaMensaje(conversacion_id=conv.id, wa_id=m.get("id"), direccion="in", autor="cliente",
-                        tipo=tipo, texto=texto, media=media, estado="recibido")
+        msj = WaMensaje(
+            conversacion_id=conv.id,
+            wa_id=m.get("id"),
+            direccion="in",
+            autor="cliente",
+            tipo=tipo,
+            texto=texto,
+            media=media,
+            estado="recibido",
+        )
         db.add(msj)
         ahora = datetime.now(TZ)
         conv.ultimo_entrante_at = conv.ultimo_mensaje_at = ahora
@@ -188,7 +237,9 @@ async def _entrantes(db, v: dict) -> None:
         elif (conv.datos or {}).get("tipo", "cliente") == "cliente":
             sombra.programar(conv.id, msj.id)  # Angela redacta en silencio lo que habría dicho
         elif tipo == "audio":
-            _lanzar(_transcribir_luego(msj.id))  # aunque el agente no conteste: la bandeja y los pendientes la leen
+            _lanzar(
+                _transcribir_luego(msj.id)
+            )  # aunque el agente no conteste: la bandeja y los pendientes la leen
         pend.revisar_luego(conv.id)
 
 
@@ -205,7 +256,14 @@ async def _estados(db, estados: list[dict]) -> None:
         nuevo = s.get("status")
         if nuevo not in ("sent", "delivered", "read", "failed"):
             continue
-        valores = {"estado": {"sent": "enviado", "delivered": "entregado", "read": "leido", "failed": "fallido"}[nuevo]}
+        valores = {
+            "estado": {
+                "sent": "enviado",
+                "delivered": "entregado",
+                "read": "leido",
+                "failed": "fallido",
+            }[nuevo]
+        }
         if nuevo == "failed":
             valores["error"] = json.dumps(s.get("errors") or [], ensure_ascii=False)[:500]
         await db.execute(update(WaMensaje).where(WaMensaje.wa_id == s.get("id")).values(**valores))
@@ -220,9 +278,12 @@ async def _aviso_meta(db, campo: str, v: dict) -> None:
     evento = v.get("event") or v.get("current_limit") or v.get("alert_type") or ""
     info = v.get("disconnection_info") or v.get("alert_description") or v.get("ban_info") or ""
     await notify_admins(
-        db, notif_type="whatsapp_handoff", title=f"⚠️ Aviso de Meta sobre el WhatsApp ({campo})",
+        db,
+        notif_type="whatsapp_handoff",
+        title=f"⚠️ Aviso de Meta sobre el WhatsApp ({campo})",
         body=f"{evento} {info}".strip()[:400] or str(v)[:400],
-        data={"aviso_meta": campo, "valor": v})
+        data={"aviso_meta": campo, "valor": v},
+    )
 
 
 async def _contactos(db, cambios: list[dict]) -> None:
@@ -249,7 +310,7 @@ async def _ecos_despues(ecos: list[dict]) -> None:
         try:
             await _ecos(db, ecos)
             await db.commit()
-        except Exception:  # noqa: BLE001
+        except Exception:
             log.exception("WHATSAPP · no se pudo guardar un eco del celular")
 
 
@@ -258,12 +319,25 @@ async def _ecos(db, ecos: list[dict]) -> None:
     aj = await agente.ajustes(db)
     for e in ecos:
         tel = agente.normalizar_telefono(e.get("to"))
-        if not tel or (await db.execute(select(WaMensaje.id).where(WaMensaje.wa_id == e.get("id")))).first():
+        if (
+            not tel
+            or (
+                await db.execute(select(WaMensaje.id).where(WaMensaje.wa_id == e.get("id")))
+            ).first()
+        ):
             continue  # si el id ya está, lo mandó el agente por la API
         conv = await _conversacion(db, tel)
         tipo, texto, media = _contenido(e)
-        eco = WaMensaje(conversacion_id=conv.id, wa_id=e.get("id"), direccion="out", autor="diego",
-                        tipo=tipo, texto=texto, media=media, estado="enviado")
+        eco = WaMensaje(
+            conversacion_id=conv.id,
+            wa_id=e.get("id"),
+            direccion="out",
+            autor="diego",
+            tipo=tipo,
+            texto=texto,
+            media=media,
+            estado="enviado",
+        )
         db.add(eco)
         ahora = datetime.now(TZ)
         conv.ultimo_mensaje_at = ahora
@@ -278,18 +352,29 @@ async def _ecos(db, ecos: list[dict]) -> None:
 # ─────────────────────────────────────────────────────────────────────────────
 # Bandeja del admin
 # ─────────────────────────────────────────────────────────────────────────────
-def _conv_out(c: WaConversacion, cliente: str | None = None, ultimo: WaMensaje | None = None) -> dict:
+def _conv_out(
+    c: WaConversacion, cliente: str | None = None, ultimo: WaMensaje | None = None
+) -> dict:
     ahora = datetime.now(TZ)
     pausado = bool(c.pausado_hasta and c.pausado_hasta > ahora)
     return {
-        "id": str(c.id), "telefono": c.telefono,
+        "id": str(c.id),
+        "telefono": c.telefono,
         "nombre": (c.datos or {}).get("contacto") or cliente or c.nombre_perfil,
-        "nombre_perfil": c.nombre_perfil, "customer_id": str(c.customer_id) if c.customer_id else None,
-        "modo": c.modo, "pausado_hasta": c.pausado_hasta.isoformat() if pausado else None,
+        "nombre_perfil": c.nombre_perfil,
+        "customer_id": str(c.customer_id) if c.customer_id else None,
+        "modo": c.modo,
+        "pausado_hasta": c.pausado_hasta.isoformat() if pausado else None,
         "atiende": "diego" if (c.modo == "humano" or pausado) else "agente",
-        "necesita_humano": c.necesita_humano, "motivo_humano": c.motivo_humano,
-        "no_leidos": c.no_leidos, "ultimo_mensaje_at": c.ultimo_mensaje_at.isoformat() if c.ultimo_mensaje_at else None,
-        "ultimo": ({"texto": (ultimo.texto or f"[{ultimo.tipo}]")[:140], "autor": ultimo.autor} if ultimo else None),
+        "necesita_humano": c.necesita_humano,
+        "motivo_humano": c.motivo_humano,
+        "no_leidos": c.no_leidos,
+        "ultimo_mensaje_at": c.ultimo_mensaje_at.isoformat() if c.ultimo_mensaje_at else None,
+        "ultimo": (
+            {"texto": (ultimo.texto or f"[{ultimo.tipo}]")[:140], "autor": ultimo.autor}
+            if ultimo
+            else None
+        ),
         "simulador": c.telefono.startswith("sim"),
         "canal": c.canal,
         "tipo": (c.datos or {}).get("tipo", "cliente"),
@@ -300,31 +385,76 @@ def _conv_out(c: WaConversacion, cliente: str | None = None, ultimo: WaMensaje |
 
 def _msj_out(m: WaMensaje) -> dict:
     return {
-        "id": str(m.id), "direccion": m.direccion, "autor": m.autor, "tipo": m.tipo, "texto": m.texto,
-        "media": m.media, "estado": m.estado, "error": m.error, "correccion": m.correccion,
-        "corregido_por": m.corregido_por, "uso": m.uso, "created_at": m.created_at.isoformat(),
+        "id": str(m.id),
+        "direccion": m.direccion,
+        "autor": m.autor,
+        "tipo": m.tipo,
+        "texto": m.texto,
+        "media": m.media,
+        "estado": m.estado,
+        "error": m.error,
+        "correccion": m.correccion,
+        "corregido_por": m.corregido_por,
+        "uso": m.uso,
+        "created_at": m.created_at.isoformat(),
     }
 
 
 @router.get("/resumen")
 async def resumen(db: DBSession) -> dict:
-    fila = (await db.execute(select(
-        func.count().filter(WaConversacion.necesita_humano.is_(True)),
-        func.coalesce(func.sum(WaConversacion.no_leidos), 0),
-        func.max(WaConversacion.updated_at).filter(WaConversacion.necesita_humano.is_(True)),
-    ).where(~WaConversacion.telefono.startswith("sim")))).one()
+    fila = (
+        await db.execute(
+            select(
+                func.count().filter(WaConversacion.necesita_humano.is_(True)),
+                func.coalesce(func.sum(WaConversacion.no_leidos), 0),
+                func.max(WaConversacion.updated_at).filter(
+                    WaConversacion.necesita_humano.is_(True)
+                ),
+            ).where(~WaConversacion.telefono.startswith("sim"))
+        )
+    ).one()
     aj = await agente.ajustes(db)
-    ult = (await db.execute(select(WaConversacion).where(
-        WaConversacion.necesita_humano.is_(True), ~WaConversacion.telefono.startswith("sim"))
-        .order_by(WaConversacion.updated_at.desc()).limit(1))).scalar_one_or_none() if fila[0] else None
-    return {"pendientes": fila[0], "no_leidos": int(fila[1]), "ultimo_pendiente_at": fila[2].isoformat() if fila[2] else None,
-            "ultimo_pendiente": ({"id": str(ult.id), "motivo": (ult.motivo_humano or "")[:300],
-                                  "nombre": (ult.datos or {}).get("contacto") or ult.nombre_perfil or ult.telefono}
-                                 if ult else None),
-            "modo": aj["modo"], "conectado": wa.esta_configurado(), "mensajes_mes": await mensajes_del_mes(db),
-            "gratis_mes": GRATIS_MES, "ultimo_evento": await _ultimo_evento(db),
-            "por_cumplir": (await db.execute(select(func.count()).select_from(WaConversacion).where(
-                WaConversacion.datos["pendiente"]["quien"].astext == "tienda"))).scalar_one()}
+    ult = (
+        (
+            await db.execute(
+                select(WaConversacion)
+                .where(
+                    WaConversacion.necesita_humano.is_(True),
+                    ~WaConversacion.telefono.startswith("sim"),
+                )
+                .order_by(WaConversacion.updated_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if fila[0]
+        else None
+    )
+    return {
+        "pendientes": fila[0],
+        "no_leidos": int(fila[1]),
+        "ultimo_pendiente_at": fila[2].isoformat() if fila[2] else None,
+        "ultimo_pendiente": (
+            {
+                "id": str(ult.id),
+                "motivo": (ult.motivo_humano or "")[:300],
+                "nombre": (ult.datos or {}).get("contacto") or ult.nombre_perfil or ult.telefono,
+            }
+            if ult
+            else None
+        ),
+        "modo": aj["modo"],
+        "conectado": wa.esta_configurado(),
+        "mensajes_mes": await mensajes_del_mes(db),
+        "gratis_mes": GRATIS_MES,
+        "ultimo_evento": await _ultimo_evento(db),
+        "por_cumplir": (
+            await db.execute(
+                select(func.count())
+                .select_from(WaConversacion)
+                .where(WaConversacion.datos["pendiente"]["quien"].astext == "tienda")
+            )
+        ).scalar_one(),
+    }
 
 
 async def _ultimo_evento(db) -> dict | None:
@@ -332,15 +462,29 @@ async def _ultimo_evento(db) -> dict | None:
     apartó una cita. El admin suena cuando cambia."""
     from app.models.portal import PortalNotification
 
-    n = (await db.execute(select(PortalNotification).where(
-        PortalNotification.is_admin.is_(True),
-        or_(PortalNotification.type == "whatsapp_handoff",
-            PortalNotification.data["origen"].astext == "whatsapp"))
-        .order_by(PortalNotification.created_at.desc()).limit(1))).scalar_one_or_none()
+    n = (
+        await db.execute(
+            select(PortalNotification)
+            .where(
+                PortalNotification.is_admin.is_(True),
+                or_(
+                    PortalNotification.type == "whatsapp_handoff",
+                    PortalNotification.data["origen"].astext == "whatsapp",
+                ),
+            )
+            .order_by(PortalNotification.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
     if not n:
         return None
-    return {"tipo": n.type, "titulo": n.title, "cuerpo": n.body, "at": n.created_at.isoformat(),
-            "conversacion_id": (n.data or {}).get("conversacion_id")}
+    return {
+        "tipo": n.type,
+        "titulo": n.title,
+        "cuerpo": n.body,
+        "at": n.created_at.isoformat(),
+        "conversacion_id": (n.data or {}).get("conversacion_id"),
+    }
 
 
 # Desde el 1-oct-2026 Meta cobra cada mensaje de servicio que sale por la API (agente o
@@ -352,18 +496,33 @@ GRATIS_MES = 1000
 
 async def mensajes_del_mes(db) -> int:
     inicio = datetime.now(TZ).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    return (await db.execute(select(func.count()).select_from(WaMensaje).where(
-        WaMensaje.direccion == "out", WaMensaje.autor.in_(("agente", "admin")),
-        WaMensaje.wa_id.is_not(None), WaMensaje.created_at >= inicio))).scalar_one()
+    return (
+        await db.execute(
+            select(func.count())
+            .select_from(WaMensaje)
+            .where(
+                WaMensaje.direccion == "out",
+                WaMensaje.autor.in_(("agente", "admin")),
+                WaMensaje.wa_id.is_not(None),
+                WaMensaje.created_at >= inicio,
+            )
+        )
+    ).scalar_one()
 
 
 @router.get("/conversaciones")
-async def conversaciones(db: DBSession, filtro: str = "todas", q: str = "", limite: int = 60) -> list[dict]:
-    st = select(WaConversacion, Customer.full_name).outerjoin(Customer, Customer.id == WaConversacion.customer_id)
+async def conversaciones(
+    db: DBSession, filtro: str = "todas", q: str = "", limite: int = 60
+) -> list[dict]:
+    st = select(WaConversacion, Customer.full_name).outerjoin(
+        Customer, Customer.id == WaConversacion.customer_id
+    )
     if filtro == "pendientes":
         st = st.where(WaConversacion.necesita_humano.is_(True))
     elif filtro == "diego":
-        st = st.where(or_(WaConversacion.modo == "humano", WaConversacion.pausado_hasta > datetime.now(TZ)))
+        st = st.where(
+            or_(WaConversacion.modo == "humano", WaConversacion.pausado_hasta > datetime.now(TZ))
+        )
     elif filtro == "simulador":
         st = st.where(WaConversacion.telefono.startswith("sim"))
     elif filtro == "contactos":
@@ -376,17 +535,36 @@ async def conversaciones(db: DBSession, filtro: str = "todas", q: str = "", limi
         st = st.where(~WaConversacion.telefono.startswith("sim"))
     if q.strip():
         like = f"%{q.strip()}%"
-        st = st.where(or_(WaConversacion.telefono.like(like), WaConversacion.nombre_perfil.ilike(like),
-                          Customer.full_name.ilike(like)))
-    filas = (await db.execute(st.order_by(WaConversacion.necesita_humano.desc(),
-                                          WaConversacion.ultimo_mensaje_at.desc().nulls_last()).limit(min(limite, 200)))).all()
+        st = st.where(
+            or_(
+                WaConversacion.telefono.like(like),
+                WaConversacion.nombre_perfil.ilike(like),
+                Customer.full_name.ilike(like),
+            )
+        )
+    filas = (
+        await db.execute(
+            st.order_by(
+                WaConversacion.necesita_humano.desc(),
+                WaConversacion.ultimo_mensaje_at.desc().nulls_last(),
+            ).limit(min(limite, 200))
+        )
+    ).all()
     ids = [c.id for c, _ in filas]
     ultimos: dict = {}
     if ids:
-        sub = (select(WaMensaje, func.row_number().over(partition_by=WaMensaje.conversacion_id,
-                                                        order_by=WaMensaje.created_at.desc()).label("n"))
-               .where(WaMensaje.conversacion_id.in_(ids)).subquery())
+        sub = (
+            select(
+                WaMensaje,
+                func.row_number()
+                .over(partition_by=WaMensaje.conversacion_id, order_by=WaMensaje.created_at.desc())
+                .label("n"),
+            )
+            .where(WaMensaje.conversacion_id.in_(ids))
+            .subquery()
+        )
         from sqlalchemy.orm import aliased
+
         M = aliased(WaMensaje, sub)
         for m in (await db.execute(select(M).where(sub.c.n == 1))).scalars():
             ultimos[m.conversacion_id] = m
@@ -405,38 +583,88 @@ async def _propuesta(db, c: WaConversacion) -> dict | None:
     que escribió el cliente y la tienda todavía no ha contestado."""
     if c.canal != "whatsapp":
         return None
-    f = (await db.execute(text("""
+    f = (
+        (
+            await db.execute(
+                text("""
         SELECT s.id, s.borrador, s.at_cliente, s.herramientas->>'paso_a_diego' AS duda,
                coalesce(jsonb_array_length(s.herramientas->'fotos'), 0) AS fotos
         FROM wa.sombra s WHERE s.conversacion_id = :c AND s.veredicto IS NULL
           AND NOT (coalesce(s.herramientas, '{}'::jsonb) ? 'copiloto')
           AND NOT EXISTS (SELECT 1 FROM wa.mensajes m WHERE m.conversacion_id = s.conversacion_id
                           AND m.created_at > s.at_cliente AND m.tipo <> 'reaction')
-        ORDER BY s.at_cliente DESC LIMIT 1"""), {"c": c.id})).mappings().first()
-    return {"id": f["id"], "texto": f["borrador"], "duda": f["duda"], "fotos": f["fotos"],
-            "at": f["at_cliente"].isoformat()} if f else None
+        ORDER BY s.at_cliente DESC LIMIT 1"""),
+                {"c": c.id},
+            )
+        )
+        .mappings()
+        .first()
+    )
+    return (
+        {
+            "id": f["id"],
+            "texto": f["borrador"],
+            "duda": f["duda"],
+            "fotos": f["fotos"],
+            "at": f["at_cliente"].isoformat(),
+        }
+        if f
+        else None
+    )
 
 
 @router.get("/conversaciones/{conv_id}")
 async def conversacion(conv_id: uuid.UUID, db: DBSession) -> dict:
     c = await _conv_o_404(db, conv_id)
     cliente = await db.get(Customer, c.customer_id) if c.customer_id else None
-    msjs = (await db.execute(select(WaMensaje).where(WaMensaje.conversacion_id == c.id)
-                             .order_by(WaMensaje.created_at.desc()).limit(300))).scalars().all()
+    msjs = (
+        (
+            await db.execute(
+                select(WaMensaje)
+                .where(WaMensaje.conversacion_id == c.id)
+                .order_by(WaMensaje.created_at.desc())
+                .limit(300)
+            )
+        )
+        .scalars()
+        .all()
+    )
     if c.no_leidos:
         c.no_leidos = 0
         await db.commit()
-    ventana = c.canal != "whatsapp" or bool(c.ultimo_entrante_at and datetime.now(TZ) - c.ultimo_entrante_at < timedelta(hours=24))
-    return {**_conv_out(c, cliente.full_name if cliente else None),
-            "cliente": ({"id": str(cliente.id), "nombre": cliente.full_name, "cedula": cliente.document_id,
-                         "correo": cliente.email, "direccion": cliente.address} if cliente else None),
-            "ventana_abierta": ventana,
-            "propuesta": await _propuesta(db, c),
-            "mensajes": [_msj_out(m) for m in reversed(msjs)],
-            "sombras": [dict(x) | {"at_cliente": x["at_cliente"].isoformat()} for x in (await db.execute(text("""
+    ventana = c.canal != "whatsapp" or bool(
+        c.ultimo_entrante_at and datetime.now(TZ) - c.ultimo_entrante_at < timedelta(hours=24)
+    )
+    return {
+        **_conv_out(c, cliente.full_name if cliente else None),
+        "cliente": (
+            {
+                "id": str(cliente.id),
+                "nombre": cliente.full_name,
+                "cedula": cliente.document_id,
+                "correo": cliente.email,
+                "direccion": cliente.address,
+            }
+            if cliente
+            else None
+        ),
+        "ventana_abierta": ventana,
+        "propuesta": await _propuesta(db, c),
+        "mensajes": [_msj_out(m) for m in reversed(msjs)],
+        "sombras": [
+            dict(x) | {"at_cliente": x["at_cliente"].isoformat()}
+            for x in (
+                await db.execute(
+                    text("""
                 SELECT id, mensaje_id::text AS mensaje_id, at_cliente, borrador, veredicto, mejor, error_angela, leccion,
                        calificacion_diego, catalogo_vs_diego FROM wa.sombra WHERE conversacion_id = :c ORDER BY at_cliente DESC LIMIT 60"""),
-                {"c": c.id})).mappings().all()]}
+                    {"c": c.id},
+                )
+            )
+            .mappings()
+            .all()
+        ],
+    }
 
 
 class TextoIn(BaseModel):
@@ -452,18 +680,27 @@ async def _anotar_copiloto(db, c: WaConversacion, payload: TextoIn, por: str) ->
     """Cada envío desde un borrador es la calificación de Angela: tal cual o corregido."""
     if payload.sombra_id is None:
         return
-    b = (await db.execute(text("SELECT borrador FROM wa.sombra WHERE id = :i AND conversacion_id = :c"),
-                          {"i": payload.sombra_id, "c": c.id})).scalar_one_or_none()
+    b = (
+        await db.execute(
+            text("SELECT borrador FROM wa.sombra WHERE id = :i AND conversacion_id = :c"),
+            {"i": payload.sombra_id, "c": c.id},
+        )
+    ).scalar_one_or_none()
     if b is None:
         return
     como = "tal_cual" if _plano(b) == _plano(payload.texto) else "corregido"
-    await db.execute(text("""UPDATE wa.sombra SET herramientas = coalesce(herramientas, '{}'::jsonb)
+    await db.execute(
+        text("""UPDATE wa.sombra SET herramientas = coalesce(herramientas, '{}'::jsonb)
         || jsonb_build_object('copiloto', jsonb_build_object('como', CAST(:k AS text), 'por', CAST(:p AS text), 'at', now()))
-        WHERE id = :i"""), {"k": como, "p": por, "i": payload.sombra_id})
+        WHERE id = :i"""),
+        {"k": como, "p": por, "i": payload.sombra_id},
+    )
 
 
 @router.post("/conversaciones/{conv_id}/responder")
-async def responder_admin(conv_id: uuid.UUID, payload: TextoIn, db: DBSession, user: CurrentUser) -> dict:
+async def responder_admin(
+    conv_id: uuid.UUID, payload: TextoIn, db: DBSession, user: CurrentUser
+) -> dict:
     """Diego contesta desde el admin. Igual que desde el celular: el agente se calla."""
     c = await _conv_o_404(db, conv_id)
     if c.telefono.startswith("sim"):
@@ -471,8 +708,17 @@ async def responder_admin(conv_id: uuid.UUID, payload: TextoIn, db: DBSession, u
     if c.canal != "whatsapp":
         # Web y portal: el chat lo lee de la base. No pasa por WhatsApp ni cuenta en los 1.000.
         ahora = datetime.now(TZ)
-        db.add(WaMensaje(conversacion_id=c.id, direccion="out", autor="admin", tipo="text",
-                         texto=payload.texto, estado="enviado", corregido_por=user.email))
+        db.add(
+            WaMensaje(
+                conversacion_id=c.id,
+                direccion="out",
+                autor="admin",
+                tipo="text",
+                texto=payload.texto,
+                estado="enviado",
+                corregido_por=user.email,
+            )
+        )
         c.ultimo_mensaje_at = ahora
         c.necesita_humano = False
         if c.modo != "humano":
@@ -485,12 +731,26 @@ async def responder_admin(conv_id: uuid.UUID, payload: TextoIn, db: DBSession, u
         wa_id = await wa.enviar_texto(c.telefono, payload.texto)
     except wa.WhatsAppError as exc:
         fuera = "131047" in exc.cuerpo or "24" in exc.cuerpo and "hour" in exc.cuerpo
-        raise HTTPException(409, "Pasaron más de 24 horas desde el último mensaje del cliente: escríbele desde el celular."
-                            if fuera else f"WhatsApp no lo aceptó: {exc.cuerpo[:200]}") from exc
+        raise HTTPException(
+            409,
+            "Pasaron más de 24 horas desde el último mensaje del cliente: escríbele desde el celular."
+            if fuera
+            else f"WhatsApp no lo aceptó: {exc.cuerpo[:200]}",
+        ) from exc
     aj = await agente.ajustes(db)
     ahora = datetime.now(TZ)
-    db.add(WaMensaje(conversacion_id=c.id, wa_id=wa_id, direccion="out", autor="admin", tipo="text",
-                     texto=payload.texto, estado="enviado", corregido_por=user.email))
+    db.add(
+        WaMensaje(
+            conversacion_id=c.id,
+            wa_id=wa_id,
+            direccion="out",
+            autor="admin",
+            tipo="text",
+            texto=payload.texto,
+            estado="enviado",
+            corregido_por=user.email,
+        )
+    )
     c.ultimo_mensaje_at = ahora
     c.necesita_humano = False
     if c.modo != "humano":
@@ -539,7 +799,9 @@ class CorreccionIn(BaseModel):
 
 
 @router.post("/mensajes/{msj_id}/corregir")
-async def corregir(msj_id: uuid.UUID, payload: CorreccionIn, db: DBSession, user: CurrentUser) -> dict:
+async def corregir(
+    msj_id: uuid.UUID, payload: CorreccionIn, db: DBSession, user: CurrentUser
+) -> dict:
     """Diego dice cómo debió responder. Si escribe una regla, el agente la aprende ya."""
     m = await db.get(WaMensaje, msj_id)
     if not m or m.autor != "agente":
@@ -564,8 +826,16 @@ class ReglaIn(BaseModel):
 @router.get("/reglas")
 async def reglas(db: DBSession) -> list[dict]:
     filas = (await db.execute(select(WaRegla).order_by(WaRegla.created_at.desc()))).scalars().all()
-    return [{"id": str(r.id), "texto": r.texto, "activa": r.activa, "creada_por": r.creada_por,
-             "created_at": r.created_at.isoformat()} for r in filas]
+    return [
+        {
+            "id": str(r.id),
+            "texto": r.texto,
+            "activa": r.activa,
+            "creada_por": r.creada_por,
+            "created_at": r.created_at.isoformat(),
+        }
+        for r in filas
+    ]
 
 
 @router.post("/reglas")
@@ -604,8 +874,12 @@ class AprenderIn(BaseModel):
 async def aprender_de_la_bandeja(payload: AprenderIn, db: DBSession, user: CurrentUser) -> dict:
     texto = await agente.texto_de_la_bandeja(db, payload.dias)
     if len(texto) < 200:
-        raise HTTPException(409, "Todavía no hay suficientes chats donde hayas contestado tú en esos días.")
-    reglas = await agente.aprender(db, texto, f"aprendizaje (bandeja {payload.dias} días) · {user.email}")
+        raise HTTPException(
+            409, "Todavía no hay suficientes chats donde hayas contestado tú en esos días."
+        )
+    reglas = await agente.aprender(
+        db, texto, f"aprendizaje (bandeja {payload.dias} días) · {user.email}"
+    )
     return {"propuestas": reglas}
 
 
@@ -649,8 +923,13 @@ class AjustesIn(BaseModel):
 
 @router.get("/ajustes")
 async def ver_ajustes(db: DBSession) -> dict:
-    return {**await agente.ajustes(db), "conectado": wa.esta_configurado(), "modelo": agente.MODELO,
-            "mensajes_mes": await mensajes_del_mes(db), "gratis_mes": GRATIS_MES}
+    return {
+        **await agente.ajustes(db),
+        "conectado": wa.esta_configurado(),
+        "modelo": agente.MODELO,
+        "mensajes_mes": await mensajes_del_mes(db),
+        "gratis_mes": GRATIS_MES,
+    }
 
 
 @router.put("/ajustes", dependencies=[Depends(require_permission("admin"))])
@@ -662,14 +941,21 @@ async def guardar_ajustes(payload: AjustesIn, db: DBSession) -> dict:
             d = "57" + d
         if len(d) >= 11:
             numeros.append(d)
-    pares = [("modo", payload.modo), ("numeros_prueba", numeros), ("horas_pausa", payload.horas_pausa)]
+    pares = [
+        ("modo", payload.modo),
+        ("numeros_prueba", numeros),
+        ("horas_pausa", payload.horas_pausa),
+    ]
     if payload.modo_web:
         pares.append(("modo_web", payload.modo_web))
     for clave, valor in pares:
-        await db.execute(text(
-            "INSERT INTO wa.ajustes (clave, valor, updated_at) VALUES (:c, CAST(:v AS jsonb), now()) "
-            "ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, updated_at = now()"),
-            {"c": clave, "v": json.dumps(valor)})
+        await db.execute(
+            text(
+                "INSERT INTO wa.ajustes (clave, valor, updated_at) VALUES (:c, CAST(:v AS jsonb), now()) "
+                "ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, updated_at = now()"
+            ),
+            {"c": clave, "v": json.dumps(valor)},
+        )
     await db.commit()
     return await ver_ajustes(db)
 
@@ -681,10 +967,13 @@ class CierreIn(BaseModel):
 
 
 async def _guardar_cierres(db, lista: list[dict]) -> None:
-    await db.execute(text(
-        "INSERT INTO wa.ajustes (clave, valor, updated_at) VALUES ('dias_cerrados', CAST(:v AS jsonb), now()) "
-        "ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, updated_at = now()"),
-        {"v": json.dumps(sorted(lista, key=lambda x: x["fecha"]), ensure_ascii=False)})
+    await db.execute(
+        text(
+            "INSERT INTO wa.ajustes (clave, valor, updated_at) VALUES ('dias_cerrados', CAST(:v AS jsonb), now()) "
+            "ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, updated_at = now()"
+        ),
+        {"v": json.dumps(sorted(lista, key=lambda x: x["fecha"]), ensure_ascii=False)},
+    )
     await db.commit()
 
 
@@ -696,9 +985,14 @@ async def calendario_ver(db: DBSession) -> dict:
     propios = await cal.cerrados_por_diego(db)
     fest = {**cal.festivos(hoy.year), **cal.festivos(hoy.year + 1)}
     return {
-        "festivos": [{"fecha": d.isoformat(), "nombre": n} for d, n in sorted(fest.items())
-                     if hoy <= d <= hoy + timedelta(days=200)],
-        "cerrados": [{"fecha": d.isoformat(), "motivo": m} for d, m in sorted(propios.items()) if d >= hoy],
+        "festivos": [
+            {"fecha": d.isoformat(), "nombre": n}
+            for d, n in sorted(fest.items())
+            if hoy <= d <= hoy + timedelta(days=200)
+        ],
+        "cerrados": [
+            {"fecha": d.isoformat(), "motivo": m} for d, m in sorted(propios.items()) if d >= hoy
+        ],
         "hoy": hoy.isoformat(),
         "hoy_cerrado": await cal.motivo_cierre(db, hoy),
         "proximo_abierto": (await cal.proximo_abierto(db, hoy)).isoformat(),
@@ -717,8 +1011,14 @@ async def calendario_cerrar(payload: CierreIn, db: DBSession) -> dict:
         raise HTTPException(422, "Fecha inválida") from exc
     propios = await cal.cerrados_por_diego(db)
     propios[f] = payload.motivo.strip() or "Cerrado"
-    await _guardar_cierres(db, [{"fecha": d.isoformat(), "motivo": m} for d, m in propios.items()
-                                if d >= datetime.now(TZ).date() - timedelta(days=7)])
+    await _guardar_cierres(
+        db,
+        [
+            {"fecha": d.isoformat(), "motivo": m}
+            for d, m in propios.items()
+            if d >= datetime.now(TZ).date() - timedelta(days=7)
+        ],
+    )
     return await calendario_ver(db)
 
 
@@ -727,7 +1027,14 @@ async def calendario_abrir(fecha: str, db: DBSession) -> dict:
     from app.services import calendario as cal
 
     propios = await cal.cerrados_por_diego(db)
-    await _guardar_cierres(db, [{"fecha": d.isoformat(), "motivo": m} for d, m in propios.items() if d.isoformat() != fecha])
+    await _guardar_cierres(
+        db,
+        [
+            {"fecha": d.isoformat(), "motivo": m}
+            for d, m in propios.items()
+            if d.isoformat() != fecha
+        ],
+    )
     return await calendario_ver(db)
 
 
@@ -742,8 +1049,16 @@ async def simular(payload: SimularIn, db: DBSession, user: CurrentUser) -> dict:
     """Escribe como si fueras un cliente. El agente responde aquí mismo: no sale nada
     por WhatsApp y `crear_pedido` solo calcula, no guarda."""
     conv = await _conversacion(db, f"sim{payload.chat}", "Simulador")
-    db.add(WaMensaje(conversacion_id=conv.id, direccion="in", autor="cliente", tipo="text",
-                     texto=payload.texto, estado="recibido"))
+    db.add(
+        WaMensaje(
+            conversacion_id=conv.id,
+            direccion="in",
+            autor="cliente",
+            tipo="text",
+            texto=payload.texto,
+            estado="recibido",
+        )
+    )
     conv.ultimo_entrante_at = conv.ultimo_mensaje_at = datetime.now(TZ)
     await db.flush()
     m = await agente.responder(db, conv, enviar=False)
@@ -752,7 +1067,9 @@ async def simular(payload: SimularIn, db: DBSession, user: CurrentUser) -> dict:
 
 @router.delete("/simular/{chat}")
 async def reiniciar_simulador(chat: str, db: DBSession) -> dict:
-    await db.execute(text("DELETE FROM wa.conversaciones WHERE telefono = :t"), {"t": f"sim{chat[:8]}"})
+    await db.execute(
+        text("DELETE FROM wa.conversaciones WHERE telefono = :t"), {"t": f"sim{chat[:8]}"}
+    )
     await db.commit()
     return {"ok": True}
 
@@ -767,9 +1084,12 @@ def _vencido(p: dict, ahora: datetime) -> bool:
 
 
 _QUE_HACER = {
-    "disponibilidad": "Revisa si ya hay y confírmale.", "encargo": "Pídelo al proveedor y dile cuándo llega.",
-    "despacho": "Despáchalo o dile a qué hora sale.", "precio": "Dale el precio que quedaste de confirmar.",
-    "cita": "Confírmale el día y la hora.", "cobro": "Mándale los medios de pago o confirma el comprobante.",
+    "disponibilidad": "Revisa si ya hay y confírmale.",
+    "encargo": "Pídelo al proveedor y dile cuándo llega.",
+    "despacho": "Despáchalo o dile a qué hora sale.",
+    "precio": "Dale el precio que quedaste de confirmar.",
+    "cita": "Confírmale el día y la hora.",
+    "cobro": "Mándale los medios de pago o confirma el comprobante.",
     "otro": "Abre el chat y cierra lo que quedó prometido.",
 }
 
@@ -785,19 +1105,39 @@ def _prioridad(p: dict, ahora: datetime) -> tuple[int, str, str]:
         if p.get("pospuesto") and p["pospuesto"] > hoy:
             return 3, "lo dejaste para después", sug
         if p.get("para") and p["para"] <= hoy:
-            return 1, "dijo que confirmaba para hoy" if p["para"] == hoy else "ya pasó el día en que iba a confirmar", sug
+            return (
+                1,
+                "dijo que confirmaba para hoy"
+                if p["para"] == hoy
+                else "ya pasó el día en que iba a confirmar",
+                sug,
+            )
         if 20 <= horas <= 96:
             return 2, "buen momento para rescatar la venta (ya pasó un día)", sug
-        return 3, "acaba de quedar en confirmar: dale tiempo" if horas < 20 else "lleva más de 4 días sin volver", sug
+        return (
+            3,
+            "acaba de quedar en confirmar: dale tiempo"
+            if horas < 20
+            else "lleva más de 4 días sin volver",
+            sug,
+        )
     sug = sug or _QUE_HACER.get(p.get("tipo") or "otro", _QUE_HACER["otro"])
     if p.get("pospuesto") and p["pospuesto"] > hoy:
         return 3, "lo dejaste para mañana", sug
     if p.get("proveedor"):
         return 3, "es un proveedor, no un cliente", sug
     if pend.vigilado(p):
-        return 3, "esperando a que llegue: te aviso apenas entre a la tienda", "No hay que hacer nada todavía."
+        return (
+            3,
+            "esperando a que llegue: te aviso apenas entre a la tienda",
+            "No hay que hacer nada todavía.",
+        )
     if p.get("listo"):
-        return 1, "ya llegó a la tienda lo que espera", p.get("sugerencia") or "Ya llegó: escríbele y ofrécele enviárselo."
+        return (
+            1,
+            "ya llegó a la tienda lo que espera",
+            p.get("sugerencia") or "Ya llegó: escríbele y ofrécele enviárselo.",
+        )
     if p.get("urgente"):
         return 1, "el cliente insistió, ya pagó o es urgente", sug
     para = p.get("pospuesto") or p.get("para")
@@ -815,9 +1155,13 @@ def _prioridad(p: dict, ahora: datetime) -> tuple[int, str, str]:
 @router.get("/pendientes")
 async def por_cumplir(db: DBSession) -> dict:
     ahora = datetime.now(TZ)
-    filas = (await db.execute(select(WaConversacion, Customer.full_name)
-                              .outerjoin(Customer, Customer.id == WaConversacion.customer_id)
-                              .where(WaConversacion.datos.has_key("pendiente")))).all()  # noqa: W601
+    filas = (
+        await db.execute(
+            select(WaConversacion, Customer.full_name)
+            .outerjoin(Customer, Customer.id == WaConversacion.customer_id)
+            .where(WaConversacion.datos.has_key("pendiente"))
+        )
+    ).all()
     prometidos, seguimiento = [], []
     for c, nombre in filas:
         p = (c.datos or {}).get("pendiente") or {}
@@ -825,28 +1169,52 @@ async def por_cumplir(db: DBSession) -> dict:
             continue
         fila = {**_conv_out(c, nombre), "pendiente": p, "vencido": _vencido(p, ahora)}
         (seguimiento if p.get("quien") == "cliente" else prometidos).append(fila)
-    clave = lambda f: (not f["vencido"], f["pendiente"].get("pospuesto") or f["pendiente"].get("para") or "9999",  # noqa: E731
-                       f["pendiente"]["desde"])
+
+    def clave(f):
+        return (
+            not f["vencido"],
+            f["pendiente"].get("pospuesto") or f["pendiente"].get("para") or "9999",
+            f["pendiente"]["desde"],
+        )
+
     prometidos.sort(key=clave)
     seguimiento.sort(key=lambda f: f["pendiente"]["desde"])
 
     # Te escribieron y nadie contestó: el último mensaje del chat es del cliente, hace
     # más de 10 min (el agente, si atendiera, ya habría contestado) y no es un "gracias".
     desde = ahora - timedelta(days=7)
-    sub = (select(WaMensaje.conversacion_id, WaMensaje.direccion, WaMensaje.tipo, WaMensaje.texto,
-                  WaMensaje.created_at,
-                  func.row_number().over(partition_by=WaMensaje.conversacion_id,
-                                         order_by=WaMensaje.created_at.desc()).label("n"))
-           # un ❤️ o un sticker del cliente no pide respuesta; los de la tienda sí cuentan como respuesta
-           .where(WaMensaje.created_at >= desde,
-                  ~((WaMensaje.direccion == "in") & WaMensaje.tipo.in_(("reaction", "sticker")))).subquery())
-    ult = (await db.execute(select(WaConversacion, Customer.full_name, sub.c.tipo, sub.c.texto, sub.c.created_at)
-                            .join(sub, (sub.c.conversacion_id == WaConversacion.id) & (sub.c.n == 1))
-                            .outerjoin(Customer, Customer.id == WaConversacion.customer_id)
-                            .where(sub.c.direccion == "in", sub.c.created_at < ahora - timedelta(minutes=10),
-                                   WaConversacion.canal == "whatsapp",
-                                   ~WaConversacion.telefono.startswith("sim"))
-                            .order_by(sub.c.created_at))).all()
+    sub = (
+        select(
+            WaMensaje.conversacion_id,
+            WaMensaje.direccion,
+            WaMensaje.tipo,
+            WaMensaje.texto,
+            WaMensaje.created_at,
+            func.row_number()
+            .over(partition_by=WaMensaje.conversacion_id, order_by=WaMensaje.created_at.desc())
+            .label("n"),
+        )
+        # un ❤️ o un sticker del cliente no pide respuesta; los de la tienda sí cuentan como respuesta
+        .where(
+            WaMensaje.created_at >= desde,
+            ~((WaMensaje.direccion == "in") & WaMensaje.tipo.in_(("reaction", "sticker"))),
+        )
+        .subquery()
+    )
+    ult = (
+        await db.execute(
+            select(WaConversacion, Customer.full_name, sub.c.tipo, sub.c.texto, sub.c.created_at)
+            .join(sub, (sub.c.conversacion_id == WaConversacion.id) & (sub.c.n == 1))
+            .outerjoin(Customer, Customer.id == WaConversacion.customer_id)
+            .where(
+                sub.c.direccion == "in",
+                sub.c.created_at < ahora - timedelta(minutes=10),
+                WaConversacion.canal == "whatsapp",
+                ~WaConversacion.telefono.startswith("sim"),
+            )
+            .order_by(sub.c.created_at)
+        )
+    ).all()
     sin_responder = []
     for c, nombre, tipo, texto, at in ult:
         if (c.datos or {}).get("tipo", "cliente") != "cliente":
@@ -862,28 +1230,59 @@ async def por_cumplir(db: DBSession) -> dict:
         rev = (c.datos or {}).get("pendiente_revisado")
         if (rev and datetime.fromisoformat(rev) >= at) or ahora - at > timedelta(hours=48):
             continue
-        sin_responder.append({**_conv_out(c, nombre), "espera_desde": at.isoformat(),
-                              "texto": (texto or f"[{tipo}]")[:200]})
-    ventas = [{**_conv_out(c, n)} for c, n in (await db.execute(
-        select(WaConversacion, Customer.full_name).outerjoin(Customer, Customer.id == WaConversacion.customer_id)
-        .where(WaConversacion.datos.has_key("ventas_sin_cliente")))).all()  # noqa: W601
-        if (c.datos or {}).get("ventas_sin_cliente")]
+        sin_responder.append(
+            {
+                **_conv_out(c, nombre),
+                "espera_desde": at.isoformat(),
+                "texto": (texto or f"[{tipo}]")[:200],
+            }
+        )
+    ventas = [
+        {**_conv_out(c, n)}
+        for c, n in (
+            await db.execute(
+                select(WaConversacion, Customer.full_name)
+                .outerjoin(Customer, Customer.id == WaConversacion.customer_id)
+                .where(WaConversacion.datos.has_key("ventas_sin_cliente"))
+            )
+        ).all()
+        if (c.datos or {}).get("ventas_sin_cliente")
+    ]
     # Una sola lista: primero lo que hay que atender ya, y dentro de cada prioridad del más
     # antiguo al más nuevo (Diego, 3-dic: "no que me queden revueltos… por prioridad y sugerencia").
     lista = []
     for f in prometidos + seguimiento:
         pr, motivo, sug = _prioridad(f["pendiente"], ahora)
-        lista.append({**f, "clase": "seguimiento" if f["pendiente"].get("quien") == "cliente" else "prometido",
-                      "prioridad": pr, "motivo": motivo, "sugerencia": sug, "espera_desde": f["pendiente"]["desde"]})
+        lista.append(
+            {
+                **f,
+                "clase": "seguimiento" if f["pendiente"].get("quien") == "cliente" else "prometido",
+                "prioridad": pr,
+                "motivo": motivo,
+                "sugerencia": sug,
+                "espera_desde": f["pendiente"]["desde"],
+            }
+        )
     for f in sin_responder:
         horas = (ahora - datetime.fromisoformat(f["espera_desde"])).total_seconds() / 3600
         # de noche o en domingo nadie contesta: lo de anoche es para hoy, no una emergencia de 14 horas
-        lista.append({**f, "clase": "sin_responder", "prioridad": 1,
-                      "motivo": f"te escribió y nadie le ha contestado ({'más de un día' if horas > 24 else 'hoy' if horas < 12 else 'desde ayer'})",
-                      "sugerencia": "Contéstale: es una venta que está esperando."})
+        lista.append(
+            {
+                **f,
+                "clase": "sin_responder",
+                "prioridad": 1,
+                "motivo": f"te escribió y nadie le ha contestado ({'más de un día' if horas > 24 else 'hoy' if horas < 12 else 'desde ayer'})",
+                "sugerencia": "Contéstale: es una venta que está esperando.",
+            }
+        )
     lista.sort(key=lambda f: (f["prioridad"], datetime.fromisoformat(f["espera_desde"])))
-    return {"prometidos": prometidos, "seguimiento": seguimiento, "sin_responder": sin_responder,
-            "ventas_sin_cliente": ventas, "lista": lista}
+    return {
+        "prometidos": prometidos,
+        "seguimiento": seguimiento,
+        "sin_responder": sin_responder,
+        "ventas_sin_cliente": ventas,
+        "lista": lista,
+    }
 
 
 class PendienteIn(BaseModel):
@@ -893,7 +1292,9 @@ class PendienteIn(BaseModel):
 
 
 @router.post("/conversaciones/{conv_id}/pendiente")
-async def marcar_pendiente(conv_id: uuid.UUID, payload: PendienteIn, db: DBSession, user: CurrentUser) -> dict:
+async def marcar_pendiente(
+    conv_id: uuid.UUID, payload: PendienteIn, db: DBSession, user: CurrentUser
+) -> dict:
     """Cumplido · Mañana · No era (la IA leyó mal) · Anotar (a la IA se le pasó).
     Todo queda en la bitácora; "no era" y "anotar" se vuelven ejemplos para la IA."""
     from sqlalchemy.orm.attributes import flag_modified
@@ -906,16 +1307,34 @@ async def marcar_pendiente(conv_id: uuid.UUID, payload: PendienteIn, db: DBSessi
     if payload.accion == "anotar":
         if not (payload.que or "").strip():
             raise HTTPException(422, "Escribe qué quedó pendiente.")
-        datos["pendiente"] = {"quien": "tienda", "que": payload.que.strip(), "para": None, "tipo": "otro",
-                              "desde": ahora.isoformat(), "pospuesto": None, "manual": True}
+        datos["pendiente"] = {
+            "quien": "tienda",
+            "que": payload.que.strip(),
+            "para": None,
+            "tipo": "otro",
+            "desde": ahora.isoformat(),
+            "pospuesto": None,
+            "manual": True,
+        }
         await pend.evento(db, c.id, "anotado", payload.que.strip(), contexto=ctx, por=user.email)
     elif not p:
         raise HTTPException(409, "Este chat no tiene nada pendiente.")
     elif payload.accion in ("cumplido", "no_era"):
-        datos["pendiente_cerrado"] = {"que": p.get("que"), "at": ahora.isoformat(), "como": payload.accion}
+        datos["pendiente_cerrado"] = {
+            "que": p.get("que"),
+            "at": ahora.isoformat(),
+            "como": payload.accion,
+        }
         datos.pop("pendiente", None)
-        await pend.evento(db, c.id, payload.accion, p.get("que"), motivo=payload.motivo,
-                          contexto=ctx if payload.accion == "no_era" else None, por=user.email)
+        await pend.evento(
+            db,
+            c.id,
+            payload.accion,
+            p.get("que"),
+            motivo=payload.motivo,
+            contexto=ctx if payload.accion == "no_era" else None,
+            por=user.email,
+        )
     else:
         datos["pendiente"] = {**p, "pospuesto": (ahora.date() + timedelta(days=1)).isoformat()}
         await pend.evento(db, c.id, "manana", p.get("que"), por=user.email)
@@ -930,49 +1349,96 @@ async def control(db: DBSession, dias: int = 30) -> dict:
     """Cuánto gasta la IA (medido con los tokens que devuelve Anthropic) y qué tan bien
     lee los pendientes (con lo que Diego corrige)."""
     dias = max(1, min(dias, 365))
-    gasto = (await db.execute(text("""
+    gasto = (
+        (
+            await db.execute(
+                text("""
         SELECT tarea, count(*) AS llamadas, sum(entrada + cache_lee + cache_escribe) AS entrada, sum(salida) AS salida,
                sum(usd) AS usd,
                sum(usd) FILTER (WHERE at >= date_trunc('day', now() AT TIME ZONE 'America/Bogota') AT TIME ZONE 'America/Bogota') AS usd_hoy,
                count(*) FILTER (WHERE at >= date_trunc('day', now() AT TIME ZONE 'America/Bogota') AT TIME ZONE 'America/Bogota') AS llamadas_hoy
         FROM wa.uso_ia WHERE at >= now() - make_interval(days => :d) GROUP BY tarea ORDER BY usd DESC"""),
-        {"d": dias})).mappings().all()
-    por_dia = (await db.execute(text("""
+                {"d": dias},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    por_dia = (
+        (
+            await db.execute(
+                text("""
         SELECT to_char(at AT TIME ZONE 'America/Bogota', 'YYYY-MM-DD') AS dia, sum(usd) AS usd, count(*) AS llamadas
-        FROM wa.uso_ia WHERE at >= now() - make_interval(days => :d) GROUP BY 1 ORDER BY 1"""), {"d": dias})).mappings().all()
-    ev = dict((await db.execute(text("""
+        FROM wa.uso_ia WHERE at >= now() - make_interval(days => :d) GROUP BY 1 ORDER BY 1"""),
+                {"d": dias},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    ev = dict(
+        (
+            await db.execute(
+                text("""
         SELECT evento, count(*) FROM wa.pendientes_eventos WHERE at >= now() - make_interval(days => :d) GROUP BY 1"""),
-        {"d": dias})).all())
-    leidos = (await db.execute(text("""
+                {"d": dias},
+            )
+        ).all()
+    )
+    leidos = (
+        await db.execute(
+            text("""
         SELECT count(*) FROM wa.conversaciones WHERE canal = 'whatsapp' AND datos ? 'pendiente_revisado'
-          AND ultimo_mensaje_at >= now() - make_interval(days => :d)"""), {"d": dias})).scalar_one()
+          AND ultimo_mensaje_at >= now() - make_interval(days => :d)"""),
+            {"d": dias},
+        )
+    ).scalar_one()
     con_ia = next((g["llamadas"] for g in gasto if g["tarea"] == "pendientes"), 0)
-    sin_leer = (await db.execute(text("""
+    sin_leer = (
+        await db.execute(
+            text("""
         SELECT count(*) FROM wa.conversaciones c
         WHERE c.canal = 'whatsapp' AND c.telefono NOT LIKE 'sim%'
           AND coalesce(c.datos->>'tipo', 'cliente') IN ('cliente', 'proveedor')
           AND c.ultimo_mensaje_at < now() - interval '15 minutes'
           AND c.ultimo_mensaje_at > now() - interval '3 days'
           AND (c.datos->>'pendiente_revisado' IS NULL OR c.ultimo_mensaje_at > (c.datos->>'pendiente_revisado')::timestamptz
-               + interval '1 second')"""))).scalar_one()
-    audios = (await db.execute(text("""
+               + interval '1 second')""")
+        )
+    ).scalar_one()
+    audios = (
+        await db.execute(
+            text("""
         SELECT count(*) FILTER (WHERE texto IS NOT NULL), count(*) FROM wa.mensajes
-        WHERE tipo = 'audio' AND created_at >= now() - make_interval(days => :d)"""), {"d": dias})).one()
+        WHERE tipo = 'audio' AND created_at >= now() - make_interval(days => :d)"""),
+            {"d": dias},
+        )
+    ).one()
     detectados = ev.get("detectado", 0) + ev.get("anotado", 0)
     malos = ev.get("no_era", 0) + ev.get("anotado", 0)
     return {
         "dias": dias,
-        "gasto": [{k: (float(v) if k.startswith("usd") and v is not None else v) for k, v in g.items()} for g in gasto],
+        "gasto": [
+            {k: (float(v) if k.startswith("usd") and v is not None else v) for k, v in g.items()}
+            for g in gasto
+        ],
         "usd_total": float(sum(g["usd"] or 0 for g in gasto)),
         "usd_hoy": float(sum(g["usd_hoy"] or 0 for g in gasto)),
-        "por_dia": [{"dia": d["dia"], "usd": float(d["usd"]), "llamadas": d["llamadas"]} for d in por_dia],
+        "por_dia": [
+            {"dia": d["dia"], "usd": float(d["usd"]), "llamadas": d["llamadas"]} for d in por_dia
+        ],
         "precios": "Haiku 5.5: US$0,10 entrada / US$0,50 salida por millón de tokens (hasta 100.000 de prompt). "
-                   "Sonnet 5.5 (solo el examen): US$2 / US$10. Tabla oficial de Anthropic, 30-nov-2026.",
+        "Sonnet 5.5 (solo el examen): US$2 / US$10. Tabla oficial de Anthropic, 30-nov-2026.",
         "pendientes": {
-            "eventos": ev, "detectados": detectados, "errores": malos,
+            "eventos": ev,
+            "detectados": detectados,
+            "errores": malos,
             "acierto": round(100 * (1 - malos / detectados), 1) if detectados else None,
-            "chats_leidos": leidos, "lecturas_con_ia": con_ia, "chats_sin_leer": sin_leer,
-            "audios_transcritos": audios[0], "audios": audios[1],
+            "chats_leidos": leidos,
+            "lecturas_con_ia": con_ia,
+            "chats_sin_leer": sin_leer,
+            "audios_transcritos": audios[0],
+            "audios": audios[1],
         },
     }
 
@@ -982,9 +1448,14 @@ async def revisar_pendientes(user: CurrentUser, db: DBSession) -> dict:
     """Relee TODOS los chats de la semana y los que tienen algo abierto, transcribe las
     notas de voz y lo cruza con ventas, pedidos, citas, compras y existencias. Corre por
     detrás; el resumen queda en /pendientes/revision."""
-    actual = (await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'pendientes_revision'"))).scalar()
-    if actual and actual.get("estado") == "leyendo" and \
-            datetime.now(TZ) - datetime.fromisoformat(actual["inicio"]) < timedelta(minutes=15):
+    actual = (
+        await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'pendientes_revision'"))
+    ).scalar()
+    if (
+        actual
+        and actual.get("estado") == "leyendo"
+        and datetime.now(TZ) - datetime.fromisoformat(actual["inicio"]) < timedelta(minutes=15)
+    ):
         return {"ok": True, "ya_estaba": True}
     _lanzar(pend.revisar_todos(7, forzar=True, por=user.email))
     return {"ok": True}
@@ -992,7 +1463,9 @@ async def revisar_pendientes(user: CurrentUser, db: DBSession) -> dict:
 
 @router.get("/pendientes/revision")
 async def ultima_revision(db: DBSession) -> dict:
-    return (await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'pendientes_revision'"))).scalar() or {}
+    return (
+        await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'pendientes_revision'"))
+    ).scalar() or {}
 
 
 # ── Jerga: cómo le dicen a los productos ────────────────────────────────────
@@ -1004,30 +1477,54 @@ class JergaIn(BaseModel):
 
 @router.get("/jerga")
 async def ver_jerga(db: DBSession) -> list[dict]:
-    return (await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'jerga'"))).scalar() or []
+    return (
+        await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'jerga'"))
+    ).scalar() or []
 
 
 async def _guardar_jerga(db, lista: list[dict]) -> None:
-    await db.execute(text("""INSERT INTO wa.ajustes (clave, valor) VALUES ('jerga', CAST(:v AS jsonb))
-        ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor"""), {"v": json.dumps(lista, ensure_ascii=False)})
+    await db.execute(
+        text("""INSERT INTO wa.ajustes (clave, valor) VALUES ('jerga', CAST(:v AS jsonb))
+        ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor"""),
+        {"v": json.dumps(lista, ensure_ascii=False)},
+    )
     await db.commit()
 
 
 @router.post("/jerga")
 async def ensenar_jerga(payload: JergaIn, db: DBSession, user: CurrentUser) -> list[dict]:
-    """"Las carnitas son comida húmeda Pro Plan". Si es solo para un contacto, se guarda con
+    """ "Las carnitas son comida húmeda Pro Plan". Si es solo para un contacto, se guarda con
     su chat. Lo usan el agente, la lectura de pendientes y la búsqueda del producto."""
-    lista = [j for j in await ver_jerga(db) if not (j["dice"].lower() == payload.dice.strip().lower()
-             and j.get("conversacion_id") == (str(payload.conversacion_id) if payload.conversacion_id else None))]
-    lista.append({"dice": payload.dice.strip(), "es": payload.es.strip(),
-                  "conversacion_id": str(payload.conversacion_id) if payload.conversacion_id else None,
-                  "por": user.email, "at": datetime.now(TZ).isoformat()})
+    lista = [
+        j
+        for j in await ver_jerga(db)
+        if not (
+            j["dice"].lower() == payload.dice.strip().lower()
+            and j.get("conversacion_id")
+            == (str(payload.conversacion_id) if payload.conversacion_id else None)
+        )
+    ]
+    lista.append(
+        {
+            "dice": payload.dice.strip(),
+            "es": payload.es.strip(),
+            "conversacion_id": str(payload.conversacion_id) if payload.conversacion_id else None,
+            "por": user.email,
+            "at": datetime.now(TZ).isoformat(),
+        }
+    )
     await _guardar_jerga(db, lista)
     if payload.conversacion_id:
         c = await db.get(WaConversacion, payload.conversacion_id)
         if c:
-            await pend.evento(db, c.id, "anotado", f"jerga: «{payload.dice}» = {payload.es}", por=user.email,
-                              contexto=await pend.contexto_del_chat(db, c.id))
+            await pend.evento(
+                db,
+                c.id,
+                "anotado",
+                f"jerga: «{payload.dice}» = {payload.es}",
+                por=user.email,
+                contexto=await pend.contexto_del_chat(db, c.id),
+            )
             await db.commit()
             _lanzar(_releer(c.id))
     return lista
@@ -1054,25 +1551,62 @@ async def borrar_jerga(i: int, db: DBSession) -> list[dict]:
 @router.get("/sombra")
 async def ver_sombra(db: DBSession, dias: int = 7, filtro: str = "todas") -> dict:
     dias = max(1, min(dias, 90))
-    est = dict((await db.execute(text("""
+    est = dict(
+        (
+            await db.execute(
+                text("""
         SELECT coalesce(veredicto, 'esperando'), count(*) FROM wa.sombra
-        WHERE at_cliente > now() - make_interval(days => :d) GROUP BY 1"""), {"d": dias})).all())
-    mejor = dict((await db.execute(text("""
+        WHERE at_cliente > now() - make_interval(days => :d) GROUP BY 1"""),
+                {"d": dias},
+            )
+        ).all()
+    )
+    mejor = dict(
+        (
+            await db.execute(
+                text("""
         SELECT mejor, count(*) FROM wa.sombra WHERE at_cliente > now() - make_interval(days => :d)
-          AND veredicto IN ('igual', 'parecida', 'distinta', 'paso_bien') GROUP BY 1"""), {"d": dias})).all())
-    errores = (await db.execute(text("""
+          AND veredicto IN ('igual', 'parecida', 'distinta', 'paso_bien') GROUP BY 1"""),
+                {"d": dias},
+            )
+        ).all()
+    )
+    errores = (
+        await db.execute(
+            text("""
         SELECT count(*) FROM wa.sombra WHERE at_cliente > now() - make_interval(days => :d) AND error_angela IS NOT NULL"""),
-        {"d": dias})).scalar_one()
-    cal = dict((await db.execute(text("""
+            {"d": dias},
+        )
+    ).scalar_one()
+    cal = dict(
+        (
+            await db.execute(
+                text("""
         SELECT calificacion_diego, count(*) FROM wa.sombra WHERE at_cliente > now() - make_interval(days => :d)
-          AND calificacion_diego IS NOT NULL GROUP BY 1"""), {"d": dias})).all())
-    catalogo = (await db.execute(text("""
+          AND calificacion_diego IS NOT NULL GROUP BY 1"""),
+                {"d": dias},
+            )
+        ).all()
+    )
+    catalogo = (
+        await db.execute(
+            text("""
         SELECT count(*) FROM wa.sombra WHERE at_cliente > now() - make_interval(days => :d) AND catalogo_vs_diego IS NOT NULL"""),
-        {"d": dias})).scalar_one()
-    cond = {"todas": "veredicto IS DISTINCT FROM 'reemplazado'", "catalogo": "catalogo_vs_diego IS NOT NULL", "distintas": "veredicto = 'distinta'",
-            "errores": "error_angela IS NOT NULL", "sin_respuesta": "veredicto = 'sin_respuesta'",
-            "esperando": "veredicto IS NULL"}.get(filtro, "TRUE")
-    filas = (await db.execute(text(f"""
+            {"d": dias},
+        )
+    ).scalar_one()
+    cond = {
+        "todas": "veredicto IS DISTINCT FROM 'reemplazado'",
+        "catalogo": "catalogo_vs_diego IS NOT NULL",
+        "distintas": "veredicto = 'distinta'",
+        "errores": "error_angela IS NOT NULL",
+        "sin_respuesta": "veredicto = 'sin_respuesta'",
+        "esperando": "veredicto IS NULL",
+    }.get(filtro, "TRUE")
+    filas = (
+        (
+            await db.execute(
+                text(f"""
         SELECT s.id, s.conversacion_id::text AS conversacion_id, s.at_cliente, s.borrador, s.herramientas, s.respuesta_real,
                s.veredicto, s.mejor, s.error_angela, s.leccion, s.calificacion_diego, s.catalogo_vs_diego,
                coalesce(c.datos->>'contacto', cu.full_name, c.nombre_perfil, c.telefono) AS nombre,
@@ -1082,36 +1616,92 @@ async def ver_sombra(db: DBSession, dias: int = 7, filtro: str = "todas") -> dic
         FROM wa.sombra s JOIN wa.conversaciones c ON c.id = s.conversacion_id
         LEFT JOIN crm.customers cu ON cu.id = c.customer_id
         WHERE s.at_cliente > now() - make_interval(days => :d) AND {cond}
-        ORDER BY s.at_cliente DESC LIMIT 120"""), {"d": dias})).mappings().all()
+        ORDER BY s.at_cliente DESC LIMIT 120"""),
+                {"d": dias},
+            )
+        )
+        .mappings()
+        .all()
+    )
     comparadas = sum(est.get(k, 0) for k in sombra.MEDIBLES)
     corridas = await sombra._ajuste(db, "examen_corridas")
-    por_dia = [{"dia": d, "comparadas": n, "parecido": round(100 * p / n, 1) if n else None}
-               for d, n, p in (await db.execute(text("""
+    por_dia = [
+        {"dia": d, "comparadas": n, "parecido": round(100 * p / n, 1) if n else None}
+        for d, n, p in (
+            await db.execute(
+                text("""
         SELECT to_char(at_cliente AT TIME ZONE 'America/Bogota', 'YYYY-MM-DD'),
                count(*) FILTER (WHERE veredicto IN ('igual', 'parecida', 'distinta', 'paso_bien')),
                count(*) FILTER (WHERE veredicto IN ('igual', 'parecida'))
         FROM wa.sombra WHERE at_cliente > now() - make_interval(days => :d) GROUP BY 1 ORDER BY 1"""),
-        {"d": max(dias, 14)})).all()]
+                {"d": max(dias, 14)},
+            )
+        ).all()
+    ]
     return {
-        "activa": await sombra.activa(db), "dias": dias, "estados": est, "mejor": mejor, "errores": errores,
-        "calificaciones": cal, "comparadas": comparadas, "catalogo": catalogo, "por_dia": por_dia,
-        "reglas_solas": (await db.execute(text(
-            "SELECT count(*) FROM wa.reglas WHERE activa AND creada_por LIKE '%aprendida sola%'"))).scalar_one(),
-        "parecido": round(100 * (est.get("igual", 0) + est.get("parecida", 0)) / comparadas, 1) if comparadas else None,
+        "activa": await sombra.activa(db),
+        "dias": dias,
+        "estados": est,
+        "mejor": mejor,
+        "errores": errores,
+        "calificaciones": cal,
+        "comparadas": comparadas,
+        "catalogo": catalogo,
+        "por_dia": por_dia,
+        "reglas_solas": (
+            await db.execute(
+                text(
+                    "SELECT count(*) FROM wa.reglas WHERE activa AND creada_por LIKE '%aprendida sola%'"
+                )
+            )
+        ).scalar_one(),
+        "parecido": round(100 * (est.get("igual", 0) + est.get("parecida", 0)) / comparadas, 1)
+        if comparadas
+        else None,
         # El examen fijo: siempre los mismos momentos reales, contestados con lo que el agente sabe ese día.
-        "examen": [{k: c.get(k) for k in ("fecha", "medibles", "copia", "acierto", "errores", "largo_agente",
-                                          "largo_ella", "emojis_agente", "emojis_ella", "corridas", "copia_min", "copia_max")}
-                   for c in (corridas if isinstance(corridas, list) else []) if c.get("etiqueta") == "diario"][-30:],
+        "examen": [
+            {
+                k: c.get(k)
+                for k in (
+                    "fecha",
+                    "medibles",
+                    "copia",
+                    "acierto",
+                    "errores",
+                    "largo_agente",
+                    "largo_ella",
+                    "emojis_agente",
+                    "emojis_ella",
+                    "corridas",
+                    "copia_min",
+                    "copia_max",
+                )
+            }
+            for c in (corridas if isinstance(corridas, list) else [])
+            if c.get("etiqueta") == "diario"
+        ][-30:],
         # Lo que sabe la tienda: hechos que la Angela real dijo en sus chats (sin el chat de origen).
         # Copiloto: lo que Angela envió desde un borrador, por tema. Con eso un tema se gana el
         # permiso de salir solo (todavía no sale nada solo).
-        "copiloto": [dict(x) for x in (await db.execute(text("""
+        "copiloto": [
+            dict(x)
+            for x in (
+                await db.execute(
+                    text("""
             SELECT coalesce(herramientas->>'tema', 'sin clasificar') AS tema,
                    count(*) FILTER (WHERE herramientas->'copiloto'->>'como' = 'tal_cual') AS tal_cual,
                    count(*) FILTER (WHERE herramientas->'copiloto'->>'como' = 'corregido') AS corregido
             FROM wa.sombra WHERE herramientas ? 'copiloto' AND at_cliente > now() - interval '30 days'
-            GROUP BY 1 ORDER BY 2 DESC, 3 DESC"""))).mappings().all()],
-        "saber": [{k: h.get(k) for k in ("t", "h", "f")} for h in (await sombra._ajuste(db, "saber") or [])],
+            GROUP BY 1 ORDER BY 2 DESC, 3 DESC""")
+                )
+            )
+            .mappings()
+            .all()
+        ],
+        "saber": [
+            {k: h.get(k) for k in ("t", "h", "f")}
+            for h in (await sombra._ajuste(db, "saber") or [])
+        ],
         "filas": [dict(f) | {"at_cliente": f["at_cliente"].isoformat()} for f in filas],
     }
 
@@ -1137,8 +1727,11 @@ class SombraOnIn(BaseModel):
 
 @router.put("/sombra")
 async def prender_sombra(payload: SombraOnIn, db: DBSession) -> dict:
-    await db.execute(text("""INSERT INTO wa.ajustes (clave, valor) VALUES ('sombra', CAST(:v AS jsonb))
-        ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor"""), {"v": json.dumps(payload.activa)})
+    await db.execute(
+        text("""INSERT INTO wa.ajustes (clave, valor) VALUES ('sombra', CAST(:v AS jsonb))
+        ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor"""),
+        {"v": json.dumps(payload.activa)},
+    )
     await db.commit()
     return {"activa": payload.activa}
 
@@ -1149,17 +1742,29 @@ class CalificarIn(BaseModel):
 
 
 @router.post("/sombra/{sid}/calificar")
-async def calificar_sombra(sid: int, payload: CalificarIn, db: DBSession, user: CurrentUser) -> dict:
+async def calificar_sombra(
+    sid: int, payload: CalificarIn, db: DBSession, user: CurrentUser
+) -> dict:
     """Diego dice si lo que Angela habría contestado estaba bien o mal. Si estaba mal y
     escribe cómo debía ser, queda como regla propuesta (pausada) para aprobar."""
-    fila = (await db.execute(text("SELECT borrador FROM wa.sombra WHERE id = :i"), {"i": sid})).first()
+    fila = (
+        await db.execute(text("SELECT borrador FROM wa.sombra WHERE id = :i"), {"i": sid})
+    ).first()
     if not fila:
         raise HTTPException(404, "No existe")
-    await db.execute(text("UPDATE wa.sombra SET calificacion_diego = :c WHERE id = :i"),
-                     {"c": payload.calificacion, "i": sid})
+    await db.execute(
+        text("UPDATE wa.sombra SET calificacion_diego = :c WHERE id = :i"),
+        {"c": payload.calificacion, "i": sid},
+    )
     if payload.calificacion == "mal" and (payload.nota or "").strip():
         texto = await agente.nota_a_regla(db, payload.nota, fila[0])
-        db.add(WaRegla(texto=texto[:1000], activa=True, creada_por=f"modo sombra (lo escribió Diego) · {user.email}"[:160]))
+        db.add(
+            WaRegla(
+                texto=texto[:1000],
+                activa=True,
+                creada_por=f"modo sombra (lo escribió Diego) · {user.email}"[:160],
+            )
+        )
     await db.commit()
     return {"ok": True}
 
@@ -1169,7 +1774,9 @@ class AsignarVentaIn(BaseModel):
 
 
 @router.post("/conversaciones/{conv_id}/asignar-venta")
-async def asignar_venta(conv_id: uuid.UUID, payload: AsignarVentaIn, db: DBSession, user: CurrentUser) -> dict:
+async def asignar_venta(
+    conv_id: uuid.UUID, payload: AsignarVentaIn, db: DBSession, user: CurrentUser
+) -> dict:
     """Un clic: la venta cuyo recibo se mandó por este chat queda a nombre de este cliente."""
     from sqlalchemy.orm.attributes import flag_modified
 
@@ -1178,8 +1785,15 @@ async def asignar_venta(conv_id: uuid.UUID, payload: AsignarVentaIn, db: DBSessi
     c = await _conv_o_404(db, conv_id)
     if not c.customer_id:
         raise HTTPException(409, "Este chat no está unido a un cliente del sistema.")
-    r = await asignar_cliente(payload.order_id, ClienteVentaIn(
-        customer_id=c.customer_id, motivo="Asignada desde el chat de WhatsApp (el recibo se mandó por ahí)"), db, user)
+    r = await asignar_cliente(
+        payload.order_id,
+        ClienteVentaIn(
+            customer_id=c.customer_id,
+            motivo="Asignada desde el chat de WhatsApp (el recibo se mandó por ahí)",
+        ),
+        db,
+        user,
+    )
     c = await _conv_o_404(db, conv_id)
     datos = dict(c.datos or {})
     quedan = [v for v in datos.get("ventas_sin_cliente") or [] if v["id"] != str(payload.order_id)]

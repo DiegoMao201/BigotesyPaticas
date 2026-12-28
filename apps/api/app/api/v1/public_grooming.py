@@ -35,7 +35,7 @@ router = APIRouter(prefix="/public/grooming", tags=["public"])
 
 DURACION = 120
 NOTA_WEB = "Reservó en la web (bigotesypaticas.com/peluqueria): 10% de descuento en el servicio."
-MAX_DIAS = 30               # hasta un mes adelante
+MAX_DIAS = 30  # hasta un mes adelante
 MAX_CITAS_POR_TELEFONO = 2  # citas futuras pendientes/confirmadas por número
 MAX_POR_IP_HORA = 20  # por si la IP llega agrupada detrás del proxy de la tienda
 
@@ -55,7 +55,10 @@ def _frenar_abuso(ip: str) -> None:
     while q and ahora - q[0] > 3600:
         q.popleft()
     if len(q) >= MAX_POR_IP_HORA:
-        raise HTTPException(status_code=429, detail="Demasiadas reservas seguidas. Escríbenos por WhatsApp, por favor.")
+        raise HTTPException(
+            status_code=429,
+            detail="Demasiadas reservas seguidas. Escríbenos por WhatsApp, por favor.",
+        )
     q.append(ahora)
     if len(_por_ip) > 5000:  # no crecer sin límite
         for k in list(_por_ip)[:1000]:
@@ -68,7 +71,9 @@ def _celular(raw: str) -> str:
     if len(d) == 12 and d.startswith("57"):
         d = d[2:]
     if not re.fullmatch(r"3\d{9}", d):
-        raise HTTPException(status_code=422, detail="Escribe un celular de 10 dígitos, por ejemplo 320 687 6633.")
+        raise HTTPException(
+            status_code=422, detail="Escribe un celular de 10 dígitos, por ejemplo 320 687 6633."
+        )
     return d
 
 
@@ -84,9 +89,13 @@ def _fecha(raw: str) -> date:
 
 
 @router.get("/availability", response_model=AvailabilityOut)
-async def disponibilidad(db: DBSession, date_str: str = Query(..., alias="date")) -> AvailabilityOut:
+async def disponibilidad(
+    db: DBSession, date_str: str = Query(..., alias="date")
+) -> AvailabilityOut:
     f = _fecha(date_str)
-    return AvailabilityOut(date=date_str, service="grooming", slots=await compute_slots(db, f, DURACION))
+    return AvailabilityOut(
+        date=date_str, service="grooming", slots=await compute_slots(db, f, DURACION)
+    )
 
 
 class ReservaIn(BaseModel):
@@ -112,7 +121,9 @@ async def reservar(payload: ReservaIn, request: Request, db: DBSession) -> dict:
     if payload.website:  # bot: respondemos "ok" sin guardar nada
         return {"ok": True}
     if not payload.accept_data:
-        raise HTTPException(status_code=422, detail="Necesitamos tu autorización de datos para confirmarte la cita.")
+        raise HTTPException(
+            status_code=422, detail="Necesitamos tu autorización de datos para confirmarte la cita."
+        )
     _frenar_abuso(_ip(request))
 
     tel = _celular(payload.phone)
@@ -124,11 +135,15 @@ async def reservar(payload: ReservaIn, request: Request, db: DBSession) -> dict:
     nombre = limpiar(payload.full_name)
     mascota = limpiar(payload.pet_name)
     ahora = datetime.now(_TZ_CO)
-    cliente = await cliente_por_telefono(db, nombre, tel, "reserva_web_peluqueria", ahora, consentimiento=True)
+    cliente = await cliente_por_telefono(
+        db, nombre, tel, "reserva_web_peluqueria", ahora, consentimiento=True
+    )
 
     futuras = (
         await db.execute(
-            select(func.count()).select_from(Appointment).where(
+            select(func.count())
+            .select_from(Appointment)
+            .where(
                 and_(
                     Appointment.customer_id == cliente.id,
                     Appointment.scheduled_at >= datetime.now(_TZ_CO),
@@ -143,9 +158,15 @@ async def reservar(payload: ReservaIn, request: Request, db: DBSession) -> dict:
             detail="Ya tienes citas pendientes con este número. Escríbenos por WhatsApp y te ayudamos.",
         )
 
-    pet = await mascota_de(db, cliente, mascota, payload.species, "Registrada desde la reserva web de peluquería")
+    pet = await mascota_de(
+        db, cliente, mascota, payload.species, "Registrada desde la reserva web de peluquería"
+    )
 
-    notas = [NOTA_WEB, f"Tel: {tel}", f"{'Perro' if payload.species == 'perro' else 'Gato'}: {mascota}"]
+    notas = [
+        NOTA_WEB,
+        f"Tel: {tel}",
+        f"{'Perro' if payload.species == 'perro' else 'Gato'}: {mascota}",
+    ]
     if payload.notes and payload.notes.strip():
         notas.append(payload.notes.strip())
     appt = Appointment(
@@ -179,4 +200,9 @@ async def reservar(payload: ReservaIn, request: Request, db: DBSession) -> dict:
         pass
 
     await db.commit()
-    return {"ok": True, "fecha": inicio.date().isoformat(), "hora": payload.time, "mascota": mascota}
+    return {
+        "ok": True,
+        "fecha": inicio.date().isoformat(),
+        "hora": payload.time,
+        "mascota": mascota,
+    }

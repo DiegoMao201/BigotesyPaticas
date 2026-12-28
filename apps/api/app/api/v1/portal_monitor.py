@@ -17,7 +17,9 @@ from app.models.portal import (
 )
 
 router = APIRouter(
-    prefix="/admin/pet-monitor", tags=["admin"], dependencies=[Depends(require_permission("crm:read"))]
+    prefix="/admin/pet-monitor",
+    tags=["admin"],
+    dependencies=[Depends(require_permission("crm:read"))],
 )
 
 

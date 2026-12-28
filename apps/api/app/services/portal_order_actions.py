@@ -70,7 +70,7 @@ async def _order_render_data(order: PortalOrder, db: DBSession) -> dict:
             await db.execute(
                 select(PortalOrderItem).where(
                     PortalOrderItem.portal_order_id == order.id,
-                    PortalOrderItem.is_removed == False,  # noqa: E712
+                    PortalOrderItem.is_removed == False,
                 )
             )
         )
@@ -292,7 +292,7 @@ async def bridge_to_sales(order: PortalOrder, db: DBSession) -> str:
             await db.execute(
                 select(PortalOrderItem).where(
                     PortalOrderItem.portal_order_id == order.id,
-                    PortalOrderItem.is_removed == False,  # noqa: E712
+                    PortalOrderItem.is_removed == False,
                 )
             )
         )
@@ -515,7 +515,7 @@ async def credit_loyalty_points(order: PortalOrder, db: DBSession) -> int:
             await db.execute(
                 select(PortalOrderItem).where(
                     PortalOrderItem.portal_order_id == order.id,
-                    PortalOrderItem.is_removed == False,  # noqa: E712
+                    PortalOrderItem.is_removed == False,
                 )
             )
         )
@@ -577,7 +577,7 @@ async def process_referral_reward(order: PortalOrder, db: DBSession) -> bool:
         await db.execute(
             select(PortalReferral).where(
                 PortalReferral.referred_customer_id == order.customer_id,
-                PortalReferral.reward_paid_at == None,  # noqa: E711
+                PortalReferral.reward_paid_at == None,
             )
         )
     ).scalar_one_or_none()

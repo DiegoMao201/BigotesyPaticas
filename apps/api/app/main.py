@@ -8,11 +8,11 @@ from pathlib import Path
 
 import structlog
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError
 from starlette.middleware.base import BaseHTTPMiddleware
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 
 from app import __version__
 from app.api import api_router
@@ -49,10 +49,12 @@ def create_app() -> FastAPI:
         async def dispatch(self, request: Request, call_next):
             try:
                 return await call_next(request)
-            except Exception:  # noqa: BLE001 — ya lo registró RequestIDMiddleware
+            except Exception:
                 return JSONResponse(
                     status_code=500,
-                    content={"detail": "Ocurrió un error en el servidor. Intenta de nuevo; si sigue, avísanos."},
+                    content={
+                        "detail": "Ocurrió un error en el servidor. Intenta de nuevo; si sigue, avísanos."
+                    },
                 )
 
     app.add_middleware(_ErrorLegible)
@@ -71,8 +73,13 @@ def create_app() -> FastAPI:
                 from app.services.actividad import anotar_peticion, ip_de
 
                 tarea = asyncio.create_task(
-                    anotar_peticion(auth[7:], request.method, request.url.path,
-                                    response.status_code, ip_de(request.headers))
+                    anotar_peticion(
+                        auth[7:],
+                        request.method,
+                        request.url.path,
+                        response.status_code,
+                        ip_de(request.headers),
+                    )
                 )
                 _tareas.add(tarea)
                 tarea.add_done_callback(_tareas.discard)
@@ -94,7 +101,9 @@ def create_app() -> FastAPI:
         log.warning("integrity_error", path=request.url.path, error=str(exc.orig)[:300])
         return JSONResponse(
             status_code=409,
-            content={"detail": "Ese dato ya está registrado (por ejemplo, la cédula o el código). Revisa si ya existe."},
+            content={
+                "detail": "Ese dato ya está registrado (por ejemplo, la cédula o el código). Revisa si ya existe."
+            },
         )
 
     app.include_router(api_router)
@@ -119,11 +128,9 @@ def create_app() -> FastAPI:
         # Si algún día la API corre con varias réplicas, este bucle correrá en cada
         # una. No rompe nada (todo el camino es idempotente y la base arbitra), pero
         # multiplica las consultas a Bold; entonces convendría moverlo a un cron.
-        from app.services import bold
-        from app.services.conciliacion_bold import bucle_conciliacion
-
         # Por cumplir de WhatsApp: relee los chats que quedaron sin leer (30-nov-2026).
-        from app.services import pendientes
+        from app.services import bold, pendientes
+        from app.services.conciliacion_bold import bucle_conciliacion
 
         app.state.tarea_pendientes = asyncio.create_task(pendientes.bucle())
 

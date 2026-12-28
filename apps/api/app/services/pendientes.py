@@ -18,6 +18,7 @@ Tres listas en el admin:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import re
@@ -56,9 +57,10 @@ _CORTES = re.compile(
 
 
 def es_cortesia(texto: str) -> bool:
-    """"Gracias", "dale no hay problema", "más tarde le hablo": no piden respuesta. Una pregunta sí."""
+    """ "Gracias", "dale no hay problema", "más tarde le hablo": no piden respuesta. Una pregunta sí."""
     t = texto.strip()
     return "?" not in t and len(t.split()) <= 7 and bool(_CORTES.search(t))
+
 
 PROMPT = """Lees un chat de WhatsApp de *Bigotes y Paticas* (tienda de mascotas en Dosquebradas). "TIENDA" es Diego o su equipo (o Angela, la asistente); "OTRO" es el cliente o, si así se indica, un proveedor. Hoy es {hoy}.
 
@@ -98,8 +100,14 @@ def revisar_luego(conv_id: uuid.UUID) -> None:
 async def _revisar_luego(conv_id: uuid.UUID) -> None:
     await asyncio.sleep(ESPERA)
     async with AsyncSessionLocal() as db:
-        ultimo = (await db.execute(select(WaMensaje.created_at).where(WaMensaje.conversacion_id == conv_id)
-                                   .order_by(WaMensaje.created_at.desc()).limit(1))).scalar_one_or_none()
+        ultimo = (
+            await db.execute(
+                select(WaMensaje.created_at)
+                .where(WaMensaje.conversacion_id == conv_id)
+                .order_by(WaMensaje.created_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
         if ultimo and (datetime.now(ultimo.tzinfo) - ultimo).total_seconds() < ESPERA - 5:
             return  # llegó otro mensaje: lo lee la tarea de ese mensaje
         conv = await db.get(WaConversacion, conv_id)
@@ -108,7 +116,7 @@ async def _revisar_luego(conv_id: uuid.UUID) -> None:
         try:
             await revisar(db, conv)
             await db.commit()
-        except Exception:  # noqa: BLE001
+        except Exception:
             log.exception("PENDIENTES · no se pudo leer el chat %s", conv.telefono)
             await db.rollback()
 
@@ -118,7 +126,9 @@ def _linea(m: WaMensaje) -> str:
     txt = m.texto or ""
     desc = (m.media or {}).get("descripcion")
     if m.tipo in ("image", "sticker"):
-        txt = f"[{'foto' if m.tipo == 'image' else 'sticker'}: {desc or 'sin leer'}]" + (f" {txt}" if txt else "")
+        txt = f"[{'foto' if m.tipo == 'image' else 'sticker'}: {desc or 'sin leer'}]" + (
+            f" {txt}" if txt else ""
+        )
     elif m.tipo == "audio":
         txt = f"[nota de voz] {txt}" if txt else "[nota de voz sin transcribir]"
     return f"[{m.created_at.astimezone(_tz()):%d/%m %H:%M}] {quien}: {(txt or '[' + m.tipo + ']')[:600]}"
@@ -146,12 +156,33 @@ async def describir_imagen(db, m: WaMensaje) -> None:
         if mime not in ("image/jpeg", "image/png", "image/webp", "image/gif"):
             raise ValueError(f"formato {mime}")
         r = await _cliente_claude().messages.create(
-            model=MODELO, max_tokens=1500, thinking={"type": "adaptive"}, output_config={"effort": "low"},
-            system=PROMPT_FOTO, messages=[{"role": "user", "content": [{"type": "image", "source": {
-                "type": "base64", "media_type": mime, "data": base64.standard_b64encode(data).decode()}}]}])
+            model=MODELO,
+            max_tokens=1500,
+            thinking={"type": "adaptive"},
+            output_config={"effort": "low"},
+            system=PROMPT_FOTO,
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "image",
+                            "source": {
+                                "type": "base64",
+                                "media_type": mime,
+                                "data": base64.standard_b64encode(data).decode(),
+                            },
+                        }
+                    ],
+                }
+            ],
+        )
         await uso_ia.anotar("fotos", MODELO, r.usage, m.conversacion_id)
-        media["descripcion"] = "".join(b.text for b in r.content if b.type == "text").strip()[:600] or "no se pudo leer"
-    except Exception as exc:  # noqa: BLE001  (sticker animado, media vencida…)
+        media["descripcion"] = (
+            "".join(b.text for b in r.content if b.type == "text").strip()[:600]
+            or "no se pudo leer"
+        )
+    except Exception as exc:
         log.warning("PENDIENTES · no se pudo leer la imagen %s: %s", m.id, exc)
         media["descripcion"] = "no se pudo leer"
     m.media = media
@@ -161,39 +192,75 @@ async def describir_imagen(db, m: WaMensaje) -> None:
 
 def _tz():
     from app.services.agente_whatsapp import TZ
+
     return TZ
 
 
-async def evento(db, conv_id, evento: str, que: str | None = None, motivo: str | None = None,
-                 contexto: str | None = None, por: str | None = None) -> None:
+async def evento(
+    db,
+    conv_id,
+    evento: str,
+    que: str | None = None,
+    motivo: str | None = None,
+    contexto: str | None = None,
+    por: str | None = None,
+) -> None:
     """Bitácora de cada pendiente: de aquí sale el acierto y los ejemplos para corregirse."""
-    await db.execute(text(
-        "INSERT INTO wa.pendientes_eventos (conversacion_id, evento, que, motivo, contexto, por) "
-        "VALUES (:c, :e, :q, :m, :x, :p)"),
-        {"c": conv_id, "e": evento, "q": (que or "")[:500] or None, "m": (motivo or "")[:500] or None,
-         "x": (contexto or "")[:4000] or None, "p": por})
+    await db.execute(
+        text(
+            "INSERT INTO wa.pendientes_eventos (conversacion_id, evento, que, motivo, contexto, por) "
+            "VALUES (:c, :e, :q, :m, :x, :p)"
+        ),
+        {
+            "c": conv_id,
+            "e": evento,
+            "q": (que or "")[:500] or None,
+            "m": (motivo or "")[:500] or None,
+            "x": (contexto or "")[:4000] or None,
+            "p": por,
+        },
+    )
 
 
 async def contexto_del_chat(db, conv_id, n: int = 12) -> str:
-    msjs = list(reversed((await db.execute(select(WaMensaje).where(
-        WaMensaje.conversacion_id == conv_id, WaMensaje.tipo != "reaction")
-        .order_by(WaMensaje.created_at.desc()).limit(n))).scalars().all()))
+    msjs = list(
+        reversed(
+            (
+                await db.execute(
+                    select(WaMensaje)
+                    .where(WaMensaje.conversacion_id == conv_id, WaMensaje.tipo != "reaction")
+                    .order_by(WaMensaje.created_at.desc())
+                    .limit(n)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    )
     return "\n".join(_linea(m) for m in msjs)
 
 
 async def _correcciones(db) -> str:
     """Lo que Diego le corrigió a esta lectura (no era / se te pasó): la IA aprende de eso."""
-    filas = (await db.execute(text(
-        "SELECT evento, que, motivo, contexto FROM wa.pendientes_eventos "
-        "WHERE evento IN ('no_era', 'anotado') AND contexto IS NOT NULL ORDER BY at DESC LIMIT 12"))).all()
+    filas = (
+        await db.execute(
+            text(
+                "SELECT evento, que, motivo, contexto FROM wa.pendientes_eventos "
+                "WHERE evento IN ('no_era', 'anotado') AND contexto IS NOT NULL ORDER BY at DESC LIMIT 12"
+            )
+        )
+    ).all()
     if not filas:
         return ""
     partes = ["\n# Correcciones de Diego (aprende de ellas: no repitas el error)"]
     for ev, que, motivo, ctx in filas:
         cola = "\n".join(ctx.splitlines()[-6:])
         if ev == "no_era":
-            partes.append(f"--- Leíste «{que}» como pendiente y NO lo era" + (f" ({motivo})" if motivo else "")
-                          + f". Final del chat:\n{cola}")
+            partes.append(
+                f"--- Leíste «{que}» como pendiente y NO lo era"
+                + (f" ({motivo})" if motivo else "")
+                + f". Final del chat:\n{cola}"
+            )
         else:
             partes.append(f"--- Se te PASÓ este pendiente: «{que}». Final del chat:\n{cola}")
     return "\n".join(partes) + "\n"
@@ -210,48 +277,85 @@ async def lo_que_dice_el_sistema(db, conv: WaConversacion) -> str:
     cid = conv.customer_id
     tipo = (conv.datos or {}).get("tipo", "cliente")
     if tipo == "cliente" and cid:
-        for f in (await db.execute(text("""
+        for f in (
+            await db.execute(
+                text("""
             SELECT o.occurred_at, o.grand_total, o.status,
                    string_agg(coalesce(p.name, '?') || ' x' || oi.quantity::int, ', ') AS items
             FROM sales.orders o LEFT JOIN sales.order_items oi ON oi.order_id = o.id
             LEFT JOIN catalog.products p ON p.id = oi.product_id
             WHERE o.customer_id = :c AND o.occurred_at > now() - interval '15 days'
-            GROUP BY o.id ORDER BY o.occurred_at DESC LIMIT 6"""), {"c": cid})).all():
-            lineas.append(f"- Venta en tienda {_f(f.occurred_at)} · ${int(f.grand_total or 0):,} · {f.status} · {f.items}".replace(",", "."))
-        for f in (await db.execute(text("""
+            GROUP BY o.id ORDER BY o.occurred_at DESC LIMIT 6"""),
+                {"c": cid},
+            )
+        ).all():
+            lineas.append(
+                f"- Venta en tienda {_f(f.occurred_at)} · ${int(f.grand_total or 0):,} · {f.status} · {f.items}".replace(
+                    ",", "."
+                )
+            )
+        for f in (
+            await db.execute(
+                text("""
             SELECT created_at, product_name, workflow_status, status, total_amount, delivered_at, payment_status, origen
             FROM portal.portal_orders WHERE customer_id = :c AND created_at > now() - interval '20 days'
-            ORDER BY created_at DESC LIMIT 6"""), {"c": cid})).all():
-            lineas.append(f"- Pedido ({f.origen or 'web'}) {_f(f.created_at)} · {f.product_name} · estado {f.workflow_status or f.status}"
-                          + (f" · entregado {_f(f.delivered_at)}" if f.delivered_at else " · NO entregado")
-                          + (f" · pago {f.payment_status}" if f.payment_status else ""))
-        for f in (await db.execute(text("""
+            ORDER BY created_at DESC LIMIT 6"""),
+                {"c": cid},
+            )
+        ).all():
+            lineas.append(
+                f"- Pedido ({f.origen or 'web'}) {_f(f.created_at)} · {f.product_name} · estado {f.workflow_status or f.status}"
+                + (f" · entregado {_f(f.delivered_at)}" if f.delivered_at else " · NO entregado")
+                + (f" · pago {f.payment_status}" if f.payment_status else "")
+            )
+        for f in (
+            await db.execute(
+                text("""
             SELECT a.scheduled_at, a.service_type, a.status, a.workflow_status, a.cancel_reason, pt.name AS mascota
             FROM portal.appointments a LEFT JOIN portal.pets pt ON pt.id = a.pet_id
             WHERE a.customer_id = :c AND a.scheduled_at > now() - interval '5 days'
-            ORDER BY a.scheduled_at LIMIT 6"""), {"c": cid})).all():
-            lineas.append(f"- Cita {f.service_type} para {f.mascota or 'la mascota'} el {_f(f.scheduled_at)} · estado {f.status}"
-                          + (f" ({f.cancel_reason})" if f.cancel_reason else ""))
+            ORDER BY a.scheduled_at LIMIT 6"""),
+                {"c": cid},
+            )
+        ).all():
+            lineas.append(
+                f"- Cita {f.service_type} para {f.mascota or 'la mascota'} el {_f(f.scheduled_at)} · estado {f.status}"
+                + (f" ({f.cancel_reason})" if f.cancel_reason else "")
+            )
     elif tipo == "cliente":
-        lineas.append("- Este número no está unido a un cliente del sistema: no hay ventas ni citas para cruzar.")
+        lineas.append(
+            "- Este número no está unido a un cliente del sistema: no hay ventas ni citas para cruzar."
+        )
     if tipo == "proveedor":
         tel10 = conv.telefono[2:] if conv.telefono.startswith("57") else conv.telefono
-        for f in (await db.execute(text("""
+        for f in (
+            await db.execute(
+                text("""
             SELECT pu.purchased_at, pu.status, pu.total, string_agg(pi.product_name || ' x' || pi.quantity::int, ', ') AS items
             FROM purchasing.purchases pu
             JOIN purchasing.suppliers s ON s.id = pu.supplier_id
             LEFT JOIN purchasing.purchase_items pi ON pi.purchase_id = pu.id
             WHERE regexp_replace(coalesce(s.phone, ''), '\\D', '', 'g') IN (:a, :b)
               AND pu.purchased_at > now() - interval '10 days'
-            GROUP BY pu.id ORDER BY pu.purchased_at DESC LIMIT 5"""), {"a": tel10, "b": conv.telefono})).all():
-            lineas.append(f"- Compra a este proveedor {_f(f.purchased_at)} · {f.status} · {f.items}")
+            GROUP BY pu.id ORDER BY pu.purchased_at DESC LIMIT 5"""),
+                {"a": tel10, "b": conv.telefono},
+            )
+        ).all():
+            lineas.append(
+                f"- Compra a este proveedor {_f(f.purchased_at)} · {f.status} · {f.items}"
+            )
         if not lineas:
-            lineas.append("- No hay compras recibidas de este proveedor en los últimos 10 días (o su número no está en Proveedores).")
+            lineas.append(
+                "- No hay compras recibidas de este proveedor en los últimos 10 días (o su número no está en Proveedores)."
+            )
     # Recibos que se mandaron por este chat ("Orden: BP-…"): se cruzan aunque la venta no
     # tenga el cliente puesto (pasa cuando en el POS no se escogió el cliente).
     for f in await ventas_del_chat(db, conv):
-        lineas.append(f"- Venta {f['numero']} ({f['fecha']}) cuyo recibo se mandó por este chat · ${f['total']:,} · "
-                      f"{f['items']}".replace(",", ".") + ("" if f["customer_id"] else " · OJO: la venta quedó SIN cliente en el sistema"))
+        lineas.append(
+            f"- Venta {f['numero']} ({f['fecha']}) cuyo recibo se mandó por este chat · ${f['total']:,} · "
+            f"{f['items']}".replace(",", ".")
+            + ("" if f["customer_id"] else " · OJO: la venta quedó SIN cliente en el sistema")
+        )
     p = (conv.datos or {}).get("pendiente") or {}
     for prod in p.get("productos_ids") or []:
         lineas.append(f"- Existencia hoy de {prod['nombre']}: {prod.get('existencia', '?')}")
@@ -265,20 +369,30 @@ async def huella_sistema(db, conv: WaConversacion) -> str:
     La existencia no entra: de esa se encarga `vigilar_llegadas`, sin IA."""
     import hashlib
 
-    txt = "\n".join(ln for ln in (await lo_que_dice_el_sistema(db, conv)).split("\n") if "Existencia hoy" not in ln)
+    txt = "\n".join(
+        ln
+        for ln in (await lo_que_dice_el_sistema(db, conv)).split("\n")
+        if "Existencia hoy" not in ln
+    )
     return hashlib.md5(txt.encode()).hexdigest()[:12]
 
 
 async def releer_si_cambio_el_sistema(db) -> int:
     """Chats con algo pendiente cuyo cruce con el sistema cambió: se leen otra vez."""
     n = 0
-    convs = (await db.execute(select(WaConversacion).where(WaConversacion.datos.has_key("pendiente")))).scalars().all()  # noqa: W601
+    convs = (
+        (await db.execute(select(WaConversacion).where(WaConversacion.datos.has_key("pendiente"))))
+        .scalars()
+        .all()
+    )
     for c in convs:
         d = c.datos or {}
         if (d.get("pendiente") or {}).get("manual"):
             continue
         try:
-            if not d.get("pendiente_sistema"):  # primera vez: solo se toma la foto de cómo está el sistema
+            if not d.get(
+                "pendiente_sistema"
+            ):  # primera vez: solo se toma la foto de cómo está el sistema
                 c.datos = {**d, "pendiente_sistema": await huella_sistema(db, c)}
                 flag_modified(c, "datos")
                 await db.commit()
@@ -293,11 +407,13 @@ async def releer_si_cambio_el_sistema(db) -> int:
                 flag_modified(c, "datos")
                 await db.commit()
                 n += 1
-        except Exception:  # noqa: BLE001
+        except Exception:
             log.exception("PENDIENTES · releer por cambio del sistema falló en %s", c.telefono)
             await db.rollback()
     if n:
-        log.info("PENDIENTES · %s chats releídos porque cambió el sistema (venta, entrega o cita)", n)
+        log.info(
+            "PENDIENTES · %s chats releídos porque cambió el sistema (venta, entrega o cita)", n
+        )
     return n
 
 
@@ -309,11 +425,16 @@ async def releer_si_cambio_el_sistema(db) -> int:
 # entregó. Sin IA: horas de silencio (desde el último mensaje del chat, la fecha
 # prometida o el "mañana") después de las cuales el pendiente se cierra solo.
 VIDA_HORAS = {
-    ("tienda", "despacho"): 36, ("tienda", "cobro"): 36, ("tienda", "cita"): 12,
-    ("tienda", "precio"): 72, ("tienda", "disponibilidad"): 72, ("tienda", "otro"): 72,
-    ("tienda", "encargo"): 168, ("cliente", "cobro"): 240,
+    ("tienda", "despacho"): 36,
+    ("tienda", "cobro"): 36,
+    ("tienda", "cita"): 12,
+    ("tienda", "precio"): 72,
+    ("tienda", "disponibilidad"): 72,
+    ("tienda", "otro"): 72,
+    ("tienda", "encargo"): 168,
+    ("cliente", "cobro"): 240,
 }
-VIDA_CLIENTE = 96        # venta por rescatar: después de 4 días ya no se rescata
+VIDA_CLIENTE = 96  # venta por rescatar: después de 4 días ya no se rescata
 VIDA_VIGILADO = 21 * 24  # espera un producto que el sistema vigila: avisa solo cuando entra
 
 
@@ -328,8 +449,11 @@ def vida_de(p: dict) -> int:
 
 def vigilado(p: dict) -> bool:
     """Espera un producto que está en el catálogo y todavía no llega: lo cuida `vigilar_llegadas`."""
-    return (p.get("quien") != "cliente" and not p.get("listo")
-            and any(x.get("id") for x in p.get("productos_ids") or []))
+    return (
+        p.get("quien") != "cliente"
+        and not p.get("listo")
+        and any(x.get("id") for x in p.get("productos_ids") or [])
+    )
 
 
 def caduca_el(p: dict, ultimo_mensaje: datetime | None) -> datetime:
@@ -340,10 +464,12 @@ def caduca_el(p: dict, ultimo_mensaje: datetime | None) -> datetime:
         refs.append(ultimo_mensaje)
     for k in ("para", "pospuesto"):  # una fecha prometida cuenta desde que ese día se acaba
         if p.get(k):
-            try:
-                refs.append(datetime.combine(date.fromisoformat(p[k]) + timedelta(days=1), datetime.min.time(), tz))
-            except ValueError:
-                pass
+            with contextlib.suppress(ValueError):
+                refs.append(
+                    datetime.combine(
+                        date.fromisoformat(p[k]) + timedelta(days=1), datetime.min.time(), tz
+                    )
+                )
     if p.get("listo_desde"):
         refs.append(datetime.fromisoformat(p["listo_desde"]))
     return max(r if r.tzinfo else r.replace(tzinfo=tz) for r in refs) + timedelta(hours=vida_de(p))
@@ -353,7 +479,11 @@ async def caducar(db) -> int:
     """Cierra solos los pendientes que ya pasaron su tiempo sin novedad. Lo que Diego anotó
     a mano no caduca: solo él lo cierra. Queda en la bitácora como "cerrado_solo"."""
     ahora, n = datetime.now(_tz()), 0
-    convs = (await db.execute(select(WaConversacion).where(WaConversacion.datos.has_key("pendiente")))).scalars().all()  # noqa: W601
+    convs = (
+        (await db.execute(select(WaConversacion).where(WaConversacion.datos.has_key("pendiente"))))
+        .scalars()
+        .all()
+    )
     for c in convs:
         p = (c.datos or {}).get("pendiente") or {}
         if not p.get("que") or p.get("manual") or ahora < caduca_el(p, c.ultimo_mensaje_at):
@@ -363,8 +493,14 @@ async def caducar(db) -> int:
         datos.pop("pendiente", None)
         c.datos = datos
         flag_modified(c, "datos")
-        await evento(db, c.id, "cerrado_solo", p["que"], por="sistema",
-                     motivo=f"pasaron más de {vida_de(p)} h sin novedad en el chat ni reclamo del cliente: se da por cumplido")
+        await evento(
+            db,
+            c.id,
+            "cerrado_solo",
+            p["que"],
+            por="sistema",
+            motivo=f"pasaron más de {vida_de(p)} h sin novedad en el chat ni reclamo del cliente: se da por cumplido",
+        )
         n += 1
     await db.commit()
     if n:
@@ -376,8 +512,14 @@ async def caducar(db) -> int:
 # Diego: "es Pro Plan esterilizado, no Agility, y las carnitas son comida húmeda Pro Plan…
 # el agente debe ir reconociendo los productos: la jerga y lo que cada cliente maneja".
 async def jerga(db, conv_id=None) -> list[dict]:
-    lista = (await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'jerga'"))).scalar() or []
-    return [j for j in lista if not j.get("conversacion_id") or (conv_id and j["conversacion_id"] == str(conv_id))]
+    lista = (
+        await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'jerga'"))
+    ).scalar() or []
+    return [
+        j
+        for j in lista
+        if not j.get("conversacion_id") or (conv_id and j["conversacion_id"] == str(conv_id))
+    ]
 
 
 def jerga_txt(lista: list[dict]) -> str:
@@ -404,11 +546,27 @@ def aplicar_jerga(q: str, lista: list[dict]) -> str:
 
 _GATO = re.compile(r"\b(gat[oa]s?|gatitos?|kitten|felin[oa]s?|cat)\b")
 _PERRO = re.compile(r"\b(perr[oa]s?|cachorr[oa]s?|puppy|canin[oa]s?|dog)\b")
-_VACIAS = {"para", "con", "del", "los", "las", "una", "uno", "que", "bulto", "bultos", "bolsa", "paquete", "alimento", "concentrado"}
+_VACIAS = {
+    "para",
+    "con",
+    "del",
+    "los",
+    "las",
+    "una",
+    "uno",
+    "que",
+    "bulto",
+    "bultos",
+    "bolsa",
+    "paquete",
+    "alimento",
+    "concentrado",
+}
 
 
 def _norma(t: str) -> str:
     import unicodedata
+
     t = unicodedata.normalize("NFD", (t or "").lower())
     t = "".join(c for c in t if unicodedata.category(c) != "Mn")
     return re.sub(r"(\d)\s+(kg|k|g|gr|lb)\b", r"\1\2", t)
@@ -419,21 +577,44 @@ _ORDEN = re.compile(r"\bBP-\d{8}-\d{3,5}\b")
 
 async def ventas_del_chat(db, conv: WaConversacion) -> list[dict]:
     """Las ventas cuyo recibo (con su número de orden) se mandó por este chat en 15 días."""
-    textos = (await db.execute(text("""
+    textos = (
+        (
+            await db.execute(
+                text("""
         SELECT texto FROM wa.mensajes WHERE conversacion_id = :c AND direccion = 'out'
-          AND texto LIKE '%BP-%' AND created_at > now() - interval '15 days'"""), {"c": conv.id})).scalars().all()
+          AND texto LIKE '%BP-%' AND created_at > now() - interval '15 days'"""),
+                {"c": conv.id},
+            )
+        )
+        .scalars()
+        .all()
+    )
     numeros = sorted({n for t in textos for n in _ORDEN.findall(t or "")})
     if not numeros:
         return []
-    filas = (await db.execute(text("""
+    filas = (
+        await db.execute(
+            text("""
         SELECT o.id, o.order_number, o.occurred_at, o.grand_total, o.status, o.customer_id,
                string_agg(coalesce(p.name, '?') || ' x' || oi.quantity::int, ', ') AS items
         FROM sales.orders o LEFT JOIN sales.order_items oi ON oi.order_id = o.id
         LEFT JOIN catalog.products p ON p.id = oi.product_id
-        WHERE o.order_number = ANY(:n) GROUP BY o.id ORDER BY o.occurred_at"""), {"n": numeros})).all()
-    return [{"id": str(f.id), "numero": f.order_number, "fecha": _f(f.occurred_at), "total": int(f.grand_total or 0),
-             "estado": f.status, "customer_id": str(f.customer_id) if f.customer_id else None, "items": f.items}
-            for f in filas]
+        WHERE o.order_number = ANY(:n) GROUP BY o.id ORDER BY o.occurred_at"""),
+            {"n": numeros},
+        )
+    ).all()
+    return [
+        {
+            "id": str(f.id),
+            "numero": f.order_number,
+            "fecha": _f(f.occurred_at),
+            "total": int(f.grand_total or 0),
+            "estado": f.status,
+            "customer_id": str(f.customer_id) if f.customer_id else None,
+            "items": f.items,
+        }
+        for f in filas
+    ]
 
 
 async def buscar_productos(db, nombres: list[str], jer: list[dict] | None = None) -> list[dict]:
@@ -451,12 +632,17 @@ async def buscar_productos(db, nombres: list[str], jer: list[dict] | None = None
         cond, puntaje, _ = await filtro_busqueda(db, q, base)
         if cond is None:
             continue
-        palabras = [w for w in re.findall(r"[a-z0-9]+", _norma(q)) if len(w) >= 3 and w not in _VACIAS
-                    and not re.fullmatch(r"\d+(kg|k|g|gr|lb)?", w)]
+        palabras = [
+            w
+            for w in re.findall(r"[a-z0-9]+", _norma(q))
+            if len(w) >= 3 and w not in _VACIAS and not re.fullmatch(r"\d+(kg|k|g|gr|lb)?", w)
+        ]
         peso_q = _gramos(q)
         elegido = None
         pasan = []
-        for p in (await db.execute(select(Product).where(*base, cond).order_by(puntaje.desc()).limit(8))).scalars():
+        for p in (
+            await db.execute(select(Product).where(*base, cond).order_by(puntaje.desc()).limit(8))
+        ).scalars():
             nombre = _norma(p.name)
             raices = [w.rstrip("s") for w in palabras]
             tiene = sum(1 for w in raices if w in nombre)
@@ -472,20 +658,47 @@ async def buscar_productos(db, nombres: list[str], jer: list[dict] | None = None
             pasan.append(p)
         # Si pasan productos de marcas distintas y lo pedido no dice la marca, NO se adivina
         # ("esterilizado 3 kg" puede ser Pro Plan o Agility): se pide que Diego lo enseñe.
-        marcas = {_norma((p.brand_normalized or p.name.split()[0]) or "").split()[0] for p in pasan if (p.brand_normalized or p.name)}
+        marcas = {
+            _norma((p.brand_normalized or p.name.split()[0]) or "").split()[0]
+            for p in pasan
+            if (p.brand_normalized or p.name)
+        }
         ambiguo = len(marcas) > 1 and not any(m and m in _norma(q) for m in marcas)
         elegido = pasan[0] if pasan and not ambiguo else None
         if ambiguo:
-            out.append({"id": None, "nombre": q0.strip()[:120], "pedido": q0.strip()[:120], "hay": False,
-                        "existencia": "no está claro de qué marca (" + ", ".join(sorted(pasan[i].name for i in range(min(3, len(pasan))))) + "): enséñamelo"})
+            out.append(
+                {
+                    "id": None,
+                    "nombre": q0.strip()[:120],
+                    "pedido": q0.strip()[:120],
+                    "hay": False,
+                    "existencia": "no está claro de qué marca ("
+                    + ", ".join(sorted(pasan[i].name for i in range(min(3, len(pasan)))))
+                    + "): enséñamelo",
+                }
+            )
             continue
         if not elegido:
-            out.append({"id": None, "nombre": q0.strip()[:120], "pedido": q0.strip()[:120], "hay": False,
-                        "existencia": "no está en el catálogo con ese nombre o presentación"})
+            out.append(
+                {
+                    "id": None,
+                    "nombre": q0.strip()[:120],
+                    "pedido": q0.strip()[:120],
+                    "hay": False,
+                    "existencia": "no está en el catálogo con ese nombre o presentación",
+                }
+            )
         elif all(x["id"] != str(elegido.id) for x in out):
             stock = (await _existencias(db, [elegido.id])).get(elegido.id, 0)
-            out.append({"id": str(elegido.id), "nombre": elegido.name, "pedido": q0.strip()[:120],
-                        "hay": float(stock) > 0, "existencia": f"{int(stock)} en tienda" if stock > 0 else "agotado en tienda"})
+            out.append(
+                {
+                    "id": str(elegido.id),
+                    "nombre": elegido.name,
+                    "pedido": q0.strip()[:120],
+                    "hay": float(stock) > 0,
+                    "existencia": f"{int(stock)} en tienda" if stock > 0 else "agotado en tienda",
+                }
+            )
     return out
 
 
@@ -493,15 +706,35 @@ async def revisar(db, conv: WaConversacion, forzar: bool = False) -> dict | None
     """Lee el chat y deja en conv.datos["pendiente"] lo que quedó por hacer (o lo quita)."""
     datos = dict(conv.datos or {})
     tipo = datos.get("tipo", "cliente")
-    if conv.canal != "whatsapp" or tipo not in ("cliente", "proveedor") or conv.telefono.startswith("sim"):
+    if (
+        conv.canal != "whatsapp"
+        or tipo not in ("cliente", "proveedor")
+        or conv.telefono.startswith("sim")
+    ):
         return None
     if (datos.get("pendiente") or {}).get("manual"):
         return datos["pendiente"]  # lo anotó Diego a mano: solo él lo cierra
     # Un chat a la vez aunque la API corra con varios workers.
-    if not (await db.execute(text("SELECT pg_try_advisory_xact_lock(hashtext(:k))"), {"k": f"pend:{conv.id}"})).scalar():
+    if not (
+        await db.execute(
+            text("SELECT pg_try_advisory_xact_lock(hashtext(:k))"), {"k": f"pend:{conv.id}"}
+        )
+    ).scalar():
         return datos.get("pendiente")
-    msjs = list(reversed((await db.execute(select(WaMensaje).where(WaMensaje.conversacion_id == conv.id)
-                                           .order_by(WaMensaje.created_at.desc()).limit(30))).scalars().all()))
+    msjs = list(
+        reversed(
+            (
+                await db.execute(
+                    select(WaMensaje)
+                    .where(WaMensaje.conversacion_id == conv.id)
+                    .order_by(WaMensaje.created_at.desc())
+                    .limit(30)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    )
     msjs = [m for m in msjs if m.tipo != "reaction"]
     if not msjs:
         return None
@@ -512,6 +745,7 @@ async def revisar(db, conv: WaConversacion, forzar: bool = False) -> dict | None
     # Sin huecos: las notas de voz (del cliente y las tuyas desde el celular) se pasan a
     # texto antes de leer. Whisper corre en el servidor, no cuesta.
     from app.services.agente_whatsapp import transcribir
+
     for m in msjs:
         if m.tipo == "audio" and not m.texto:
             await transcribir(db, m)
@@ -532,20 +766,39 @@ async def revisar(db, conv: WaConversacion, forzar: bool = False) -> dict | None
     cerrado = datos.get("pendiente_cerrado")
     nota = ""
     if cerrado:
-        como = ("Esto ya se dio por cumplido porque pasó el tiempo sin que el cliente reclamara"
-                if cerrado.get("como") == "caduco" else "Diego ya cerró esto")
-        nota = (f"\nOJO: {como}: «{cerrado['que']}» ({cerrado['at'][:10]}). No lo vuelvas a abrir salvo que "
-                "DESPUÉS de esa fecha haya una promesa NUEVA o el cliente reclame que no le cumplieron.\n")
+        como = (
+            "Esto ya se dio por cumplido porque pasó el tiempo sin que el cliente reclamara"
+            if cerrado.get("como") == "caduco"
+            else "Diego ya cerró esto"
+        )
+        nota = (
+            f"\nOJO: {como}: «{cerrado['que']}» ({cerrado['at'][:10]}). No lo vuelvas a abrir salvo que "
+            "DESPUÉS de esa fecha haya una promesa NUEVA o el cliente reclame que no le cumplieron.\n"
+        )
     nota += await _correcciones(db)
     jer = await jerga(db, conv.id)
     if jer:
-        nota += "\n" + jerga_txt(jer) + "\nEn \"productos\" escribe cada producto con la marca según esa jerga. Si no se sabe la marca, NO la supongas: escribe solo lo que se dijo.\n"
+        nota += (
+            "\n"
+            + jerga_txt(jer)
+            + '\nEn "productos" escribe cada producto con la marca según esa jerga. Si no se sabe la marca, NO la supongas: escribe solo lo que se dijo.\n'
+        )
     hoy = datetime.now(_tz())
-    texto = "\n".join(_linea(m) for m in msjs) + "\n\nLO QUE DICE EL SISTEMA:\n" + await lo_que_dice_el_sistema(db, conv)
+    texto = (
+        "\n".join(_linea(m) for m in msjs)
+        + "\n\nLO QUE DICE EL SISTEMA:\n"
+        + await lo_que_dice_el_sistema(db, conv)
+    )
     if tipo == "proveedor":
-        texto = "(Este chat es con un PROVEEDOR: 'OTRO' es el proveedor; un pendiente es lo que la tienda o el proveedor quedaron en hacer.)\n" + texto
+        texto = (
+            "(Este chat es con un PROVEEDOR: 'OTRO' es el proveedor; un pendiente es lo que la tienda o el proveedor quedaron en hacer.)\n"
+            + texto
+        )
     r = await _cliente_claude().messages.create(
-        model=MODELO, max_tokens=3000, thinking={"type": "adaptive"}, output_config={"effort": "low"},
+        model=MODELO,
+        max_tokens=3000,
+        thinking={"type": "adaptive"},
+        output_config={"effort": "low"},
         system=PROMPT.format(hoy=f"{hoy:%A %d/%m/%Y %H:%M}", cerrado=nota),
         messages=[{"role": "user", "content": texto}],
     )
@@ -553,7 +806,7 @@ async def revisar(db, conv: WaConversacion, forzar: bool = False) -> dict | None
     crudo = "".join(b.text for b in r.content if b.type == "text")
     try:
         j = a_json(crudo)
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.error("PENDIENTES · respuesta no es JSON: %s", crudo[:300])
         return datos.get("pendiente")  # no se marca como revisado: el barrido lo reintenta
     datos["pendiente_revisado"] = hasta
@@ -576,7 +829,9 @@ async def revisar(db, conv: WaConversacion, forzar: bool = False) -> dict | None
         ult_tienda = next((m for m in reversed(msjs) if m.direccion == "out"), msjs[-1])
         datos["pendiente"] = {
             "quien": "cliente" if j.get("quien") == "cliente" else "tienda",
-            "que": j["que"].strip()[:300], "para": para, "tipo": j.get("tipo") or "otro",
+            "que": j["que"].strip()[:300],
+            "para": para,
+            "tipo": j.get("tipo") or "otro",
             "desde": previo.get("desde") or ult_tienda.created_at.isoformat(),
             "pospuesto": previo.get("pospuesto"),
             "por_que": (j.get("por_que") or "")[:300],
@@ -584,23 +839,47 @@ async def revisar(db, conv: WaConversacion, forzar: bool = False) -> dict | None
             "urgente": j.get("urgente") is True,
             "proveedor": tipo == "proveedor" or j.get("otro_es") == "proveedor",
         }
-        if datos["pendiente"]["quien"] == "tienda" and datos["pendiente"]["tipo"] in ("disponibilidad", "encargo"):
+        if datos["pendiente"]["quien"] == "tienda" and datos["pendiente"]["tipo"] in (
+            "disponibilidad",
+            "encargo",
+        ):
             prods = await buscar_productos(db, j.get("productos") or [], jer)
             datos["pendiente"]["productos_ids"] = prods
             datos["pendiente"]["listo"] = any(x["hay"] for x in prods)
         if not previo:
             await evento(db, conv.id, "detectado", datos["pendiente"]["que"], por="ia")
         elif previo.get("que") != datos["pendiente"]["que"]:
-            await evento(db, conv.id, "cambio", datos["pendiente"]["que"], motivo=f"antes: {previo.get('que')}", por="ia")
+            await evento(
+                db,
+                conv.id,
+                "cambio",
+                datos["pendiente"]["que"],
+                motivo=f"antes: {previo.get('que')}",
+                por="ia",
+            )
     else:
         datos.pop("pendiente", None)
         if previo:
-            await evento(db, conv.id, "cerrado_solo", previo.get("que"), por="ia", motivo=(j.get("por_que") or "")[:300],
-                         contexto="\n".join(_linea(m) for m in msjs[-6:]))
+            await evento(
+                db,
+                conv.id,
+                "cerrado_solo",
+                previo.get("que"),
+                por="ia",
+                motivo=(j.get("por_que") or "")[:300],
+                contexto="\n".join(_linea(m) for m in msjs[-6:]),
+            )
     # Venta del chat que quedó sin cliente: se propone asignarla (un clic en el admin).
-    sin = [v for v in await ventas_del_chat(db, conv) if not v["customer_id"] and v["estado"] != "cancelled"]
+    sin = [
+        v
+        for v in await ventas_del_chat(db, conv)
+        if not v["customer_id"] and v["estado"] != "cancelled"
+    ]
     if sin and conv.customer_id:
-        datos["ventas_sin_cliente"] = [{"id": v["id"], "numero": v["numero"], "fecha": v["fecha"], "total": v["total"]} for v in sin]
+        datos["ventas_sin_cliente"] = [
+            {"id": v["id"], "numero": v["numero"], "fecha": v["fecha"], "total": v["total"]}
+            for v in sin
+        ]
     else:
         datos.pop("ventas_sin_cliente", None)
     conv.datos = datos
@@ -610,22 +889,44 @@ async def revisar(db, conv: WaConversacion, forzar: bool = False) -> dict | None
 
 
 async def revisar_todos(dias: int = 7, forzar: bool = False, por: str | None = None) -> dict:
-    """"Revisar chats ahora": relee TODO (aunque no haya mensajes nuevos), lo cruza con el
+    """ "Revisar chats ahora": relee TODO (aunque no haya mensajes nuevos), lo cruza con el
     admin (ventas, pedidos, citas, compras, existencias) y deja un resumen de qué cambió."""
     from app.services import agente_whatsapp as ag
 
     inicio = datetime.now(_tz())
     desde = inicio - timedelta(days=dias)
     async with AsyncSessionLocal() as db:
-        await db.execute(text("""INSERT INTO wa.ajustes (clave, valor) VALUES ('pendientes_revision', CAST(:v AS jsonb))
+        await db.execute(
+            text("""INSERT INTO wa.ajustes (clave, valor) VALUES ('pendientes_revision', CAST(:v AS jsonb))
             ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor"""),
-            {"v": json.dumps({"estado": "leyendo", "inicio": inicio.isoformat(), "por": por})})
+            {"v": json.dumps({"estado": "leyendo", "inicio": inicio.isoformat(), "por": por})},
+        )
         await db.commit()
-        ids = (await db.execute(select(WaConversacion.id).where(
-            WaConversacion.canal == "whatsapp",
-            or_(WaConversacion.ultimo_mensaje_at >= desde, WaConversacion.datos.has_key("pendiente")),  # noqa: W601
-            ~WaConversacion.telefono.startswith("sim")))).scalars().all()
-    r = {"revisados": 0, "nuevos": [], "resueltos": [], "cambiaron": [], "listos": [], "abiertos": 0, "errores": 0}
+        ids = (
+            (
+                await db.execute(
+                    select(WaConversacion.id).where(
+                        WaConversacion.canal == "whatsapp",
+                        or_(
+                            WaConversacion.ultimo_mensaje_at >= desde,
+                            WaConversacion.datos.has_key("pendiente"),
+                        ),
+                        ~WaConversacion.telefono.startswith("sim"),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    r = {
+        "revisados": 0,
+        "nuevos": [],
+        "resueltos": [],
+        "cambiaron": [],
+        "listos": [],
+        "abiertos": 0,
+        "errores": 0,
+    }
     for cid in ids:
         async with AsyncSessionLocal() as db:
             conv = await db.get(WaConversacion, cid)
@@ -633,12 +934,23 @@ async def revisar_todos(dias: int = 7, forzar: bool = False, por: str | None = N
             antes = dict((conv.datos or {}).get("pendiente") or {})
             try:
                 # notas de voz de todo el chat, no solo las recientes
-                for m in (await db.execute(select(WaMensaje).where(
-                        WaMensaje.conversacion_id == cid, WaMensaje.tipo == "audio", WaMensaje.texto.is_(None)))).scalars().all():
+                for m in (
+                    (
+                        await db.execute(
+                            select(WaMensaje).where(
+                                WaMensaje.conversacion_id == cid,
+                                WaMensaje.tipo == "audio",
+                                WaMensaje.texto.is_(None),
+                            )
+                        )
+                    )
+                    .scalars()
+                    .all()
+                ):
                     await ag.transcribir(db, m)
                 p = await revisar(db, conv, forzar)
                 await db.commit()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 log.exception("PENDIENTES · falló %s", conv.telefono)
                 await db.rollback()
                 r["errores"] += 1
@@ -654,10 +966,21 @@ async def revisar_todos(dias: int = 7, forzar: bool = False, por: str | None = N
                     r["listos"].append({"nombre": nombre, "que": p["que"]})
             elif antes:
                 r["resueltos"].append({"nombre": nombre, "que": antes.get("que"), "por_que": None})
-    r.update({"estado": "listo", "inicio": inicio.isoformat(), "fin": datetime.now(_tz()).isoformat(), "por": por})
+    r.update(
+        {
+            "estado": "listo",
+            "inicio": inicio.isoformat(),
+            "fin": datetime.now(_tz()).isoformat(),
+            "por": por,
+        }
+    )
     async with AsyncSessionLocal() as db:
-        await db.execute(text("UPDATE wa.ajustes SET valor = CAST(:v AS jsonb) WHERE clave = 'pendientes_revision'"),
-                         {"v": json.dumps(r, ensure_ascii=False)})
+        await db.execute(
+            text(
+                "UPDATE wa.ajustes SET valor = CAST(:v AS jsonb) WHERE clave = 'pendientes_revision'"
+            ),
+            {"v": json.dumps(r, ensure_ascii=False)},
+        )
         await db.commit()
     return r
 
@@ -669,8 +992,17 @@ async def vigilar_llegadas(db) -> int:
     from app.services.agente_whatsapp import _existencias
 
     avisos = 0
-    convs = (await db.execute(select(WaConversacion).where(
-        WaConversacion.datos["pendiente"].has_key("productos_ids")))).scalars().all()  # noqa: W601
+    convs = (
+        (
+            await db.execute(
+                select(WaConversacion).where(
+                    WaConversacion.datos["pendiente"].has_key("productos_ids")
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
     for c in convs:
         p = dict(c.datos["pendiente"])
         prods = p.get("productos_ids") or []
@@ -686,12 +1018,20 @@ async def vigilar_llegadas(db) -> int:
             hay = float(n) > 0
             if hay != x.get("hay"):
                 cambio = True
-                x["hay"], x["existencia"] = hay, (f"{int(n)} en tienda" if hay else "agotado en tienda")
+                x["hay"], x["existencia"] = (
+                    hay,
+                    (f"{int(n)} en tienda" if hay else "agotado en tienda"),
+                )
         listo = any(x["hay"] for x in prods)
         if listo and not p.get("listo"):
             nombre = c.datos.get("contacto") or c.nombre_perfil or c.telefono
-            await notify_admins(db, notif_type="whatsapp_handoff", title=f"📦 Ya llegó lo que espera {nombre}",
-                                body=f"{p['que']} — avísale por WhatsApp.", data={"conversacion_id": str(c.id)})
+            await notify_admins(
+                db,
+                notif_type="whatsapp_handoff",
+                title=f"📦 Ya llegó lo que espera {nombre}",
+                body=f"{p['que']} — avísale por WhatsApp.",
+                data={"conversacion_id": str(c.id)},
+            )
             await evento(db, c.id, "cambio", p["que"], motivo="llegó a la tienda", por="sistema")
             avisos += 1
         if cambio or listo != bool(p.get("listo")):
@@ -712,47 +1052,98 @@ async def esponja_horaria() -> int:
 
     ahora = datetime.now(_tz())
     async with AsyncSessionLocal() as db:
-        ultima = (await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'esponja_ultima'"))).scalar()
-        desde = datetime.fromisoformat(ultima) if isinstance(ultima, str) else ahora - timedelta(hours=1)
+        ultima = (
+            await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'esponja_ultima'"))
+        ).scalar()
+        desde = (
+            datetime.fromisoformat(ultima)
+            if isinstance(ultima, str)
+            else ahora - timedelta(hours=1)
+        )
         if ahora - desde < timedelta(minutes=55):
             return 0
-        ids = (await db.execute(text("""
+        ids = (
+            (
+                await db.execute(
+                    text("""
             SELECT DISTINCT m.conversacion_id FROM wa.mensajes m JOIN wa.conversaciones c ON c.id = m.conversacion_id
             WHERE m.autor IN ('diego', 'admin') AND m.created_at > :d AND c.canal = 'whatsapp'
-              AND coalesce(c.datos->>'tipo', 'cliente') = 'cliente'"""), {"d": desde})).scalars().all()
+              AND coalesce(c.datos->>'tipo', 'cliente') = 'cliente'"""),
+                    {"d": desde},
+                )
+            )
+            .scalars()
+            .all()
+        )
         partes = []
         for cid in ids:
-            msjs = list(reversed((await db.execute(select(WaMensaje).where(
-                WaMensaje.conversacion_id == cid, WaMensaje.created_at > desde - timedelta(hours=6))
-                .order_by(WaMensaje.created_at.desc()).limit(60))).scalars().all()))
-            partes.append("--- chat ---\n" + "\n".join(
-                f"{'CLIENTE' if m.direccion == 'in' else ('ANGELA REAL' if m.autor in ('diego', 'admin') else 'AGENTE')}: "
-                + _linea(m).split(": ", 1)[-1] for m in msjs))
+            msjs = list(
+                reversed(
+                    (
+                        await db.execute(
+                            select(WaMensaje)
+                            .where(
+                                WaMensaje.conversacion_id == cid,
+                                WaMensaje.created_at > desde - timedelta(hours=6),
+                            )
+                            .order_by(WaMensaje.created_at.desc())
+                            .limit(60)
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+            )
+            partes.append(
+                "--- chat ---\n"
+                + "\n".join(
+                    f"{'CLIENTE' if m.direccion == 'in' else ('ANGELA REAL' if m.autor in ('diego', 'admin') else 'AGENTE')}: "
+                    + _linea(m).split(": ", 1)[-1]
+                    for m in msjs
+                )
+            )
         texto = "\n\n".join(partes)
         try:  # lo que ella SABE (precios de servicios, qué maneja, cómo opera), aparte de las reglas
             for i in range(0, len(ids), 8):
-                await ag.aprender_saber(db, [(c, t.replace("--- chat ---\n", "")) for c, t in zip(ids[i:i + 8], partes[i:i + 8])])
-        except Exception:  # noqa: BLE001
+                await ag.aprender_saber(
+                    db,
+                    [
+                        (c, t.replace("--- chat ---\n", ""))
+                        for c, t in zip(ids[i : i + 8], partes[i : i + 8], strict=False)
+                    ],
+                )
+        except Exception:
             log.exception("ESPONJA · no se pudo aprender lo que ella sabe")
         from app.services import sombra
+
         texto += await sombra.para_la_esponja(db, desde)
         n = 0
         if len(texto) >= 200:
             n = len(await ag.aprender(db, texto, f"esponja automática · {ahora:%d/%m %H:%M}"))
-        await db.execute(text("""INSERT INTO wa.ajustes (clave, valor) VALUES ('esponja_ultima', to_jsonb(CAST(:v AS text)))
-            ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor"""), {"v": ahora.isoformat()})
+        await db.execute(
+            text("""INSERT INTO wa.ajustes (clave, valor) VALUES ('esponja_ultima', to_jsonb(CAST(:v AS text)))
+            ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor"""),
+            {"v": ahora.isoformat()},
+        )
         await db.commit()
         log.info("ESPONJA · %s chats nuevos · %s reglas aprendidas", len(ids), n)
-        fusion = (await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'reglas_fusion'"))).scalar()
-        if not isinstance(fusion, str) or ahora - datetime.fromisoformat(fusion) > timedelta(hours=24):
+        fusion = (
+            await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'reglas_fusion'"))
+        ).scalar()
+        if not isinstance(fusion, str) or ahora - datetime.fromisoformat(fusion) > timedelta(
+            hours=24
+        ):
             try:
                 fusionadas = await ag.consolidar_reglas(db)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 log.exception("ESPONJA · falló la fusión de reglas")
                 fusionadas = 0
             if fusionadas:
-                await db.execute(text("""INSERT INTO wa.ajustes (clave, valor) VALUES ('reglas_fusion', to_jsonb(CAST(:v AS text)))
-                    ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor"""), {"v": ahora.isoformat()})
+                await db.execute(
+                    text("""INSERT INTO wa.ajustes (clave, valor) VALUES ('reglas_fusion', to_jsonb(CAST(:v AS text)))
+                    ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor"""),
+                    {"v": ahora.isoformat()},
+                )
                 await db.commit()
         return n
 
@@ -765,8 +1156,13 @@ async def bucle() -> None:
         try:
             async with AsyncSessionLocal() as db:
                 # candado de SESIÓN (no de transacción): dura todo el barrido
-                if (await db.execute(text("SELECT pg_try_advisory_lock(hashtext('pend:barrido'))"))).scalar():
-                    ids = (await db.execute(text("""
+                if (
+                    await db.execute(text("SELECT pg_try_advisory_lock(hashtext('pend:barrido'))"))
+                ).scalar():
+                    ids = (
+                        (
+                            await db.execute(
+                                text("""
                         SELECT c.id FROM wa.conversaciones c
                         WHERE c.canal = 'whatsapp' AND c.telefono NOT LIKE 'sim%'
                           AND coalesce(c.datos->>'tipo', 'cliente') IN ('cliente', 'proveedor')
@@ -776,7 +1172,12 @@ async def bucle() -> None:
                                OR (SELECT max(m.created_at) FROM wa.mensajes m
                                    WHERE m.conversacion_id = c.id AND m.tipo <> 'reaction')
                                   > (c.datos->>'pendiente_revisado')::timestamptz)
-                        LIMIT 40"""))).scalars().all()
+                        LIMIT 40""")
+                            )
+                        )
+                        .scalars()
+                        .all()
+                    )
                     await db.commit()
                     for cid in ids:
                         async with AsyncSessionLocal() as db2:
@@ -784,41 +1185,42 @@ async def bucle() -> None:
                             try:
                                 await revisar(db2, conv)
                                 await db2.commit()
-                            except Exception:  # noqa: BLE001
+                            except Exception:
                                 log.exception("PENDIENTES · barrido falló en %s", cid)
                                 await db2.rollback()
                     try:  # Angela facturó, entregó o atendió la cita sin escribir: se cierra solo
                         async with AsyncSessionLocal() as db4:
                             await releer_si_cambio_el_sistema(db4)
-                    except Exception:  # noqa: BLE001
+                    except Exception:
                         log.exception("PENDIENTES · releer por sistema")
                     try:  # lo que nadie reclamó en su tiempo se da por cumplido (sin IA)
                         async with AsyncSessionLocal() as db5:
                             await caducar(db5)
-                    except Exception:  # noqa: BLE001
+                    except Exception:
                         log.exception("PENDIENTES · caducar")
                     try:  # dentro del candado: un solo aviso "ya llegó" aunque haya 4 workers
                         async with AsyncSessionLocal() as db3:
                             await vigilar_llegadas(db3)
-                    except Exception:  # noqa: BLE001
+                    except Exception:
                         log.exception("PENDIENTES · vigilar llegadas")
                     try:
                         from app.services import sombra
+
                         await sombra.comparar_pendientes()
-                    except Exception:  # noqa: BLE001
+                    except Exception:
                         log.exception("SOMBRA · comparar")
                     try:
                         await esponja_horaria()
-                    except Exception:  # noqa: BLE001
+                    except Exception:
                         log.exception("ESPONJA · falló")
                     try:
                         await sombra.examen_diario()
-                    except Exception:  # noqa: BLE001
+                    except Exception:
                         log.exception("EXAMEN · falló")
                     await db.execute(text("SELECT pg_advisory_unlock(hashtext('pend:barrido'))"))
                     await db.commit()
         except asyncio.CancelledError:
             raise
-        except Exception:  # noqa: BLE001
+        except Exception:
             log.exception("PENDIENTES · barrido")
         await asyncio.sleep(600)

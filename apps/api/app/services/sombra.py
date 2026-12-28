@@ -33,14 +33,15 @@ from app.models.whatsapp import WaConversacion, WaMensaje
 
 log = logging.getLogger(__name__)
 
-ESPERA = 25           # s: que el cliente termine de escribir
-MAX_POR_DIA = 500     # tope de borradores al día (costo medido ≈ US$0,0005 cada uno)
+ESPERA = 25  # s: que el cliente termine de escribir
+MAX_POR_DIA = 500  # tope de borradores al día (costo medido ≈ US$0,0005 cada uno)
 MODELO = "claude-haiku-5-5"
 _tareas: set[asyncio.Task] = set()
 
 
 def _tz():
     from app.services.agente_whatsapp import TZ
+
     return TZ
 
 
@@ -61,54 +62,107 @@ async def _borrador_luego(conv_id: uuid.UUID, msj_id: uuid.UUID) -> None:
     await asyncio.sleep(ESPERA)
     async with AsyncSessionLocal() as db:
         try:
-            ultimo = (await db.execute(select(WaMensaje).where(
-                WaMensaje.conversacion_id == conv_id, WaMensaje.direccion == "in")
-                .order_by(WaMensaje.created_at.desc()).limit(1))).scalar_one_or_none()
+            ultimo = (
+                await db.execute(
+                    select(WaMensaje)
+                    .where(WaMensaje.conversacion_id == conv_id, WaMensaje.direccion == "in")
+                    .order_by(WaMensaje.created_at.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
             if ultimo is None or ultimo.id != msj_id:
                 return  # el cliente siguió escribiendo: lo redacta la tarea del último mensaje
-            if not (await db.execute(text("SELECT pg_try_advisory_xact_lock(hashtext(:k))"),
-                                     {"k": f"sombra:{conv_id}"})).scalar():
+            if not (
+                await db.execute(
+                    text("SELECT pg_try_advisory_xact_lock(hashtext(:k))"),
+                    {"k": f"sombra:{conv_id}"},
+                )
+            ).scalar():
                 return
             if not await activa(db):
                 return
-            hoy = (await db.execute(text(
-                "SELECT count(*) FROM wa.sombra WHERE created_at > now() - interval '24 hours'"))).scalar_one()
+            hoy = (
+                await db.execute(
+                    text(
+                        "SELECT count(*) FROM wa.sombra WHERE created_at > now() - interval '24 hours'"
+                    )
+                )
+            ).scalar_one()
             if hoy >= MAX_POR_DIA:
                 log.warning("SOMBRA · tope diario alcanzado")
                 return
             conv = await db.get(WaConversacion, conv_id)
-            if (conv is None or conv.canal != "whatsapp" or (conv.datos or {}).get("tipo", "cliente") != "cliente"
-                    or (conv.datos or {}).get("parece_proveedor")):
+            if (
+                conv is None
+                or conv.canal != "whatsapp"
+                or (conv.datos or {}).get("tipo", "cliente") != "cliente"
+                or (conv.datos or {}).get("parece_proveedor")
+            ):
                 return
             # Notas de voz recientes: que Angela las "oiga" igual que lo haría de verdad.
-            for a in (await db.execute(select(WaMensaje).where(
-                    WaMensaje.conversacion_id == conv_id, WaMensaje.tipo == "audio", WaMensaje.texto.is_(None),
-                    WaMensaje.direccion == "in").order_by(WaMensaje.created_at.desc()).limit(3))).scalars().all():
+            for a in (
+                (
+                    await db.execute(
+                        select(WaMensaje)
+                        .where(
+                            WaMensaje.conversacion_id == conv_id,
+                            WaMensaje.tipo == "audio",
+                            WaMensaje.texto.is_(None),
+                            WaMensaje.direccion == "in",
+                        )
+                        .order_by(WaMensaje.created_at.desc())
+                        .limit(3)
+                    )
+                )
+                .scalars()
+                .all()
+            ):
                 await ag.transcribir(db, a)
             at_cliente = ultimo.created_at
             m = await ag.responder(db, conv, enviar=False, sombra=True, hasta=at_cliente)
             if m is None or not (m.texto or "").strip():
                 return
             u = m.uso or {}
-            herramientas = {"usadas": u.get("herramientas", []), "fotos": u.get("fotos", []),
-                            "paso_a_diego": u.get("paso_a_diego"), "catalogo": _catalogo_visto(u.get("trazas", [])),
-                            "guardias": [x for x in u.get("trazas", []) if str(x.get("h", "")).startswith("guardia")]}
-        except Exception:  # noqa: BLE001
+            herramientas = {
+                "usadas": u.get("herramientas", []),
+                "fotos": u.get("fotos", []),
+                "paso_a_diego": u.get("paso_a_diego"),
+                "catalogo": _catalogo_visto(u.get("trazas", [])),
+                "guardias": [
+                    x for x in u.get("trazas", []) if str(x.get("h", "")).startswith("guardia")
+                ],
+            }
+        except Exception:
             log.exception("SOMBRA · no se pudo redactar el borrador de %s", conv_id)
             await db.rollback()
             return
     async with AsyncSessionLocal() as db:
-        await db.execute(text("""
+        await db.execute(
+            text("""
             INSERT INTO wa.sombra (conversacion_id, mensaje_id, at_cliente, borrador, herramientas)
             VALUES (:c, :m, :a, :b, CAST(:h AS jsonb))"""),
-            {"c": conv_id, "m": msj_id, "a": at_cliente, "b": m.texto[:4000],
-             "h": json.dumps(herramientas, ensure_ascii=False, default=str)})
+            {
+                "c": conv_id,
+                "m": msj_id,
+                "a": at_cliente,
+                "b": m.texto[:4000],
+                "h": json.dumps(herramientas, ensure_ascii=False, default=str),
+            },
+        )
         # Copiloto (7-dic-2026): si el agente habría pedido ayuda, el chat queda marcado y suena
         # el aviso del admin con el motivo, salvo que la tienda ya haya contestado mientras tanto.
         if herramientas.get("paso_a_diego"):
-            ya = (await db.execute(select(WaMensaje.id).where(
-                WaMensaje.conversacion_id == conv_id, WaMensaje.direccion == "out",
-                WaMensaje.created_at > at_cliente).limit(1))).first()
+            ya = (
+                await db.execute(
+                    select(WaMensaje.id)
+                    .where(
+                        WaMensaje.conversacion_id == conv_id,
+                        WaMensaje.direccion == "out",
+                        WaMensaje.created_at > at_cliente,
+                    )
+                    .limit(1)
+                )
+            ).first()
             conv = await db.get(WaConversacion, conv_id)
             if conv is not None and not ya:
                 conv.necesita_humano = True
@@ -165,17 +219,29 @@ REGLAS DE DIEGO VIGENTES:
 
 Responde SOLO con JSON: {{"comparable": true, "motivo": "", "solo_ella": false, "veredicto": "...", "mejor": "...", "error_grave": "...", "leccion": "...", "catalogo_vs_diego": "...", "tema": "..."}}"""
 
-TEMAS = ("saludo", "precio_o_disponibilidad", "pedido_o_domicilio", "pago", "peluqueria", "horario_o_ubicacion",
-         "seguimiento_de_pedido", "salud_o_medicamentos", "reclamo_o_devolucion", "otro")
+TEMAS = (
+    "saludo",
+    "precio_o_disponibilidad",
+    "pedido_o_domicilio",
+    "pago",
+    "peluqueria",
+    "horario_o_ubicacion",
+    "seguimiento_de_pedido",
+    "salud_o_medicamentos",
+    "reclamo_o_devolucion",
+    "otro",
+)
 
-BUENOS = ("igual", "parecida")                       # contestó lo mismo que ella
+BUENOS = ("igual", "parecida")  # contestó lo mismo que ella
 MEDIBLES = ("igual", "parecida", "distinta", "paso_bien")  # lo demás no cuenta para el puntaje
 
 
 def _txt(m: WaMensaje) -> str:
     desc = (m.media or {}).get("descripcion")
     if m.tipo in ("image", "sticker"):
-        return f"[{'foto' if m.tipo == 'image' else 'sticker'}: {desc or 'sin leer'}]" + (f" {m.texto}" if m.texto else "")
+        return f"[{'foto' if m.tipo == 'image' else 'sticker'}: {desc or 'sin leer'}]" + (
+            f" {m.texto}" if m.texto else ""
+        )
     if m.tipo == "audio":
         return f"[nota de voz] {m.texto or ''}"
     return m.texto or f"[{m.tipo}]"
@@ -186,15 +252,37 @@ async def comparar_pendientes(limite: int = 30) -> dict:
     r = {"comparados": 0, "sin_respuesta": 0, "reemplazados": 0}
     ahora = datetime.now(_tz())
     async with AsyncSessionLocal() as db:
-        filas = (await db.execute(text("""
+        filas = (
+            (
+                await db.execute(
+                    text("""
             SELECT id, conversacion_id, at_cliente, borrador, herramientas FROM wa.sombra
-            WHERE veredicto IS NULL ORDER BY at_cliente LIMIT :l"""), {"l": limite})).mappings().all()
+            WHERE veredicto IS NULL ORDER BY at_cliente LIMIT :l"""),
+                    {"l": limite},
+                )
+            )
+            .mappings()
+            .all()
+        )
     for f in filas:
         async with AsyncSessionLocal() as db:
             try:
-                despues = (await db.execute(select(WaMensaje).where(
-                    WaMensaje.conversacion_id == f["conversacion_id"], WaMensaje.created_at > f["at_cliente"],
-                    WaMensaje.tipo != "reaction").order_by(WaMensaje.created_at).limit(40))).scalars().all()
+                despues = (
+                    (
+                        await db.execute(
+                            select(WaMensaje)
+                            .where(
+                                WaMensaje.conversacion_id == f["conversacion_id"],
+                                WaMensaje.created_at > f["at_cliente"],
+                                WaMensaje.tipo != "reaction",
+                            )
+                            .order_by(WaMensaje.created_at)
+                            .limit(40)
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
                 reales, cerrado = [], False
                 for m in despues:
                     if m.direccion == "in":
@@ -206,35 +294,64 @@ async def comparar_pendientes(limite: int = 30) -> dict:
                         reales.append(m)
                 # ¿hay un borrador más nuevo para el mismo momento (el cliente escribió más antes de Diego)?
                 primero_real = reales[0].created_at if reales else ahora
-                mas_nuevo = (await db.execute(text("""
+                mas_nuevo = (
+                    await db.execute(
+                        text("""
                     SELECT 1 FROM wa.sombra WHERE conversacion_id = :c AND at_cliente > :a AND at_cliente < :p LIMIT 1"""),
-                    {"c": f["conversacion_id"], "a": f["at_cliente"], "p": primero_real})).first()
+                        {"c": f["conversacion_id"], "a": f["at_cliente"], "p": primero_real},
+                    )
+                ).first()
                 if mas_nuevo:
-                    await db.execute(text("UPDATE wa.sombra SET veredicto = 'reemplazado', comparado_at = now() WHERE id = :i"),
-                                     {"i": f["id"]})
+                    await db.execute(
+                        text(
+                            "UPDATE wa.sombra SET veredicto = 'reemplazado', comparado_at = now() WHERE id = :i"
+                        ),
+                        {"i": f["id"]},
+                    )
                     await db.commit()
                     r["reemplazados"] += 1
                     continue
                 if not reales:
                     if ahora - f["at_cliente"] > timedelta(hours=24):
-                        await db.execute(text("""UPDATE wa.sombra SET veredicto = 'sin_respuesta', mejor = 'angela',
-                            comparado_at = now() WHERE id = :i"""), {"i": f["id"]})
+                        await db.execute(
+                            text("""UPDATE wa.sombra SET veredicto = 'sin_respuesta', mejor = 'angela',
+                            comparado_at = now() WHERE id = :i"""),
+                            {"i": f["id"]},
+                        )
                         await db.commit()
                         r["sin_respuesta"] += 1
                     continue
                 if not cerrado and ahora - reales[-1].created_at < timedelta(minutes=15):
                     continue  # Diego sigue contestando: se espera a que termine
-                j = await juzgar(db, f["conversacion_id"], f["at_cliente"], f["borrador"], f["herramientas"] or {}, reales)
-                await db.execute(text("""
+                j = await juzgar(
+                    db,
+                    f["conversacion_id"],
+                    f["at_cliente"],
+                    f["borrador"],
+                    f["herramientas"] or {},
+                    reales,
+                )
+                await db.execute(
+                    text("""
                     UPDATE wa.sombra SET respuesta_real = :r, at_real = :ar, veredicto = :v, mejor = :m,
                         error_angela = :e, leccion = :l, catalogo_vs_diego = :cd, comparado_at = now(),
                         herramientas = coalesce(herramientas, '{}'::jsonb) || jsonb_build_object('tema', CAST(:t AS text))
                     WHERE id = :i"""),
-                    {"r": j["real"][:4000], "ar": reales[0].created_at, "v": j["veredicto"], "m": j["mejor"],
-                     "e": j["error"], "l": j["leccion"], "cd": j["catalogo"], "t": j.get("tema") or "otro", "i": f["id"]})
+                    {
+                        "r": j["real"][:4000],
+                        "ar": reales[0].created_at,
+                        "v": j["veredicto"],
+                        "m": j["mejor"],
+                        "e": j["error"],
+                        "l": j["leccion"],
+                        "cd": j["catalogo"],
+                        "t": j.get("tema") or "otro",
+                        "i": f["id"],
+                    },
+                )
                 await db.commit()
                 r["comparados"] += 1
-            except Exception:  # noqa: BLE001
+            except Exception:
                 log.exception("SOMBRA · no se pudo comparar %s", f["id"])
                 await db.rollback()
     return r
@@ -244,9 +361,13 @@ def _sin_contenido(m: WaMensaje) -> bool:
     """Un sticker, una foto, el recibo automático de la compra o un mensaje vacío: no es una
     respuesta que el agente pueda copiar."""
     t = m.texto or ""
-    return (m.tipo not in ("text", "audio") or not t.strip() or "Gracias por visitarnos" in t
-            # un saludo pelado ("Hola buenas tardes!!"): lo que contestó de verdad viene después
-            or not re.sub(r"hola+|muy|buen[oa]s?|d[ií]as?|tardes?|noches?|[\W_]", "", t.lower()))
+    return (
+        m.tipo not in ("text", "audio")
+        or not t.strip()
+        or "Gracias por visitarnos" in t
+        # un saludo pelado ("Hola buenas tardes!!"): lo que contestó de verdad viene después
+        or not re.sub(r"hola+|muy|buen[oa]s?|d[ií]as?|tardes?|noches?|[\W_]", "", t.lower())
+    )
 
 
 async def juzgar(db, conv_id, at_cliente, borrador: str, h: dict, reales: list[WaMensaje]) -> dict:
@@ -258,64 +379,127 @@ async def juzgar(db, conv_id, at_cliente, borrador: str, h: dict, reales: list[W
     from app.services.claude import a_json
 
     real = "\n".join(_txt(m) for m in reales)
-    out = {"real": real, "veredicto": "no_comparable", "mejor": "empate", "error": None, "leccion": None, "catalogo": None, "tema": None}
+    out = {
+        "real": real,
+        "veredicto": "no_comparable",
+        "mejor": "empate",
+        "error": None,
+        "leccion": None,
+        "catalogo": None,
+        "tema": None,
+    }
     if all(_sin_contenido(m) for m in reales):
         return out
-    antes = list(reversed((await db.execute(select(WaMensaje).where(
-        WaMensaje.conversacion_id == conv_id, WaMensaje.created_at <= at_cliente,
-        WaMensaje.tipo != "reaction").order_by(WaMensaje.created_at.desc()).limit(12))).scalars().all()))
-    contexto = "\n".join(("CLIENTE: " if m.direccion == "in" else "TIENDA: ") + _txt(m) for m in antes)
+    antes = list(
+        reversed(
+            (
+                await db.execute(
+                    select(WaMensaje)
+                    .where(
+                        WaMensaje.conversacion_id == conv_id,
+                        WaMensaje.created_at <= at_cliente,
+                        WaMensaje.tipo != "reaction",
+                    )
+                    .order_by(WaMensaje.created_at.desc())
+                    .limit(12)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    )
+    contexto = "\n".join(
+        ("CLIENTE: " if m.direccion == "in" else "TIENDA: ") + _txt(m) for m in antes
+    )
     extra = []
     if h.get("fotos"):
         extra.append(f"(El agente también habría mandado {len(h['fotos'])} foto(s) de productos)")
     if h.get("paso_a_diego"):
         extra.append(f"(El agente habría pasado el chat a la persona real: {h['paso_a_diego']})")
     if h.get("catalogo"):
-        extra.append("LO QUE EL AGENTE VIO EN EL CATÁLOGO (real):\n" + "\n".join(f"- {c}" for c in h["catalogo"]))
-    entrada = (f"CHAT HASTA ESE MOMENTO:\n{contexto}\n\nRESPUESTA REAL (Angela, la persona):\n{real}\n\n"
-               f"RESPUESTA QUE HABRÍA DADO EL AGENTE:\n{borrador}\n" + "\n".join(extra))
+        extra.append(
+            "LO QUE EL AGENTE VIO EN EL CATÁLOGO (real):\n"
+            + "\n".join(f"- {c}" for c in h["catalogo"])
+        )
+    entrada = (
+        f"CHAT HASTA ESE MOMENTO:\n{contexto}\n\nRESPUESTA REAL (Angela, la persona):\n{real}\n\n"
+        f"RESPUESTA QUE HABRÍA DADO EL AGENTE:\n{borrador}\n" + "\n".join(extra)
+    )
     resp = await _cliente_claude().messages.create(
-        model=MODELO, max_tokens=3000, thinking={"type": "adaptive"}, output_config={"effort": "low"},
+        model=MODELO,
+        max_tokens=3000,
+        thinking={"type": "adaptive"},
+        output_config={"effort": "low"},
         # Las instrucciones y las reglas (unos 9.000 tokens) son las mismas en toda la tanda:
         # en caché cuestan la décima parte. Antes se pagaban completas en cada comparación.
-        system=[{"type": "text", "cache_control": {"type": "ephemeral"},
-                 "text": PROMPT_COMPARAR.format(hoy=f"{datetime.now(_tz()):%A %d/%m/%Y}", reglas=await _reglas_clave(db))}],
-        messages=[{"role": "user", "content": entrada}])
+        system=[
+            {
+                "type": "text",
+                "cache_control": {"type": "ephemeral"},
+                "text": PROMPT_COMPARAR.format(
+                    hoy=f"{datetime.now(_tz()):%A %d/%m/%Y}", reglas=await _reglas_clave(db)
+                ),
+            }
+        ],
+        messages=[{"role": "user", "content": entrada}],
+    )
     await uso_ia.anotar("sombra_comparar", MODELO, resp.usage, conv_id)
     j = a_json("".join(b.text for b in resp.content if b.type == "text"))
     out["tema"] = j.get("tema") if j.get("tema") in TEMAS else "otro"
     if j.get("comparable") is False:
         out["leccion"] = ("no comparable: " + (j.get("motivo") or ""))[:600]
         return out
-    v = j.get("veredicto") if j.get("veredicto") in ("igual", "parecida", "distinta") else "distinta"
+    v = (
+        j.get("veredicto")
+        if j.get("veredicto") in ("igual", "parecida", "distinta")
+        else "distinta"
+    )
     error = (j.get("error_grave") or "")[:600] or None
     if v == "distinta" and j.get("solo_ella") and h.get("paso_a_diego") and not error:
         v = "paso_bien"  # no lo podía saber y no lo inventó: se lo pasó a la persona
-    return {"real": real, "veredicto": v, "mejor": j.get("mejor") if j.get("mejor") in ("angela", "diego", "empate") else "diego",
-            "error": error, "leccion": (j.get("leccion") or "")[:600] or None,
-            "catalogo": (j.get("catalogo_vs_diego") or "")[:600] or None, "tema": out["tema"]}
+    return {
+        "real": real,
+        "veredicto": v,
+        "mejor": j.get("mejor") if j.get("mejor") in ("angela", "diego", "empate") else "diego",
+        "error": error,
+        "leccion": (j.get("leccion") or "")[:600] or None,
+        "catalogo": (j.get("catalogo_vs_diego") or "")[:600] or None,
+        "tema": out["tema"],
+    }
 
 
 async def _reglas_clave(db) -> str:
     from app.services.agente_whatsapp import _reglas
 
-    return ("- Nunca decir \"agotado\": se ofrece por encargo.\n- Nunca mencionar \"el equipo\", \"tu caso\" ni a Diego: "
-            "primera persona (\"déjame lo reviso y ya te confirmo\").\n- Vacunación: no decir sí ni no, se pasa a Diego.\n"
-            + await _reglas(db))
+    return (
+        '- Nunca decir "agotado": se ofrece por encargo.\n- Nunca mencionar "el equipo", "tu caso" ni a Diego: '
+        'primera persona ("déjame lo reviso y ya te confirmo").\n- Vacunación: no decir sí ni no, se pasa a Diego.\n'
+        + await _reglas(db)
+    )
 
 
 async def para_la_esponja(db, desde: datetime) -> str:
     """Las diferencias de la última hora, como ejemplos para que la esponja proponga reglas."""
-    filas = (await db.execute(text("""
+    filas = (
+        await db.execute(
+            text("""
         SELECT borrador, respuesta_real, error_angela, leccion FROM wa.sombra
         WHERE comparado_at > :d AND veredicto = 'distinta' AND leccion IS NOT NULL AND respuesta_real IS NOT NULL
-        ORDER BY comparado_at LIMIT 25"""), {"d": desde})).all()
+        ORDER BY comparado_at LIMIT 25"""),
+            {"d": desde},
+        )
+    ).all()
     if not filas:
         return ""
-    partes = ["\n\n--- COMPARACIONES DEL MODO SOMBRA (lo que el agente habría dicho vs. lo que contestó la Angela real) ---"]
+    partes = [
+        "\n\n--- COMPARACIONES DEL MODO SOMBRA (lo que el agente habría dicho vs. lo que contestó la Angela real) ---"
+    ]
     for b, real, err, lec in filas:
-        partes.append(f"EL AGENTE HABRÍA DICHO: {b[:600]}\nLA ANGELA REAL CONTESTÓ: {real[:600]}"
-                      + (f"\nERROR DEL AGENTE: {err}" if err else "") + (f"\nLECCIÓN: {lec}" if lec else ""))
+        partes.append(
+            f"EL AGENTE HABRÍA DICHO: {b[:600]}\nLA ANGELA REAL CONTESTÓ: {real[:600]}"
+            + (f"\nERROR DEL AGENTE: {err}" if err else "")
+            + (f"\nLECCIÓN: {lec}" if lec else "")
+        )
     return "\n\n".join(partes)
 
 
@@ -326,7 +510,9 @@ async def entrenar_con_historial(dias: int = 7, limite: int = 150) -> dict:
     from app.services import agente_whatsapp as ag
 
     async with AsyncSessionLocal() as db:
-        momentos = (await db.execute(text("""
+        momentos = (
+            await db.execute(
+                text("""
             SELECT m.id, m.conversacion_id, m.created_at FROM wa.mensajes m
             JOIN wa.conversaciones c ON c.id = m.conversacion_id
             WHERE m.direccion = 'in' AND m.created_at > now() - make_interval(days => :d)
@@ -337,7 +523,10 @@ async def entrenar_con_historial(dias: int = 7, limite: int = 150) -> dict:
                      AND n.created_at > m.created_at AND n.tipo <> 'reaction'
                    ORDER BY n.created_at LIMIT 1) IN ('diego', 'admin')
               AND NOT EXISTS (SELECT 1 FROM wa.sombra s WHERE s.mensaje_id = m.id)
-            ORDER BY m.created_at LIMIT :l"""), {"d": dias, "l": limite})).all()
+            ORDER BY m.created_at LIMIT :l"""),
+                {"d": dias, "l": limite},
+            )
+        ).all()
     hechos = 0
     for mid, cid, at in momentos:
         async with AsyncSessionLocal() as db:
@@ -347,16 +536,29 @@ async def entrenar_con_historial(dias: int = 7, limite: int = 150) -> dict:
                 if r is None or not (r.texto or "").strip():
                     continue
                 u = r.uso or {}
-                h = {"usadas": u.get("herramientas", []), "fotos": u.get("fotos", []), "paso_a_diego": u.get("paso_a_diego"),
-                     "catalogo": _catalogo_visto(u.get("trazas", [])), "historial": True}
-            except Exception:  # noqa: BLE001
+                h = {
+                    "usadas": u.get("herramientas", []),
+                    "fotos": u.get("fotos", []),
+                    "paso_a_diego": u.get("paso_a_diego"),
+                    "catalogo": _catalogo_visto(u.get("trazas", [])),
+                    "historial": True,
+                }
+            except Exception:
                 log.exception("SOMBRA · práctica falló en %s", mid)
                 await db.rollback()
                 continue
         async with AsyncSessionLocal() as db:
-            await db.execute(text("""INSERT INTO wa.sombra (conversacion_id, mensaje_id, at_cliente, borrador, herramientas)
+            await db.execute(
+                text("""INSERT INTO wa.sombra (conversacion_id, mensaje_id, at_cliente, borrador, herramientas)
                 VALUES (:c, :m, :a, :b, CAST(:h AS jsonb))"""),
-                {"c": cid, "m": mid, "a": at, "b": r.texto[:4000], "h": json.dumps(h, ensure_ascii=False, default=str)})
+                {
+                    "c": cid,
+                    "m": mid,
+                    "a": at,
+                    "b": r.texto[:4000],
+                    "h": json.dumps(h, ensure_ascii=False, default=str),
+                },
+            )
             await db.commit()
             hechos += 1
     comparado = await comparar_pendientes(limite=hechos + 30)
@@ -386,13 +588,17 @@ _MOMENTOS_SQL = """
 
 
 async def _ajuste(db, clave: str):
-    return (await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = :k"), {"k": clave})).scalar()
+    return (
+        await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = :k"), {"k": clave})
+    ).scalar()
 
 
 async def _guardar_ajuste(db, clave: str, valor) -> None:
-    await db.execute(text("""INSERT INTO wa.ajustes (clave, valor) VALUES (:k, CAST(:v AS jsonb))
+    await db.execute(
+        text("""INSERT INTO wa.ajustes (clave, valor) VALUES (:k, CAST(:v AS jsonb))
         ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor"""),
-        {"k": clave, "v": json.dumps(valor, ensure_ascii=False, default=str)})
+        {"k": clave, "v": json.dumps(valor, ensure_ascii=False, default=str)},
+    )
     await db.commit()
 
 
@@ -431,12 +637,28 @@ async def examen(cfg: dict | None = None, etiqueta: str = "diario", guardar: boo
                     if r is None or not (r.texto or "").strip():
                         return None
                     u = r.uso or {}
-                    h = {"fotos": u.get("fotos", []), "paso_a_diego": u.get("paso_a_diego"),
-                         "catalogo": _catalogo_visto(u.get("trazas", []))}
+                    h = {
+                        "fotos": u.get("fotos", []),
+                        "paso_a_diego": u.get("paso_a_diego"),
+                        "catalogo": _catalogo_visto(u.get("trazas", [])),
+                    }
                 async with AsyncSessionLocal() as db:
-                    despues = (await db.execute(select(WaMensaje).where(
-                        WaMensaje.conversacion_id == cid, WaMensaje.created_at > at,
-                        WaMensaje.tipo != "reaction").order_by(WaMensaje.created_at).limit(40))).scalars().all()
+                    despues = (
+                        (
+                            await db.execute(
+                                select(WaMensaje)
+                                .where(
+                                    WaMensaje.conversacion_id == cid,
+                                    WaMensaje.created_at > at,
+                                    WaMensaje.tipo != "reaction",
+                                )
+                                .order_by(WaMensaje.created_at)
+                                .limit(40)
+                            )
+                        )
+                        .scalars()
+                        .all()
+                    )
                     reales = []
                     for m in despues:
                         if m.direccion == "in":
@@ -446,9 +668,16 @@ async def examen(cfg: dict | None = None, etiqueta: str = "diario", guardar: boo
                     if not reales:
                         return None
                     j = await juzgar(db, cid, at, r.texto, h, reales)
-                    return {"m": mo["m"], "borrador": r.texto, "paso": bool(h["paso_a_diego"]), **j,
-                            "real_txt": " ".join(m.texto for m in reales if m.tipo == "text" and not _sin_contenido(m))}
-            except Exception:  # noqa: BLE001
+                    return {
+                        "m": mo["m"],
+                        "borrador": r.texto,
+                        "paso": bool(h["paso_a_diego"]),
+                        **j,
+                        "real_txt": " ".join(
+                            m.texto for m in reales if m.tipo == "text" and not _sin_contenido(m)
+                        ),
+                    }
+            except Exception:
                 log.exception("EXAMEN · falló el momento %s", mo["m"])
                 return None
 
@@ -457,22 +686,46 @@ async def examen(cfg: dict | None = None, etiqueta: str = "diario", guardar: boo
     for x in filas:
         cuenta[x["veredicto"]] = cuenta.get(x["veredicto"], 0) + 1
     medibles = sum(cuenta.get(k, 0) for k in MEDIBLES)
-    escritas = [x for x in filas if x["real_txt"]]  # la voz se compara solo contra lo que ella ESCRIBIÓ
+    escritas = [
+        x for x in filas if x["real_txt"]
+    ]  # la voz se compara solo contra lo que ella ESCRIBIÓ
     res = {
-        "fecha": datetime.now(_tz()).isoformat(timespec="minutes"), "etiqueta": etiqueta, "cfg": cfg or {},
-        "momentos": len(momentos), "medibles": medibles, "cuenta": cuenta,
-        "copia": round(100 * sum(cuenta.get(k, 0) for k in BUENOS) / medibles, 1) if medibles else None,
-        "acierto": round(100 * (sum(cuenta.get(k, 0) for k in BUENOS) + cuenta.get("paso_bien", 0)) / medibles, 1) if medibles else None,
+        "fecha": datetime.now(_tz()).isoformat(timespec="minutes"),
+        "etiqueta": etiqueta,
+        "cfg": cfg or {},
+        "momentos": len(momentos),
+        "medibles": medibles,
+        "cuenta": cuenta,
+        "copia": round(100 * sum(cuenta.get(k, 0) for k in BUENOS) / medibles, 1)
+        if medibles
+        else None,
+        "acierto": round(
+            100 * (sum(cuenta.get(k, 0) for k in BUENOS) + cuenta.get("paso_bien", 0)) / medibles, 1
+        )
+        if medibles
+        else None,
         "errores": sum(1 for x in filas if x["error"]),
         "largo_agente": _mediana([len(x["borrador"]) for x in escritas]),
         "largo_ella": _mediana([len(x["real_txt"]) for x in escritas]),
-        "emojis_agente": round(100 * sum(1 for x in escritas if ag.EMOJI.search(x["borrador"])) / len(escritas)) if escritas else None,
-        "emojis_ella": round(100 * sum(1 for x in escritas if ag.EMOJI.search(x["real_txt"])) / len(escritas)) if escritas else None,
+        "emojis_agente": round(
+            100 * sum(1 for x in escritas if ag.EMOJI.search(x["borrador"])) / len(escritas)
+        )
+        if escritas
+        else None,
+        "emojis_ella": round(
+            100 * sum(1 for x in escritas if ag.EMOJI.search(x["real_txt"])) / len(escritas)
+        )
+        if escritas
+        else None,
     }
     if guardar:
         async with AsyncSessionLocal() as db:
             corridas = await _ajuste(db, "examen_corridas")
-            await _guardar_ajuste(db, "examen_corridas", ((corridas if isinstance(corridas, list) else []) + [res])[-120:])
+            await _guardar_ajuste(
+                db,
+                "examen_corridas",
+                ((corridas if isinstance(corridas, list) else []) + [res])[-120:],
+            )
     log.info("EXAMEN · %s", res)
     return {**res, "filas": filas}
 
@@ -490,20 +743,37 @@ async def examen_diario() -> dict | None:
         if not await activa(db):
             return None
         corridas = await _ajuste(db, "examen_corridas")
-    if any(c.get("etiqueta") == "diario" and str(c.get("fecha", ""))[:10] == f"{ahora:%Y-%m-%d}"
-           for c in (corridas if isinstance(corridas, list) else [])):
+    if any(
+        c.get("etiqueta") == "diario" and str(c.get("fecha", ""))[:10] == f"{ahora:%Y-%m-%d}"
+        for c in (corridas if isinstance(corridas, list) else [])
+    ):
         return None
     # Una sola corrida no es confiable: medido el 1-dic, el MISMO cerebro sacó 61, 61, 45 y
     # 51 % en cuatro corridas (el agente y el juez no responden idéntico dos veces). Se corre
     # 3 veces y se guarda el promedio, con el mínimo y el máximo a la vista.
     corridas3 = [await examen(guardar=False) for _ in range(3)]
     res = {k: v for k, v in corridas3[0].items() if k not in ("filas", "cuenta")}
-    for k in ("medibles", "copia", "acierto", "errores", "largo_agente", "largo_ella", "emojis_agente", "emojis_ella"):
+    for k in (
+        "medibles",
+        "copia",
+        "acierto",
+        "errores",
+        "largo_agente",
+        "largo_ella",
+        "emojis_agente",
+        "emojis_ella",
+    ):
         vals = [c[k] for c in corridas3 if c.get(k) is not None]
         res[k] = round(sum(vals) / len(vals), 1) if vals else None
     copias = [c["copia"] for c in corridas3 if c.get("copia") is not None]
-    res |= {"corridas": len(corridas3), "copia_min": min(copias, default=None), "copia_max": max(copias, default=None)}
+    res |= {
+        "corridas": len(corridas3),
+        "copia_min": min(copias, default=None),
+        "copia_max": max(copias, default=None),
+    }
     async with AsyncSessionLocal() as db:
         previas = await _ajuste(db, "examen_corridas")
-        await _guardar_ajuste(db, "examen_corridas", ((previas if isinstance(previas, list) else []) + [res])[-120:])
+        await _guardar_ajuste(
+            db, "examen_corridas", ((previas if isinstance(previas, list) else []) + [res])[-120:]
+        )
     return res

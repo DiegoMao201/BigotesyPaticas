@@ -89,10 +89,16 @@ async def guia_activa(db: DBSession, order_id: uuid.UUID) -> Shipment | None:
 
 
 async def _pedido(db: DBSession, order_id: uuid.UUID) -> PortalOrder:
-    order = (await db.execute(select(PortalOrder).where(PortalOrder.id == order_id))).scalar_one_or_none()
+    order = (
+        await db.execute(select(PortalOrder).where(PortalOrder.id == order_id))
+    ).scalar_one_or_none()
     if not order:
         raise HTTPException(404, "Pedido no encontrado")
-    if order.shipping_mode != "national" or not order.shipping_destination or not order.shipping_quote:
+    if (
+        order.shipping_mode != "national"
+        or not order.shipping_destination
+        or not order.shipping_quote
+    ):
         raise HTTPException(400, "Este pedido no es un envío nacional por transportadora.")
     return order
 
@@ -115,24 +121,34 @@ async def generar_para_pedido(
     if existente:
         return existente
     if order.payment_status != "paid" and not aunque_no_pagado:
-        raise HTTPException(409, "El pedido no está pagado. Un envío nacional sale solo con el pago confirmado.")
+        raise HTTPException(
+            409, "El pedido no está pagado. Un envío nacional sale solo con el pago confirmado."
+        )
     if (order.workflow_status or "") == "cancelled":
         raise HTTPException(409, "El pedido está cancelado.")
 
     items = (
-        await db.execute(
-            select(PortalOrderItem).where(
-                PortalOrderItem.portal_order_id == order.id, PortalOrderItem.is_removed.is_(False)
+        (
+            await db.execute(
+                select(PortalOrderItem).where(
+                    PortalOrderItem.portal_order_id == order.id,
+                    PortalOrderItem.is_removed.is_(False),
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     paquetes = _paquetes_de(order, items)
     q = order.shipping_quote or {}
     referencia = order.order_reference or str(order.id)[:8].upper()
     try:
         r = await envia.generar_guia(
             envia.destino_a_envia(order.shipping_destination or {}),
-            paquetes, q["carrier"], q["service"], referencia,
+            paquetes,
+            q["carrier"],
+            q["service"],
+            referencia,
             comentarios=f"Pedido {referencia} · Bigotes y Paticas · {order.product_name}"[:200],
         )
     except envia.EnviaError as exc:
@@ -157,8 +173,13 @@ async def generar_para_pedido(
     )
     db.add(guia)
     await db.flush()
-    log.info("ENVIA · guía %s (%s) para pedido %s · saldo Envia %s",
-             guia.tracking_number, guia.carrier, referencia, r.get("currentBalance"))
+    log.info(
+        "ENVIA · guía %s (%s) para pedido %s · saldo Envia %s",
+        guia.tracking_number,
+        guia.carrier,
+        referencia,
+        r.get("currentBalance"),
+    )
     # El correo con la guía sale aquí mismo, en segundo plano. El WhatsApp lo manda
     # el admin desde el modal que se abre al generar.
     try:
@@ -177,10 +198,16 @@ async def generar_para_pedido(
 async def ver_envio(order_id: uuid.UUID, db: DBSession) -> dict:
     order = await _pedido(db, order_id)
     guias = (
-        await db.execute(
-            select(Shipment).where(Shipment.portal_order_id == order_id).order_by(Shipment.created_at.desc())
+        (
+            await db.execute(
+                select(Shipment)
+                .where(Shipment.portal_order_id == order_id)
+                .order_by(Shipment.created_at.desc())
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     activa = next((g for g in guias if g.cancelled_at is None), None)
     return {
         "modo": order.shipping_mode,
@@ -225,9 +252,11 @@ async def rastrear(order_id: uuid.UUID, db: DBSession) -> dict:
         guia.status_at = datetime.now(UTC)
         eventos = d.get("eventHistory") or []
         guia.events = [
-            {"fecha": e.get("date") or e.get("createdAt") or e.get("timestamp"),
-             "estado": e.get("status") or e.get("description"),
-             "lugar": e.get("location") or e.get("city")}
+            {
+                "fecha": e.get("date") or e.get("createdAt") or e.get("timestamp"),
+                "estado": e.get("status") or e.get("description"),
+                "lugar": e.get("location") or e.get("city"),
+            }
             for e in eventos
         ][:50]
         await db.commit()
@@ -271,8 +300,13 @@ async def recogida(order_id: uuid.UUID, payload: RecogidaIn, db: DBSession) -> d
     peso = sum(float(p.get("weight") or 0) for p in (guia.packages or [])) or 1.0
     try:
         r = await envia.programar_recogida(
-            guia.carrier, payload.fecha.isoformat(), payload.desde, payload.hasta,
-            [guia.tracking_number], len(guia.packages or []) or 1, peso,
+            guia.carrier,
+            payload.fecha.isoformat(),
+            payload.desde,
+            payload.hasta,
+            [guia.tracking_number],
+            len(guia.packages or []) or 1,
+            peso,
             payload.instrucciones or "",
         )
     except envia.EnviaError as exc:
@@ -293,15 +327,17 @@ async def puntos(order_id: uuid.UUID, db: DBSession) -> dict:
     for ciudad, postal in (("Dosquebradas", "661001"), ("Pereira", "660001")):
         for b in await envia.sucursales(carrier, ciudad, postal, limite=6):
             a = b.get("address") or {}
-            salida.append({
-                "nombre": b.get("reference") or "",
-                "direccion": a.get("street") or "",
-                "ciudad": (a.get("city") or ciudad).strip().title(),
-                "lat": a.get("latitude"),
-                "lng": a.get("longitude"),
-                "distancia_km": b.get("distance"),
-                "recibe": bool(a.get("admission", True)),
-            })
+            salida.append(
+                {
+                    "nombre": b.get("reference") or "",
+                    "direccion": a.get("street") or "",
+                    "ciudad": (a.get("city") or ciudad).strip().title(),
+                    "lat": a.get("latitude"),
+                    "lng": a.get("longitude"),
+                    "distancia_km": b.get("distance"),
+                    "recibe": bool(a.get("admission", True)),
+                }
+            )
     vistos: set[str] = set()
     unicos = []
     for p in salida:
@@ -309,7 +345,11 @@ async def puntos(order_id: uuid.UUID, db: DBSession) -> dict:
         if k not in vistos:
             vistos.add(k)
             unicos.append(p)
-    return {"carrier": carrier, "carrier_nombre": envia.NOMBRES.get(carrier, carrier), "puntos": unicos}
+    return {
+        "carrier": carrier,
+        "carrier_nombre": envia.NOMBRES.get(carrier, carrier),
+        "puntos": unicos,
+    }
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -333,18 +373,28 @@ async def _filas_registro(db: DBSession, desde: date | None, hasta: date | None)
         .order_by(PortalOrder.created_at.desc())
     )
     if desde:
-        q = q.where(PortalOrder.created_at >= datetime.combine(desde, datetime.min.time(), tzinfo=UTC))
+        q = q.where(
+            PortalOrder.created_at >= datetime.combine(desde, datetime.min.time(), tzinfo=UTC)
+        )
     if hasta:
-        q = q.where(PortalOrder.created_at < datetime.combine(hasta, datetime.max.time(), tzinfo=UTC))
+        q = q.where(
+            PortalOrder.created_at < datetime.combine(hasta, datetime.max.time(), tzinfo=UTC)
+        )
     filas = (await db.execute(q)).all()
     ids = [o.id for o, _ in filas]
     guias: dict = {}
     if ids:
         for g in (
-            await db.execute(
-                select(Shipment).where(Shipment.portal_order_id.in_(ids)).order_by(Shipment.created_at.asc())
+            (
+                await db.execute(
+                    select(Shipment)
+                    .where(Shipment.portal_order_id.in_(ids))
+                    .order_by(Shipment.created_at.asc())
+                )
             )
-        ).scalars().all():
+            .scalars()
+            .all()
+        ):
             # La vigente manda; si todas se cancelaron, queda la última cancelada.
             actual = guias.get(g.portal_order_id)
             if actual is None or actual.cancelled_at is not None:
@@ -355,32 +405,40 @@ async def _filas_registro(db: DBSession, desde: date | None, hasta: date | None)
         d = o.shipping_destination or {}
         g = guias.get(o.id)
         cobrado = float(qo.get("precio") or 0)
-        costo = float(g.label_cost) if (g and g.label_cost is not None and g.cancelled_at is None) else None
+        costo = (
+            float(g.label_cost)
+            if (g and g.label_cost is not None and g.cancelled_at is None)
+            else None
+        )
         total_bold = float(o.bold_amount or o.total_amount or 0)
-        salida.append({
-            "order_id": str(o.id),
-            "fecha": (o.paid_at or o.created_at).isoformat(),
-            "order_reference": o.order_reference,
-            "cliente": nombre,
-            "ciudad": d.get("ciudad"),
-            "departamento": d.get("departamento_nombre"),
-            "carrier": qo.get("carrier_nombre"),
-            "servicio": qo.get("service_nombre"),
-            "dias": qo.get("dias"),
-            "payment_status": o.payment_status,
-            "workflow_status": o.workflow_status,
-            "total_bold": total_bold,
-            "productos": max(0.0, total_bold - cobrado) if total_bold else 0.0,
-            "envio_cobrado": cobrado,
-            "envio_costo": costo,
-            "diferencia": (cobrado - costo) if costo is not None else None,
-            "invoice_number": o.invoice_number,
-            "guia": g.tracking_number if g else None,
-            "guia_estado": g.status if g else None,
-            "guia_cancelada": bool(g and g.cancelled_at),
-            "refund": float(g.refunded_amount) if (g and g.refunded_amount is not None) else None,
-            "track_url": g.track_url if g else None,
-        })
+        salida.append(
+            {
+                "order_id": str(o.id),
+                "fecha": (o.paid_at or o.created_at).isoformat(),
+                "order_reference": o.order_reference,
+                "cliente": nombre,
+                "ciudad": d.get("ciudad"),
+                "departamento": d.get("departamento_nombre"),
+                "carrier": qo.get("carrier_nombre"),
+                "servicio": qo.get("service_nombre"),
+                "dias": qo.get("dias"),
+                "payment_status": o.payment_status,
+                "workflow_status": o.workflow_status,
+                "total_bold": total_bold,
+                "productos": max(0.0, total_bold - cobrado) if total_bold else 0.0,
+                "envio_cobrado": cobrado,
+                "envio_costo": costo,
+                "diferencia": (cobrado - costo) if costo is not None else None,
+                "invoice_number": o.invoice_number,
+                "guia": g.tracking_number if g else None,
+                "guia_estado": g.status if g else None,
+                "guia_cancelada": bool(g and g.cancelled_at),
+                "refund": float(g.refunded_amount)
+                if (g and g.refunded_amount is not None)
+                else None,
+                "track_url": g.track_url if g else None,
+            }
+        )
     return salida
 
 
@@ -395,19 +453,56 @@ async def registro_envios(
     if csv_:
         buf = io.StringIO()
         w = csv.writer(buf, delimiter=";")
-        w.writerow(["fecha", "referencia_bold", "cliente", "ciudad", "departamento", "transportadora", "servicio",
-                    "estado_pago", "estado_pedido", "total_bold", "productos", "envio_cobrado_cliente",
-                    "costo_guia_envia", "diferencia", "factura", "guia", "estado_guia", "guia_cancelada", "devuelto"])
+        w.writerow(
+            [
+                "fecha",
+                "referencia_bold",
+                "cliente",
+                "ciudad",
+                "departamento",
+                "transportadora",
+                "servicio",
+                "estado_pago",
+                "estado_pedido",
+                "total_bold",
+                "productos",
+                "envio_cobrado_cliente",
+                "costo_guia_envia",
+                "diferencia",
+                "factura",
+                "guia",
+                "estado_guia",
+                "guia_cancelada",
+                "devuelto",
+            ]
+        )
         for f in filas:
-            w.writerow([f["fecha"][:16].replace("T", " "), f["order_reference"], f["cliente"], f["ciudad"],
-                        f["departamento"], f["carrier"], f["servicio"], f["payment_status"], f["workflow_status"],
-                        int(f["total_bold"]), int(f["productos"]), int(f["envio_cobrado"]),
-                        "" if f["envio_costo"] is None else int(f["envio_costo"]),
-                        "" if f["diferencia"] is None else int(f["diferencia"]),
-                        f["invoice_number"] or "", f["guia"] or "", f["guia_estado"] or "",
-                        "sí" if f["guia_cancelada"] else "no", "" if f["refund"] is None else int(f["refund"])])
+            w.writerow(
+                [
+                    f["fecha"][:16].replace("T", " "),
+                    f["order_reference"],
+                    f["cliente"],
+                    f["ciudad"],
+                    f["departamento"],
+                    f["carrier"],
+                    f["servicio"],
+                    f["payment_status"],
+                    f["workflow_status"],
+                    int(f["total_bold"]),
+                    int(f["productos"]),
+                    int(f["envio_cobrado"]),
+                    "" if f["envio_costo"] is None else int(f["envio_costo"]),
+                    "" if f["diferencia"] is None else int(f["diferencia"]),
+                    f["invoice_number"] or "",
+                    f["guia"] or "",
+                    f["guia_estado"] or "",
+                    "sí" if f["guia_cancelada"] else "no",
+                    "" if f["refund"] is None else int(f["refund"]),
+                ]
+            )
         return StreamingResponse(
-            iter(["\ufeff" + buf.getvalue()]), media_type="text/csv; charset=utf-8",
+            iter(["\ufeff" + buf.getvalue()]),
+            media_type="text/csv; charset=utf-8",
             headers={"Content-Disposition": "attachment; filename=registro_envios.csv"},
         )
     pagadas = [f for f in filas if f["payment_status"] == "paid"]

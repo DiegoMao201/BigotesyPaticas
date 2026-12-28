@@ -22,7 +22,7 @@ from pathlib import Path
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _claude import URL, _llave  # noqa: E402
+from _claude import URL, _llave
 
 MODELO = "claude-haiku-5-5"
 # US$ por millón de tokens (Haiku 5.5, prompts < 100K) y por búsqueda web.
@@ -67,33 +67,55 @@ async def una(client: httpx.AsyncClient, p: dict) -> dict:
     h = {"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
     if ws:
         h["anthropic-workspace-id"] = ws
-    pista = ("\nEs un producto comercial que se vende en Colombia: búscalo con variantes del nombre "
-             "(marca completa, nombre en inglés, sin el tamaño, en tiendas colombianas y en el sitio de la marca) "
-             "antes de concluir que no hay información.") if A_FONDO else ""
-    usuario = (f"Producto: {p['name']}\nMarca registrada en la tienda: {p.get('brand') or 'sin marca'}\n"
-               f"Categoría: {p.get('cat') or 'sin categoría'}\nEspecie: {p.get('pet') or 'sin dato'}{pista}")
+    pista = (
+        (
+            "\nEs un producto comercial que se vende en Colombia: búscalo con variantes del nombre "
+            "(marca completa, nombre en inglés, sin el tamaño, en tiendas colombianas y en el sitio de la marca) "
+            "antes de concluir que no hay información."
+        )
+        if A_FONDO
+        else ""
+    )
+    usuario = (
+        f"Producto: {p['name']}\nMarca registrada en la tienda: {p.get('brand') or 'sin marca'}\n"
+        f"Categoría: {p.get('cat') or 'sin categoría'}\nEspecie: {p.get('pet') or 'sin dato'}{pista}"
+    )
     mensajes = [{"role": "user", "content": usuario}]
     uso = {"in": 0, "out": 0, "busq": 0}
     for _ in range(4):  # pause_turn: se reenvía el turno pausado
-        cuerpo = {"model": MODELO, "max_tokens": 8000, "system": SYSTEM,
-                  "output_config": {"effort": "medium" if A_FONDO else "low"},
-                  "tools": [{"type": "web_search_20260318", "name": "web_search", "max_uses": 6 if A_FONDO else 3}],
-                  "messages": mensajes}
+        cuerpo = {
+            "model": MODELO,
+            "max_tokens": 8000,
+            "system": SYSTEM,
+            "output_config": {"effort": "medium" if A_FONDO else "low"},
+            "tools": [
+                {
+                    "type": "web_search_20260318",
+                    "name": "web_search",
+                    "max_uses": 6 if A_FONDO else 3,
+                }
+            ],
+            "messages": mensajes,
+        }
         r = await client.post(URL, headers=h, json=cuerpo, timeout=300)
         d = r.json()
         if r.status_code != 200:
             return {"id": p["id"], "error": d, "uso": uso}
         u = d.get("usage", {})
-        uso["in"] += u.get("input_tokens", 0) + u.get("cache_read_input_tokens", 0) + u.get("cache_creation_input_tokens", 0)
+        uso["in"] += (
+            u.get("input_tokens", 0)
+            + u.get("cache_read_input_tokens", 0)
+            + u.get("cache_creation_input_tokens", 0)
+        )
         uso["out"] += u.get("output_tokens", 0)
         uso["busq"] += (u.get("server_tool_use") or {}).get("web_search_requests", 0)
         if d.get("stop_reason") != "pause_turn":
             break
-        mensajes = mensajes + [{"role": "assistant", "content": d["content"]}]
+        mensajes = [*mensajes, {"role": "assistant", "content": d["content"]}]
     texto = "".join(b.get("text", "") for b in d["content"] if b.get("type") == "text").strip()
     ini, fin = texto.find("{"), texto.rfind("}")
     try:
-        ficha = json.loads(texto[ini:fin + 1])
+        ficha = json.loads(texto[ini : fin + 1])
     except Exception:
         return {"id": p["id"], "error": "json", "crudo": texto[-1500:], "uso": uso}
     return {"id": p["id"], "name": p["name"], "ficha": ficha, "uso": uso}
@@ -109,13 +131,18 @@ async def main():
     productos = json.loads(entrada.read_text())
     hechos = set()
     if salida.exists():
-        hechos = {json.loads(l)["id"] for l in salida.read_text().splitlines() if l.strip() and json.loads(l).get("ficha", {}).get("encontrado")}
+        hechos = {
+            json.loads(ln)["id"]
+            for ln in salida.read_text().splitlines()
+            if ln.strip() and json.loads(ln).get("ficha", {}).get("encontrado")
+        }
     pend = [p for p in productos if p["id"] not in hechos]
     print(f"{len(pend)} por hacer ({len(hechos)} ya hechos)", flush=True)
     sem = asyncio.Semaphore(conc)
     total = {"in": 0, "out": 0, "busq": 0}
 
     async with httpx.AsyncClient() as client:
+
         async def tarea(p):
             async with sem:
                 try:
@@ -126,7 +153,11 @@ async def main():
                 total[k] += res["uso"][k]
             with salida.open("a") as f:
                 f.write(json.dumps(res, ensure_ascii=False) + "\n")
-            est = "ok" if res.get("ficha", {}).get("encontrado") else ("no hallado" if "ficha" in res else "ERROR")
+            est = (
+                "ok"
+                if res.get("ficha", {}).get("encontrado")
+                else ("no hallado" if "ficha" in res else "ERROR")
+            )
             print(f"{est:10} US${costo(res['uso']):.3f}  {p['name']}", flush=True)
 
         await asyncio.gather(*(tarea(p) for p in pend))

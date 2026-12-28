@@ -11,6 +11,7 @@ Cómo reconoce una factura: asunto DIAN `NIT;EMPRESA;NÚMERO;TIPO;...` (01 factu
 comparten remitente (Siigo, bythewave), por eso se identifica por NIT y no por quién
 lo envía. Los "Envío de recepción de pago" de Siigo no traen ese asunto y se ignoran.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -19,9 +20,9 @@ import io
 import logging
 import os
 import re
-import zipfile
 import xml.etree.ElementTree as ET
-from datetime import date, datetime, timezone
+import zipfile
+from datetime import UTC, date, datetime
 
 import httpx
 from sqlalchemy import text
@@ -32,7 +33,10 @@ NS = {
     "cac": "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2",
     "cbc": "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
 }
-DIAN = re.compile(r"^(?:\s*(?:fwd?|rv|re)\s*:\s*)*(\d{6,12})\s*;\s*([^;]+?)\s*;\s*([^;]+?)\s*;\s*(\d{2})\s*;", re.I)
+DIAN = re.compile(
+    r"^(?:\s*(?:fwd?|rv|re)\s*:\s*)*(\d{6,12})\s*;\s*([^;]+?)\s*;\s*([^;]+?)\s*;\s*(\d{2})\s*;",
+    re.I,
+)
 # NIT que llegan al correo de Bigotes pero NO son compras de mercancía (27-sep-2026)
 NO_MERCANCIA = {
     "890100577": "Tiquete aéreo (Avianca)",
@@ -41,11 +45,16 @@ NO_MERCANCIA = {
 
 
 def _token() -> str:
-    r = httpx.post("https://oauth2.googleapis.com/token", data={
-        "client_id": os.environ["GOOGLE_OAUTH_CLIENT_ID"],
-        "client_secret": os.environ["GOOGLE_OAUTH_CLIENT_SECRET"],
-        "refresh_token": os.environ["GMAIL_BP_REFRESH_TOKEN"],
-        "grant_type": "refresh_token"}, timeout=30)
+    r = httpx.post(
+        "https://oauth2.googleapis.com/token",
+        data={
+            "client_id": os.environ["GOOGLE_OAUTH_CLIENT_ID"],
+            "client_secret": os.environ["GOOGLE_OAUTH_CLIENT_SECRET"],
+            "refresh_token": os.environ["GMAIL_BP_REFRESH_TOKEN"],
+            "grant_type": "refresh_token",
+        },
+        timeout=30,
+    )
     r.raise_for_status()
     return r.json()["access_token"]
 
@@ -74,7 +83,11 @@ def _documento(xml: bytes) -> ET.Element:
 def resumen_xml(xml: bytes) -> dict:
     d = _documento(xml)
     party = d.find(".//cac:AccountingSupplierParty/cac:Party", NS)
-    nombre = _t(party.find(".//cac:PartyTaxScheme/cbc:RegistrationName", NS)) if party is not None else ""
+    nombre = (
+        _t(party.find(".//cac:PartyTaxScheme/cbc:RegistrationName", NS))
+        if party is not None
+        else ""
+    )
     nit = _t(party.find(".//cac:PartyTaxScheme/cbc:CompanyID", NS)) if party is not None else ""
     lmt = d.find(".//cac:LegalMonetaryTotal", NS)
     iva = sum(_f(_t(t)) or 0 for t in d.findall("./cac:TaxTotal/cbc:TaxAmount", NS))
@@ -82,7 +95,8 @@ def resumen_xml(xml: bytes) -> dict:
         "cufe": _t(d.find("cbc:UUID", NS)) or None,
         "folio": _t(d.find("cbc:ID", NS)) or None,
         "issue_date": _t(d.find("cbc:IssueDate", NS)) or None,
-        "nit_xml": nit, "nombre_xml": nombre,
+        "nit_xml": nit,
+        "nombre_xml": nombre,
         "subtotal": _f(_t(lmt.find("cbc:LineExtensionAmount", NS))) if lmt is not None else None,
         "tax_amount": round(iva, 2),
         "total": _f(_t(lmt.find("cbc:PayableAmount", NS))) if lmt is not None else None,
@@ -105,7 +119,9 @@ async def _get(c, url: str, params: dict | None = None) -> dict:
         r = await c.get(url, params=params)
         if r.status_code == 200:
             return r.json()
-        limite = r.status_code == 403 and "ateLimitExceeded" in r.text   # Gmail también limita con 403
+        limite = (
+            r.status_code == 403 and "ateLimitExceeded" in r.text
+        )  # Gmail también limita con 403
         if r.status_code in (429, 500, 502, 503, 504) or limite:
             await asyncio.sleep(espera)
             espera *= 2
@@ -125,7 +141,12 @@ async def sincronizar(db, dias: int = 3, max_mensajes: int = 500) -> dict:
     salta lo ya visto (por id de Gmail y por CUFE)."""
     tok = _token()
     h = {"Authorization": f"Bearer {tok}"}
-    vistos = {r[0] for r in (await db.execute(text("SELECT gmail_message_id FROM purchasing.inbox_invoices"))).all()}
+    vistos = {
+        r[0]
+        for r in (
+            await db.execute(text("SELECT gmail_message_id FROM purchasing.inbox_invoices"))
+        ).all()
+    }
     res = {"revisados": 0, "nuevos": 0, "ya_ingresadas": 0, "otros": 0, "sin_xml": 0}
     async with httpx.AsyncClient(timeout=60, headers=h) as c:
         ids, pag = [], None
@@ -142,8 +163,17 @@ async def sincronizar(db, dias: int = 3, max_mensajes: int = 500) -> dict:
             if mid in vistos:
                 continue
             res["revisados"] += 1
-            meta = await _get(c, f"{API}/messages/{mid}", {"format": "metadata", "metadataHeaders": "Subject"})
-            asunto = next((x["value"] for x in meta.get("payload", {}).get("headers", []) if x["name"] == "Subject"), "")
+            meta = await _get(
+                c, f"{API}/messages/{mid}", {"format": "metadata", "metadataHeaders": "Subject"}
+            )
+            asunto = next(
+                (
+                    x["value"]
+                    for x in meta.get("payload", {}).get("headers", [])
+                    if x["name"] == "Subject"
+                ),
+                "",
+            )
             g = DIAN.match(asunto)
             if not g:
                 continue
@@ -172,41 +202,76 @@ async def sincronizar(db, dias: int = 3, max_mensajes: int = 500) -> dict:
             except ET.ParseError:
                 res["sin_xml"] += 1
                 continue
-            if info["cufe"] and (await db.execute(text(
-                    "SELECT 1 FROM purchasing.inbox_invoices WHERE cufe = :c"), {"c": info["cufe"]})).first():
-                continue   # el mismo documento llegó dos veces (reenvío)
+            if (
+                info["cufe"]
+                and (
+                    await db.execute(
+                        text("SELECT 1 FROM purchasing.inbox_invoices WHERE cufe = :c"),
+                        {"c": info["cufe"]},
+                    )
+                ).first()
+            ):
+                continue  # el mismo documento llegó dos veces (reenvío)
             estado, nota, purchase_id = "pendiente", None, None
             if nit in NO_MERCANCIA:
                 estado, nota = "otros", NO_MERCANCIA[nit]
             elif doc_type == "01" and info["folio"]:
                 # ¿ya se cargó a mano? mismo número de factura del mismo proveedor (por NIT)
-                prev = (await db.execute(text("""
+                prev = (
+                    await db.execute(
+                        text("""
                     SELECT p.id FROM purchasing.purchases p
                     JOIN purchasing.suppliers s ON s.id = p.supplier_id
                     WHERE upper(trim(p.folio)) = upper(trim(:f))
                       AND regexp_replace(split_part(s.nit, '-', 1), '[^0-9]', '', 'g') = :n
-                    ORDER BY p.created_at DESC LIMIT 1"""), {"f": info["folio"], "n": nit})).first()
+                    ORDER BY p.created_at DESC LIMIT 1"""),
+                        {"f": info["folio"], "n": nit},
+                    )
+                ).first()
                 if prev:
                     estado, purchase_id = "ya_ingresada", prev[0]
-            fecha_correo = datetime.fromtimestamp(int(full.get("internalDate", "0")) / 1000, tz=timezone.utc)
-            await db.execute(text("""
+            fecha_correo = datetime.fromtimestamp(int(full.get("internalDate", "0")) / 1000, tz=UTC)
+            await db.execute(
+                text("""
                 INSERT INTO purchasing.inbox_invoices
                   (gmail_message_id, cufe, doc_type, nit, supplier_name, folio, issue_date,
                    subtotal, tax_amount, total, xml, email_date, estado, purchase_id, nota)
                 VALUES (:mid, :cufe, :tipo, :nit, :nom, :folio, :fecha,
                         :sub, :iva, :tot, :xml, :fc, :estado, :pid, :nota)
-                ON CONFLICT DO NOTHING"""), {
-                "mid": mid, "cufe": info["cufe"], "tipo": doc_type, "nit": nit,
-                "nom": (info["nombre_xml"] or nombre)[:200], "folio": info["folio"],
-                # asyncpg exige un date, no el texto '2026-09-25'
-                "fecha": date.fromisoformat(info["issue_date"][:10]) if info["issue_date"] else None,
-                "sub": info["subtotal"], "iva": info["tax_amount"], "tot": info["total"], "xml": xml,
-                "fc": fecha_correo, "estado": estado, "pid": purchase_id, "nota": nota})
+                ON CONFLICT DO NOTHING"""),
+                {
+                    "mid": mid,
+                    "cufe": info["cufe"],
+                    "tipo": doc_type,
+                    "nit": nit,
+                    "nom": (info["nombre_xml"] or nombre)[:200],
+                    "folio": info["folio"],
+                    # asyncpg exige un date, no el texto '2026-09-25'
+                    "fecha": date.fromisoformat(info["issue_date"][:10])
+                    if info["issue_date"]
+                    else None,
+                    "sub": info["subtotal"],
+                    "iva": info["tax_amount"],
+                    "tot": info["total"],
+                    "xml": xml,
+                    "fc": fecha_correo,
+                    "estado": estado,
+                    "pid": purchase_id,
+                    "nota": nota,
+                },
+            )
             await db.commit()
             res["nuevos"] += 1
             if estado == "ya_ingresada":
                 res["ya_ingresadas"] += 1
             if estado == "otros":
                 res["otros"] += 1
-            log.info("bandeja + %s nit=%s tipo=%s folio=%s estado=%s", mid, nit, doc_type, info["folio"], estado)
+            log.info(
+                "bandeja + %s nit=%s tipo=%s folio=%s estado=%s",
+                mid,
+                nit,
+                doc_type,
+                info["folio"],
+                estado,
+            )
     return res

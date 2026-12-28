@@ -15,12 +15,12 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
-    func,
     Numeric,
     SmallInteger,
     String,
     Text,
     UniqueConstraint,
+    func,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -291,9 +291,7 @@ class PortalOrder(UUIDPKMixin, TimestampMixin, Base):
     risk_level: Mapped[str | None] = mapped_column(String(10), nullable=True)
     risk_score: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     risk_flags: Mapped[list | None] = mapped_column(JSONB, nullable=True)
-    risk_cleared_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    risk_cleared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     risk_cleared_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
     risk_cleared_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Con qué se defiende una disputa. Bold dice que lo que la gana son "guías de
@@ -600,7 +598,9 @@ class Chargeback(UUIDPKMixin, Base):
 
     __tablename__ = "chargebacks"
     __table_args__ = (
-        CheckConstraint("outcome IN ('pendiente','ganado','perdido')", name="ck_chargeback_outcome"),
+        CheckConstraint(
+            "outcome IN ('pendiente','ganado','perdido')", name="ck_chargeback_outcome"
+        ),
         CheckConstraint("amount > 0", name="ck_chargeback_amount"),
         {"schema": "portal"},
     )
@@ -611,9 +611,7 @@ class Chargeback(UUIDPKMixin, Base):
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     notified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     #: 2 días hábiles desde el aviso. Es LA fecha que importa: pasada, no hay nada que hacer.
-    evidence_due_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    evidence_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     evidence_sent_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

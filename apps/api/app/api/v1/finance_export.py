@@ -17,7 +17,7 @@ from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
-from sqlalchemy import select, text
+from sqlalchemy import text
 
 from app.deps import CurrentUser, DBSession, require_permission
 from app.services import contabilidad
@@ -1265,7 +1265,7 @@ def _sheet_inventory(ws, inv: dict, generated_at: str) -> None:
     c = ws.cell(
         row=row,
         column=2,
-        value="⚠️  Nota: El valor del inventario es un cálculo basado en stock actual × costo unitario registrado. "  # noqa: RUF001
+        value="⚠️  Nota: El valor del inventario es un cálculo basado en stock actual × costo unitario registrado. "
         "No incluye mermas, vencimientos o productos sin costo registrado.",
     )
     c.font = Font(size=9, italic=True, color="6B7280", name="Calibri")

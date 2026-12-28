@@ -34,7 +34,9 @@ def upgrade() -> None:
             creado        timestamp    NOT NULL DEFAULT now()
         )
     """)
-    op.execute("CREATE INDEX IF NOT EXISTS ix_movcorreo_fecha ON finance.movimientos_correo (fecha)")
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ix_movcorreo_fecha ON finance.movimientos_correo (fecha)"
+    )
 
 
 def downgrade() -> None:

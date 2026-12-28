@@ -340,7 +340,9 @@ async def resumen(db: DBSession, user: CurrentUser):
         d = _employee_out(emp, param)
         d["pendiente"] = await _pendiente_out(db, emp) if emp.activo else None
         liqf = (
-            await db.execute(select(PayrollSettlement).where(PayrollSettlement.employee_id == emp.id))
+            await db.execute(
+                select(PayrollSettlement).where(PayrollSettlement.employee_id == emp.id)
+            )
         ).scalar_one_or_none()
         d["liquidacion_final"] = _settlement_out(liqf) if liqf else None
         acum = (
@@ -372,16 +374,13 @@ async def resumen(db: DBSession, user: CurrentUser):
         out_emps.append(d)
 
     pagos = (
-        (
-            await db.execute(
-                select(Payroll, Employee)
-                .join(Employee, Employee.id == Payroll.employee_id)
-                .order_by(Payroll.periodo_inicio.desc(), Payroll.consecutivo.desc())
-                .limit(48)
-            )
+        await db.execute(
+            select(Payroll, Employee)
+            .join(Employee, Employee.id == Payroll.employee_id)
+            .order_by(Payroll.periodo_inicio.desc(), Payroll.consecutivo.desc())
+            .limit(48)
         )
-        .all()
-    )
+    ).all()
     params = (
         (await db.execute(select(PayrollParam).order_by(PayrollParam.vigencia_desde.desc())))
         .scalars()
@@ -785,7 +784,9 @@ async def _calcular_final(db: DBSession, emp: Employee, fecha_retiro: date) -> d
     pagos = (
         (
             await db.execute(
-                select(Payroll).where(Payroll.employee_id == emp.id).order_by(Payroll.periodo_inicio)
+                select(Payroll)
+                .where(Payroll.employee_id == emp.id)
+                .order_by(Payroll.periodo_inicio)
             )
         )
         .scalars()
@@ -793,7 +794,9 @@ async def _calcular_final(db: DBSession, emp: Employee, fecha_retiro: date) -> d
     )
     falta_salario = None
     if calc.dias_360(emp.fecha_ingreso, fecha_retiro) > sum(p.dias_trabajados for p in pagos):
-        falta_salario = "Hay días sin pagar: liquida primero la última quincena con el botón de siempre."
+        falta_salario = (
+            "Hay días sin pagar: liquida primero la última quincena con el botón de siempre."
+        )
     provision = sum((Decimal(p.total_provision) for p in pagos), Decimal(0))
     return {
         "liquidacion": liq,
@@ -892,7 +895,9 @@ async def liquidacion_final_registrar(
         await db.execute(select(PayrollSettlement).where(PayrollSettlement.employee_id == emp.id))
     ).scalar_one_or_none()
     if ya is not None:
-        raise HTTPException(status_code=409, detail="Este empleado ya tiene la liquidación final registrada.")
+        raise HTTPException(
+            status_code=409, detail="Este empleado ya tiene la liquidación final registrada."
+        )
     r = await _calcular_final(db, emp, payload.fecha_retiro)
     if r["aviso"]:
         raise HTTPException(status_code=409, detail=r["aviso"])
@@ -901,7 +906,9 @@ async def liquidacion_final_registrar(
     ajuste = Decimal(str(r["ajuste_provision"]))
     hoy = _hoy()
     consecutivo = (
-        await db.execute(text("SELECT coalesce(max(consecutivo), 0) + 1 FROM finance.payroll_settlements"))
+        await db.execute(
+            text("SELECT coalesce(max(consecutivo), 0) + 1 FROM finance.payroll_settlements")
+        )
     ).scalar_one()
 
     ajuste_id = None
@@ -965,7 +972,9 @@ async def liquidacion_final_registrar(
     emp.updated_at = datetime.now(UTC)
     await db.commit()
     await db.refresh(s)
-    log.info("nomina.liquidacion_final", empleado=emp.nombre, total=float(total), ajuste=float(ajuste))
+    log.info(
+        "nomina.liquidacion_final", empleado=emp.nombre, total=float(total), ajuste=float(ajuste)
+    )
     if payload.enviar_correo:
         await _enviar_liquidacion(db, s, emp)
         await db.refresh(s)
@@ -986,7 +995,9 @@ async def liquidacion_final_pdf(settlement_id: uuid.UUID, db: DBSession, user: C
     return StreamingResponse(
         io.BytesIO(pdf),
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="liquidacion-L-{s.consecutivo:05d}.pdf"'},
+        headers={
+            "Content-Disposition": f'inline; filename="liquidacion-L-{s.consecutivo:05d}.pdf"'
+        },
     )
 
 

@@ -284,8 +284,11 @@ async def enviar_purchase_de_venta(
 
     s = get_settings()
     if not s.ga4_measurement_id or not s.ga4_api_secret:
-        log.warning("ga4: falta GA4_MEASUREMENT_ID o GA4_API_SECRET; la venta %s NO se "
-                    "le contó a Google", getattr(venta, "order_number", "?"))
+        log.warning(
+            "ga4: falta GA4_MEASUREMENT_ID o GA4_API_SECRET; la venta %s NO se "
+            "le contó a Google",
+            getattr(venta, "order_number", "?"),
+        )
         return False
     marca = aplicacion if aplicacion is not None else pago
     if marca.purchase_sent_at is not None and not debug:
@@ -297,26 +300,28 @@ async def enviar_purchase_de_venta(
         log.warning("ga4: venta %s sin valor; no se manda purchase", venta.order_number)
         return False
 
-    filas = (await db.execute(
-        select(VentaItem).where(VentaItem.order_id == venta.id)
-    )).scalars().all()
+    filas = (
+        (await db.execute(select(VentaItem).where(VentaItem.order_id == venta.id))).scalars().all()
+    )
     items = []
     for f in filas:
         nombre = None
         try:
             from app.models.catalog import Product
 
-            nombre = (await db.execute(
-                select(Product.name).where(Product.id == f.product_id)
-            )).scalar_one_or_none()
+            nombre = (
+                await db.execute(select(Product.name).where(Product.id == f.product_id))
+            ).scalar_one_or_none()
         except Exception:
             pass
-        items.append({
-            "item_id": str(f.product_id),
-            "item_name": (nombre or "Producto")[:100],
-            "price": round(float(f.unit_price or 0), 2),
-            "quantity": int(f.quantity or 1),
-        })
+        items.append(
+            {
+                "item_id": str(f.product_id),
+                "item_name": (nombre or "Producto")[:100],
+                "price": round(float(f.unit_price or 0), 2),
+                "quantity": int(f.quantity or 1),
+            }
+        )
 
     params: dict = {
         "transaction_id": str(venta.order_number),
@@ -342,6 +347,11 @@ async def enviar_purchase_de_venta(
         return False
 
     marca.purchase_sent_at = datetime.now(UTC)
-    log.info("ga4: purchase enviado · venta %s · %s %s · %s ítems",
-             venta.order_number, valor, MONEDA, len(items))
+    log.info(
+        "ga4: purchase enviado · venta %s · %s %s · %s ítems",
+        venta.order_number,
+        valor,
+        MONEDA,
+        len(items),
+    )
     return True

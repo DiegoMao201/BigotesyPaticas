@@ -14,9 +14,17 @@ Reglas que pidió Diego (12-sep-2026):
   - Máximo 2 piezas por día, las de mayor puntaje.
   - Las viejas pero vigentes se cuentan como "¿Sabías que...?".
 """
-import argparse, hashlib, json, re, sys, unicodedata, urllib.parse, urllib.request
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+import unicodedata
+import urllib.parse
+import urllib.request
 import xml.etree.ElementTree as ET
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 BOGOTA = timezone(timedelta(hours=-5))
 GN = "https://news.google.com/rss/search?q={}&hl=es-419&gl=CO&ceid=CO:es-419"
@@ -35,11 +43,28 @@ CONSULTAS = [
 
 # Medios reconocibles: el motor NO inventa, solo reproduce hechos de estas fuentes.
 FUENTES = {
-    "eltiempo": 10, "infobae": 9, "elespectador": 9, "semana": 8, "elcolombiano": 8,
-    "rcn": 8, "caracol": 8, "bluradio": 7, "lafm": 7, "wradio": 7, "eluniversal": 7,
-    "vanguardia": 7, "elpais": 7, "publimetro": 5, "lasillavacia": 7, "pulzo": 5,
-    "minambiente.gov.co": 10, "policia.gov.co": 10, "ica.gov.co": 10,
-    "minsalud.gov.co": 10, "bogota.gov.co": 6, "animalesbog.gov.co": 6,
+    "eltiempo": 10,
+    "infobae": 9,
+    "elespectador": 9,
+    "semana": 8,
+    "elcolombiano": 8,
+    "rcn": 8,
+    "caracol": 8,
+    "bluradio": 7,
+    "lafm": 7,
+    "wradio": 7,
+    "eluniversal": 7,
+    "vanguardia": 7,
+    "elpais": 7,
+    "publimetro": 5,
+    "lasillavacia": 7,
+    "pulzo": 5,
+    "minambiente.gov.co": 10,
+    "policia.gov.co": 10,
+    "ica.gov.co": 10,
+    "minsalud.gov.co": 10,
+    "bogota.gov.co": 6,
+    "animalesbog.gov.co": 6,
 }
 # Palabras que suben el puntaje (lo que de verdad le sirve a un dueño)
 PESOS = [
@@ -58,16 +83,18 @@ SOLO_BOGOTA = r"\bbogot[aá]\b|distrito|localidad|alcald[ií]a de bogot|idpyba|u
 # Ruido a descartar de entrada
 # Ruido y temas que NO le convienen a la marca (una tienda de mascotas no publica
 # zoofilia, crímenes sexuales ni política de partidos, por muy noticia que sean).
-VETO = (r"perro caliente|hot dog|gato hidr[aá]ulico|gato del carro|perros de la guerra|apuestas"
-        r"|acceso carnal|zoofil|abuso sexual|violaci[oó]n|feminicidio|narco|guerrill"
-        r"|amenazas de muerte|homicidio|secuestr"
-        # Política y escándalos: reales, pero una tienda de mascotas no los publica.
-        # Se coló "la veterinaria fantasma" (corrupción con Ecopetrol) solo porque
-        # la empresa llevaba el nombre de los gatos del dueño.
-        # Ojo: nada de vetar "senador" ni "contrato" a secas — la Ley Ángel la
-        # autoró una senadora y quedó bloqueada. Solo palabras de escándalo.
-        r"|ecopetrol|corrupci|peculado|licitaci[oó]n|contrato fantasma|empresa fantasma"
-        r"|veterinaria fantasma|campa[nñ]a pol[ií]tica|candidato presidencial|imputan cargos")
+VETO = (
+    r"perro caliente|hot dog|gato hidr[aá]ulico|gato del carro|perros de la guerra|apuestas"
+    r"|acceso carnal|zoofil|abuso sexual|violaci[oó]n|feminicidio|narco|guerrill"
+    r"|amenazas de muerte|homicidio|secuestr"
+    # Política y escándalos: reales, pero una tienda de mascotas no los publica.
+    # Se coló "la veterinaria fantasma" (corrupción con Ecopetrol) solo porque
+    # la empresa llevaba el nombre de los gatos del dueño.
+    # Ojo: nada de vetar "senador" ni "contrato" a secas — la Ley Ángel la
+    # autoró una senadora y quedó bloqueada. Solo palabras de escándalo.
+    r"|ecopetrol|corrupci|peculado|licitaci[oó]n|contrato fantasma|empresa fantasma"
+    r"|veterinaria fantasma|campa[nñ]a pol[ií]tica|candidato presidencial|imputan cargos"
+)
 
 
 def _norm(t):
@@ -75,9 +102,31 @@ def _norm(t):
     return re.sub(r"\s+", " ", t).strip()
 
 
-VACIAS = {"sobre", "contra", "desde", "hasta", "entre", "segun", "tienen", "podran",
-          "deberan", "cuales", "estos", "estas", "puede", "pueden", "ahora", "nuevo",
-          "nueva", "nuevos", "nuevas", "ademas", "tambien", "mientras", "asi"}
+VACIAS = {
+    "sobre",
+    "contra",
+    "desde",
+    "hasta",
+    "entre",
+    "segun",
+    "tienen",
+    "podran",
+    "deberan",
+    "cuales",
+    "estos",
+    "estas",
+    "puede",
+    "pueden",
+    "ahora",
+    "nuevo",
+    "nueva",
+    "nuevos",
+    "nuevas",
+    "ademas",
+    "tambien",
+    "mientras",
+    "asi",
+}
 
 
 def _palabras(titulo):
@@ -111,23 +160,29 @@ def _misma_noticia(a, b):
 # vacías. Estos feeds SÍ entregan la dirección verdadera.
 FEEDS = [
     ("Infobae Colombia", "https://www.infobae.com/arc/outboundfeeds/rss/category/colombia/"),
-    ("Semana",           "https://www.semana.com/arc/outboundfeeds/rss/category/nacion/"),
-    ("El Colombiano",    "https://www.elcolombiano.com/rss/colombia.xml"),
-    ("El Tiempo",        "https://www.eltiempo.com/rss/vida.xml"),
-    ("El Tiempo",        "https://www.eltiempo.com/rss/colombia.xml"),
-    ("El Tiempo",        "https://www.eltiempo.com/rss/justicia.xml"),
-    ("Minambiente",      "https://www.minambiente.gov.co/rss/"),
+    ("Semana", "https://www.semana.com/arc/outboundfeeds/rss/category/nacion/"),
+    ("El Colombiano", "https://www.elcolombiano.com/rss/colombia.xml"),
+    ("El Tiempo", "https://www.eltiempo.com/rss/vida.xml"),
+    ("El Tiempo", "https://www.eltiempo.com/rss/colombia.xml"),
+    ("El Tiempo", "https://www.eltiempo.com/rss/justicia.xml"),
+    ("Minambiente", "https://www.minambiente.gov.co/rss/"),
 ]
-TEMA = re.compile(r"perro|gato|mascota|felin|canin|cachorro|animal|veterinar|zoo|"
-                  r"bienestar animal|maltrato animal", re.I)
+TEMA = re.compile(
+    r"perro|gato|mascota|felin|canin|cachorro|animal|veterinar|zoo|"
+    r"bienestar animal|maltrato animal",
+    re.I,
+)
 
 
 def bajar_feeds(dias=7):
     """Lee los feeds propios de los medios: traen la URL real del artículo."""
     import requests
+
     s = requests.Session()
-    s.headers["User-Agent"] = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/124"
-    corte = datetime.now(timezone.utc) - timedelta(days=dias)
+    s.headers["User-Agent"] = (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/124"
+    )
+    corte = datetime.now(UTC) - timedelta(days=dias)
     salida, vistos = [], set()
     for medio, url in FEEDS:
         try:
@@ -145,19 +200,26 @@ def bajar_feeds(dias=7):
             fecha = None
             for fmt in ("%a, %d %b %Y %H:%M:%S %z", "%a, %d %b %Y %H:%M:%S"):
                 try:
-                    fecha = datetime.strptime(f.strip()[:31 if "%z" in fmt else 25].strip(), fmt)
+                    fecha = datetime.strptime(f.strip()[: 31 if "%z" in fmt else 25].strip(), fmt)
                     break
                 except Exception:
                     continue
             if fecha is None:
-                fecha = datetime.now(timezone.utc)
+                fecha = datetime.now(UTC)
             if fecha.tzinfo is None:
-                fecha = fecha.replace(tzinfo=timezone.utc)
+                fecha = fecha.replace(tzinfo=UTC)
             if fecha < corte:
                 continue
             vistos.add(enlace)
-            salida.append({"titulo": titulo, "medio": medio, "url": enlace,
-                           "fecha": fecha, "resumen": re.sub(r"\s+", " ", resumen).strip()})
+            salida.append(
+                {
+                    "titulo": titulo,
+                    "medio": medio,
+                    "url": enlace,
+                    "fecha": fecha,
+                    "resumen": re.sub(r"\s+", " ", resumen).strip(),
+                }
+            )
     return salida
 
 
@@ -173,15 +235,23 @@ def bajar(consulta, dias=7):
     for it in ET.fromstring(xml).findall(".//item"):
         titulo = (it.findtext("title") or "").strip()
         medio = it.findtext("{http://news.google.com/}source") or (
-            titulo.split(" - ")[-1] if " - " in titulo else "")
+            titulo.split(" - ")[-1] if " - " in titulo else ""
+        )
         try:
-            fecha = datetime.strptime(it.findtext("pubDate", "")[:25].strip(),
-                                      "%a, %d %b %Y %H:%M:%S").replace(tzinfo=timezone.utc)
+            fecha = datetime.strptime(
+                it.findtext("pubDate", "")[:25].strip(), "%a, %d %b %Y %H:%M:%S"
+            ).replace(tzinfo=UTC)
         except Exception:
-            fecha = datetime.now(timezone.utc)
-        salida.append({"titulo": titulo.split(" - ")[0].strip(), "medio": medio.strip(),
-                       "url": (it.findtext("link") or "").strip(), "fecha": fecha,
-                       "resumen": re.sub("<[^>]+>", " ", it.findtext("description") or "")[:400]})
+            fecha = datetime.now(UTC)
+        salida.append(
+            {
+                "titulo": titulo.split(" - ")[0].strip(),
+                "medio": medio.strip(),
+                "url": (it.findtext("link") or "").strip(),
+                "fecha": fecha,
+                "resumen": re.sub("<[^>]+>", " ", it.findtext("description") or "")[:400],
+            }
+        )
     return salida
 
 
@@ -195,25 +265,31 @@ def puntuar(n):
     peso_fuente = next((v for k, v in FUENTES.items() if k in m or k in _norm(n["url"])), 0)
     if peso_fuente == 0:
         return 0, ["medio no reconocido"]
-    p += peso_fuente; por_que.append(f"medio {n['medio'][:18]} (+{peso_fuente})")
+    p += peso_fuente
+    por_que.append(f"medio {n['medio'][:18]} (+{peso_fuente})")
     # frescura
-    horas = (datetime.now(timezone.utc) - n["fecha"]).total_seconds() / 3600
+    horas = (datetime.now(UTC) - n["fecha"]).total_seconds() / 3600
     fresco = 20 if horas <= 24 else 14 if horas <= 72 else 8 if horas <= 168 else 3
-    p += fresco; por_que.append(f"{horas:.0f} h (+{fresco})")
+    p += fresco
+    por_que.append(f"{horas:.0f} h (+{fresco})")
     # tema
     for rx, w in PESOS:
         if re.search(rx, t):
-            p += w; por_que.append(f"tema (+{w})")
+            p += w
+            por_que.append(f"tema (+{w})")
             break
     else:
         return 0, ["sin tema de interés"]
     # alcance
     if re.search(LOCAL_NUESTRO, t):
-        p += 16; por_que.append("es de nuestra región (+16)")
+        p += 16
+        por_que.append("es de nuestra región (+16)")
     elif re.search(NACIONAL, t):
-        p += 10; por_que.append("interés nacional (+10)")
+        p += 10
+        por_que.append("interés nacional (+10)")
     elif re.search(SOLO_BOGOTA, t):
-        p -= 12; por_que.append("solo Bogotá (-12)")
+        p -= 12
+        por_que.append("solo Bogotá (-12)")
     # que hable de perros o gatos
     if not re.search(r"perro|gato|mascota|animal|felin|canin|cachorro", t):
         return 0, ["no habla de perros ni gatos"]
@@ -232,7 +308,8 @@ def main():
         for n in bajar(c, a.dias):
             if n["url"] in vistas:
                 continue
-            vistas.add(n["url"]); crudas.append(n)
+            vistas.add(n["url"])
+            crudas.append(n)
     # agrupar la misma noticia contada por varios medios: gana el titular de mejor puntaje
     utiles = []
     for n in crudas:
@@ -254,11 +331,18 @@ def main():
                 # variantes SON la materia prima de hechos para el guion.
                 g.setdefault("variantes", [])
                 if not any(v["titulo"] == n["titulo"] for v in g["variantes"]):
-                    g["variantes"].append({"titulo": n["titulo"], "medio": n["medio"],
-                                           "resumen": re.sub("<[^>]+>", " ", n["resumen"])[:260]})
+                    g["variantes"].append(
+                        {
+                            "titulo": n["titulo"],
+                            "medio": n["medio"],
+                            "resumen": re.sub("<[^>]+>", " ", n["resumen"])[:260],
+                        }
+                    )
                 break
         else:
-            n["repeticiones"] = 1; n["variantes"] = []; grupos.append(n)
+            n["repeticiones"] = 1
+            n["variantes"] = []
+            grupos.append(n)
     # que varios medios la cuenten es señal de que importa
     for n in grupos:
         if n["repeticiones"] > 1:
@@ -275,7 +359,8 @@ def main():
     for n in orden:
         pn = _palabras(n["titulo"])
         if any(len(pn & _palabras(e["titulo"])) >= 2 for e in elegidas):
-            descartadas_por_parecido.append(n); continue
+            descartadas_por_parecido.append(n)
+            continue
         elegidas.append(n)
         if len(elegidas) >= a.cuantas:
             break
@@ -283,15 +368,25 @@ def main():
     print(f"{len(crudas)} titulares leídos · {len(orden)} noticias útiles tras filtrar\n")
     ids_elegidas = {id(x) for x in elegidas}
     for i, n in enumerate(orden[:12], 1):
-        marca = "  << SE CONVIERTE EN VIDEO" if id(n) in ids_elegidas else (
-            "  (parecida a una ya elegida)" if n in descartadas_por_parecido else "")
+        marca = (
+            "  << SE CONVIERTE EN VIDEO"
+            if id(n) in ids_elegidas
+            else ("  (parecida a una ya elegida)" if n in descartadas_por_parecido else "")
+        )
         print(f"{i:2d}. [{n['puntaje']:>3}] {n['titulo'][:76]}{marca}")
-        print(f"     {n['medio'][:22]:24} {n['fecha'].astimezone(BOGOTA):%d-%b %H:%M}   {' · '.join(n['por_que'])}")
+        print(
+            f"     {n['medio'][:22]:24} {n['fecha'].astimezone(BOGOTA):%d-%b %H:%M}   {' · '.join(n['por_que'])}"
+        )
         if n.get("tambien_en"):
             print(f"     también en: {', '.join(n['tambien_en'][:5])}")
     if a.json:
-        json.dump([{**n, "fecha": n["fecha"].isoformat()} for n in elegidas],
-                  open(a.json, "w"), ensure_ascii=False, indent=1)
+        with open(a.json, "w") as f:
+            json.dump(
+                [{**n, "fecha": n["fecha"].isoformat()} for n in elegidas],
+                f,
+                ensure_ascii=False,
+                indent=1,
+            )
         print(f"\nlas {a.cuantas} elegidas -> {a.json}")
 
 

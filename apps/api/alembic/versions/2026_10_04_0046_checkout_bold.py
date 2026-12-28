@@ -29,6 +29,7 @@ distinto haría fallar la comparación y rechazaríamos un pago bueno.
 veces el mismo pago: Bold reintenta el webhook hasta 5 veces (15 min, 1 h, 4 h, 8 h,
 24 h) y los reintentos SON parte del funcionamiento normal, no un error.
 """
+
 from alembic import op
 
 revision = "0046_checkout_bold"

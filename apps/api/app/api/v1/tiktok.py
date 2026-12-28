@@ -59,6 +59,9 @@ _MAX_VIDEO_BYTES = 500 * 1024 * 1024
 
 log = logging.getLogger("tiktok")
 
+#: Subidas en curso. asyncio solo guarda una referencia débil a la tarea.
+_TAREAS: set[asyncio.Task] = set()
+
 
 def _client_key() -> str:
     v = os.environ.get("TIKTOK_CLIENT_KEY", "")
@@ -545,7 +548,9 @@ async def tiktok_test_publish(
 # ── Stories IA → TikTok (botón "Enviar a TikTok" en cada tarjeta) ────
 
 
-async def _subir_en_segundo_plano(story_id: str, video_url: str, caption: str, cover_url: str | None) -> None:
+async def _subir_en_segundo_plano(
+    story_id: str, video_url: str, caption: str, cover_url: str | None
+) -> None:
     """Sube a TikTok fuera del ciclo de la petición.
 
     La subida (bajar el video del CDN + pegar la portada + mandarlo por trozos)
@@ -559,7 +564,7 @@ async def _subir_en_segundo_plano(story_id: str, video_url: str, caption: str, c
     async with AsyncSessionLocal() as db:
         try:
             result = await send_video_to_tiktok(db, video_url, caption, cover_url=cover_url)
-        except Exception as e:  # noqa: BLE001 — se libera la reserva para poder reintentar
+        except Exception as e:
             log.exception("TikTok: falló la subida de %s", story_id)
             await db.execute(
                 text("""
@@ -634,11 +639,16 @@ async def tiktok_send_story(
         raise HTTPException(409, f"Esta pieza ya está en TikTok o en proceso de envío ({estado})")
     await db.commit()
 
-    asyncio.create_task(
+    tarea = asyncio.create_task(
         _subir_en_segundo_plano(story_id, row.video_url, row.caption or "", row.base_image_url)
     )
-    return {"story_id": story_id, "tiktok_status": "SENDING",
-            "detail": "Subida iniciada. El estado se actualiza solo en unos minutos."}
+    _TAREAS.add(tarea)
+    tarea.add_done_callback(_TAREAS.discard)
+    return {
+        "story_id": story_id,
+        "tiktok_status": "SENDING",
+        "detail": "Subida iniciada. El estado se actualiza solo en unos minutos.",
+    }
 
 
 @router.get("/v1/admin/tiktok/stories/{story_id}/status")

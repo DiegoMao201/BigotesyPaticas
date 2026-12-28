@@ -118,7 +118,12 @@ async def compra_confirmada(pedido: PortalOrder, items: list[dict]) -> None:
         f"<a href='{WA}'>WhatsApp {TEL}</a> con la referencia <b>{pedido.order_reference}</b>.</p>"
         f"{RESPONSABILIDADES}{_pie()}</div>"
     )
-    await _enviar(to, f"Compra confirmada · {pedido.order_reference} · {TIENDA}", html, pedido.order_reference or "")
+    await _enviar(
+        to,
+        f"Compra confirmada · {pedido.order_reference} · {TIENDA}",
+        html,
+        pedido.order_reference or "",
+    )
 
 
 async def guia_lista(pedido: PortalOrder, guia: Shipment) -> None:
@@ -131,7 +136,8 @@ async def guia_lista(pedido: PortalOrder, guia: Shipment) -> None:
     rastreo = (
         f"<p><a href='{guia.track_url}' style='display:inline-block;background:#187f77;color:#fff;"
         f"padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:bold'>Rastrear mi paquete</a></p>"
-        if guia.track_url else ""
+        if guia.track_url
+        else ""
     )
     html = (
         f"<div style='font-family:Arial,sans-serif;max-width:560px;color:#222'>"
@@ -148,4 +154,9 @@ async def guia_lista(pedido: PortalOrder, guia: Shipment) -> None:
         f"<a href='{WA}'>WhatsApp {TEL}</a>.</p>"
         f"{RESPONSABILIDADES}{_pie()}</div>"
     )
-    await _enviar(to, f"Guía {guia.tracking_number} · {carrier} · {TIENDA}", html, pedido.order_reference or "")
+    await _enviar(
+        to,
+        f"Guía {guia.tracking_number} · {carrier} · {TIENDA}",
+        html,
+        pedido.order_reference or "",
+    )

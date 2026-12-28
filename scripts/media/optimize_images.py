@@ -5,6 +5,7 @@ responsive (thumb/card/main/zoom). Idempotente: omite si destino existe y es má
 Uso:
     python scripts/media/optimize_images.py --src local-assets/originals --dst local-assets/optimized
 """
+
 from __future__ import annotations
 
 import argparse
@@ -32,11 +33,8 @@ def slugify_check(name: str) -> bool:
 
 def optimize_one(src: Path, dst_dir: Path, quality: int = 82) -> list[Path]:
     img = Image.open(src)
-    if img.mode in ("RGBA", "LA", "P"):
-        # Mantener transparencia si la hay
-        rgba = img.convert("RGBA")
-    else:
-        rgba = img.convert("RGB")
+    # Mantener transparencia si la hay
+    rgba = img.convert("RGBA" if img.mode in ("RGBA", "LA", "P") else "RGB")
 
     base = src.stem
     out: list[Path] = []
@@ -63,8 +61,11 @@ def main() -> int:
     p.add_argument("--src", required=True, type=Path)
     p.add_argument("--dst", required=True, type=Path)
     p.add_argument("--quality", type=int, default=82)
-    p.add_argument("--strict-naming", action="store_true",
-                   help="Falla si encuentra archivos con nombres no conformes")
+    p.add_argument(
+        "--strict-naming",
+        action="store_true",
+        help="Falla si encuentra archivos con nombres no conformes",
+    )
     args = p.parse_args()
 
     if not args.src.exists():
@@ -88,7 +89,9 @@ def main() -> int:
             total += 1
 
     if bad_names:
-        print("\nArchivos con naming no conforme (ver docs/IMAGE_NAMING_GUIDE.md):", file=sys.stderr)
+        print(
+            "\nArchivos con naming no conforme (ver docs/IMAGE_NAMING_GUIDE.md):", file=sys.stderr
+        )
         for b in bad_names:
             print(f"  - {b}", file=sys.stderr)
         if args.strict_naming:

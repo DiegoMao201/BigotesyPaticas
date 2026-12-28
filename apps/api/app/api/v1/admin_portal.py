@@ -961,25 +961,34 @@ async def agenda_del_dia(db: DBSession, date: str = Query(...)) -> dict:
         fin = local + timedelta(minutes=a.duration_min or 60)
         if fin <= ini:
             continue
-        en_bloqueo = a.status != "completed" and any(b.inicio < fin and b.fin > local for b in bloqueos)
-        citas.append({
-            "id": str(a.id),
-            "inicio": local.strftime("%H:%M"),
-            "fin": fin.strftime("%H:%M"),
-            "duration_min": a.duration_min,
-            "status": a.status,
-            "customer_name": nombre,
-            "customer_phone": tel,
-            "pet_name": mascota,
-            "species": especie,
-            "origen": _origen_cita(a.notes),
-            "notes": a.notes,
-            "en_bloqueo": en_bloqueo,
-        })
+        en_bloqueo = a.status != "completed" and any(
+            b.inicio < fin and b.fin > local for b in bloqueos
+        )
+        citas.append(
+            {
+                "id": str(a.id),
+                "inicio": local.strftime("%H:%M"),
+                "fin": fin.strftime("%H:%M"),
+                "duration_min": a.duration_min,
+                "status": a.status,
+                "customer_name": nombre,
+                "customer_phone": tel,
+                "pet_name": mascota,
+                "species": especie,
+                "origen": _origen_cita(a.notes),
+                "notes": a.notes,
+                "en_bloqueo": en_bloqueo,
+            }
+        )
     fin_dia = ini + timedelta(days=1)
-    return {"date": date, "abre": f"{_ADMIN_OPEN_H:02d}:00", "cierra": f"{_CLOSE_H:02d}:00",
-            "cerrado": d.weekday() == 6, "citas": citas,
-            "bloqueos": [_bloqueo_out(b, ini, fin_dia) for b in bloqueos]}
+    return {
+        "date": date,
+        "abre": f"{_ADMIN_OPEN_H:02d}:00",
+        "cierra": f"{_CLOSE_H:02d}:00",
+        "cerrado": d.weekday() == 6,
+        "citas": citas,
+        "bloqueos": [_bloqueo_out(b, ini, fin_dia) for b in bloqueos],
+    }
 
 
 # ── Bloqueos de agenda (29-sep-2026) ─────────────────────────────────────────
@@ -1002,14 +1011,16 @@ def _bloqueo_out(b, dia_ini: datetime | None = None, dia_fin: datetime | None = 
         "dia_completo": ini.hour == 0 and ini.minute == 0 and fin.hour == 0 and fin.minute == 0,
     }
     if dia_ini is not None and dia_fin is not None:  # recortado al día que se mira
-        out["desde_hora"] = max(ini, dia_ini.astimezone(_TZ_CO)).strftime("%H:%M") if ini > dia_ini else "00:00"
+        out["desde_hora"] = (
+            max(ini, dia_ini.astimezone(_TZ_CO)).strftime("%H:%M") if ini > dia_ini else "00:00"
+        )
         out["hasta_hora"] = fin.strftime("%H:%M") if fin < dia_fin else "24:00"
     return out
 
 
 class BloqueoIn(BaseModel):
     fecha_desde: str
-    fecha_hasta: str | None = None      # días completos: hasta este día inclusive
+    fecha_hasta: str | None = None  # días completos: hasta este día inclusive
     hora_desde: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")  # solo horas de un día
     hora_hasta: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")
     motivo: str | None = Field(default=None, max_length=200)
@@ -1037,8 +1048,16 @@ async def _citas_afectadas(db, inicio: datetime, fin: datetime) -> list[dict]:
         if a.scheduled_at + timedelta(minutes=a.duration_min or 60) <= inicio:
             continue
         local = a.scheduled_at.astimezone(_TZ_CO)
-        out.append({"id": str(a.id), "cuando": local.isoformat(), "status": a.status,
-                    "customer_name": nombre, "customer_phone": tel, "pet_name": mascota})
+        out.append(
+            {
+                "id": str(a.id),
+                "cuando": local.isoformat(),
+                "status": a.status,
+                "customer_name": nombre,
+                "customer_phone": tel,
+                "pet_name": mascota,
+            }
+        )
     return out
 
 
@@ -1048,10 +1067,16 @@ async def listar_bloqueos(db: DBSession) -> list[dict]:
     from app.models.portal import AgendaBloqueo
 
     rows = (
-        await db.execute(
-            select(AgendaBloqueo).where(AgendaBloqueo.fin > datetime.now(UTC)).order_by(AgendaBloqueo.inicio)
+        (
+            await db.execute(
+                select(AgendaBloqueo)
+                .where(AgendaBloqueo.fin > datetime.now(UTC))
+                .order_by(AgendaBloqueo.inicio)
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     out = []
     for b in rows:
         d = _bloqueo_out(b)
@@ -1060,7 +1085,11 @@ async def listar_bloqueos(db: DBSession) -> list[dict]:
     return out
 
 
-@router.post("/appointments/bloqueos", status_code=201, dependencies=[Depends(require_permission("crm:write"))])
+@router.post(
+    "/appointments/bloqueos",
+    status_code=201,
+    dependencies=[Depends(require_permission("crm:write"))],
+)
 async def crear_bloqueo(payload: BloqueoIn, db: DBSession) -> dict:
     from datetime import date as _date
 
@@ -1096,11 +1125,15 @@ async def crear_bloqueo(payload: BloqueoIn, db: DBSession) -> dict:
     return out
 
 
-@router.delete("/appointments/bloqueos/{bloqueo_id}", dependencies=[Depends(require_permission("crm:write"))])
+@router.delete(
+    "/appointments/bloqueos/{bloqueo_id}", dependencies=[Depends(require_permission("crm:write"))]
+)
 async def quitar_bloqueo(bloqueo_id: uuid.UUID, db: DBSession) -> dict:
     from app.models.portal import AgendaBloqueo
 
-    b = (await db.execute(select(AgendaBloqueo).where(AgendaBloqueo.id == bloqueo_id))).scalar_one_or_none()
+    b = (
+        await db.execute(select(AgendaBloqueo).where(AgendaBloqueo.id == bloqueo_id))
+    ).scalar_one_or_none()
     if not b:
         raise HTTPException(404, "Bloqueo no encontrado")
     await db.delete(b)
@@ -1139,7 +1172,9 @@ class AdminApptCreate(BaseModel):
     notes: str | None = Field(default=None, max_length=500)
 
 
-@router.post("/appointments", status_code=201, dependencies=[Depends(require_permission("crm:write"))])
+@router.post(
+    "/appointments", status_code=201, dependencies=[Depends(require_permission("crm:write"))]
+)
 async def crear_cita_admin(payload: AdminApptCreate, db: DBSession) -> dict:
     """El admin agenda (en tienda, por llamada o WhatsApp): queda CONFIRMADA y bloquea
     esas horas para la web y el portal."""
@@ -1161,16 +1196,27 @@ async def crear_cita_admin(payload: AdminApptCreate, db: DBSession) -> dict:
         raise HTTPException(422, "Escribe un celular válido (10 dígitos, p. ej. 311 660 2399)")
     cruces = await conflictos(db, inicio, payload.duration_min)
     if cruces:
-        raise HTTPException(409, f"{describir_cruce(cruces)}. Elige otra hora o una duración menor.")
+        raise HTTPException(
+            409, f"{describir_cruce(cruces)}. Elige otra hora o una duración menor."
+        )
 
     ahora = datetime.now(_TZ_CO)
     nombre = limpiar(payload.owner_name)
     mascota = limpiar(payload.pet_name)
-    cliente = await cliente_por_telefono(db, nombre, tel, f"agenda_admin_{payload.origen}", ahora, consentimiento=False)
-    pet = await mascota_de(db, cliente, mascota, payload.species, "Registrada al agendar en el admin")
-    etiqueta = {"tienda": "en la tienda", "llamada": "por llamada", "whatsapp": "por WhatsApp"}[payload.origen]
-    notas = [f"Agendada por el admin ({etiqueta})", f"Tel: {tel}",
-             f"{'Perro' if payload.species == 'perro' else 'Gato'}: {mascota}"]
+    cliente = await cliente_por_telefono(
+        db, nombre, tel, f"agenda_admin_{payload.origen}", ahora, consentimiento=False
+    )
+    pet = await mascota_de(
+        db, cliente, mascota, payload.species, "Registrada al agendar en el admin"
+    )
+    etiqueta = {"tienda": "en la tienda", "llamada": "por llamada", "whatsapp": "por WhatsApp"}[
+        payload.origen
+    ]
+    notas = [
+        f"Agendada por el admin ({etiqueta})",
+        f"Tel: {tel}",
+        f"{'Perro' if payload.species == 'perro' else 'Gato'}: {mascota}",
+    ]
     if payload.notes and payload.notes.strip():
         notas.append(payload.notes.strip())
     appt = Appointment(
@@ -1258,7 +1304,9 @@ async def update_portal_appointment(
     if new_status == "completed":
         _ya_empezo(appt, "completar")
 
-    if new_status in ("confirmed", "pending") and (payload.duration_min or new_status == "confirmed"):
+    if new_status in ("confirmed", "pending") and (
+        payload.duration_min or new_status == "confirmed"
+    ):
         from app.api.v1.portal_appointments import conflictos, describir_cruce
 
         dur = payload.duration_min or appt.duration_min
@@ -1432,20 +1480,33 @@ class ConfirmApptChoicePayload(BaseModel):
 # existe la venta en sales.orders y el inventario se descontó; editar el pedido
 # del portal dejaría la factura y el pedido diciendo cosas distintas.
 NON_EDITABLE_STATUSES = {
-    "invoiced", "in_preparation", "ready_for_delivery", "in_transit",
-    "delivered", "cancelled", "returned",
+    "invoiced",
+    "in_preparation",
+    "ready_for_delivery",
+    "in_transit",
+    "delivered",
+    "cancelled",
+    "returned",
 }
 
 # Acciones que cambian lo que el cliente pidió: si no se le han avisado, el admin
 # ve "N cambios que el cliente no conoce" y decide si pedir aprobación o no.
 CHANGE_ACTIONS = (
-    "item_quantity_changed", "item_substituted", "item_added", "item_removed",
-    "item_price_changed", "discount_applied", "address_changed",
+    "item_quantity_changed",
+    "item_substituted",
+    "item_added",
+    "item_removed",
+    "item_price_changed",
+    "discount_applied",
+    "address_changed",
 )
 
 
 def _is_editable(order: PortalOrder) -> bool:
-    return not order.sales_order_id and (order.workflow_status or "received") not in NON_EDITABLE_STATUSES
+    return (
+        not order.sales_order_id
+        and (order.workflow_status or "received") not in NON_EDITABLE_STATUSES
+    )
 
 
 def _ensure_editable(order: PortalOrder) -> None:
@@ -1553,10 +1614,13 @@ async def _get_order_with_items(db: DBSession, order_id: uuid.UUID) -> dict:
     return {
         "id": str(order.id),
         "is_editable": _is_editable(order),
-        "sales_order_id": str(order.sales_order_id) if order.sales_order_id else None,
         "unsent_changes": [
-            {"action": lg.action, "changes": lg.changes, "notes": lg.notes,
-             "created_at": lg.created_at.isoformat()}
+            {
+                "action": lg.action,
+                "changes": lg.changes,
+                "notes": lg.notes,
+                "created_at": lg.created_at.isoformat(),
+            }
             for lg in unsent
         ],
         "customer_id": str(order.customer_id) if order.customer_id else None,
@@ -1772,9 +1836,13 @@ async def change_workflow_status(
         # Quién recibió, con qué documento y con qué foto. Es el expediente con el
         # que se pelea un contracargo, y el único momento en que se puede recoger
         # es este: después, nadie se acuerda de quién abrió la puerta.
-        for campo in ("delivered_to_name", "delivered_to_doc",
-                      "delivery_evidence_url", "delivery_notes"):
-            if (valor := getattr(payload, campo, None)):
+        for campo in (
+            "delivered_to_name",
+            "delivered_to_doc",
+            "delivery_evidence_url",
+            "delivery_notes",
+        ):
+            if valor := getattr(payload, campo, None):
                 setattr(order, campo, valor.strip() if isinstance(valor, str) else valor)
 
     if new == "cancelled":
@@ -2058,7 +2126,7 @@ async def remove_item_from_order(
             .select_from(PortalOrderItem)
             .where(
                 PortalOrderItem.portal_order_id == order_id,
-                PortalOrderItem.is_removed == False,  # noqa: E712
+                PortalOrderItem.is_removed == False,
             )
         )
     ).scalar() or 0
@@ -2103,7 +2171,12 @@ async def apply_discount(order_id: uuid.UUID, payload: DiscountPayload, db: DBSe
     _ensure_editable(order)
     subtotal = await _recalculate_total(db, order_id)
     if payload.discount_amount > subtotal:
-        raise HTTPException(400, f"El descuento no puede ser mayor que el subtotal (${int(subtotal):,})".replace(",", "."))
+        raise HTTPException(
+            400,
+            f"El descuento no puede ser mayor que el subtotal (${int(subtotal):,})".replace(
+                ",", "."
+            ),
+        )
     order.discount_amount = Decimal(str(payload.discount_amount))
     order.discount_reason = payload.reason
     await _log(
@@ -2236,8 +2309,8 @@ async def mark_notifications_sent(
         .where(
             ActivityLog.entity_id == order_id,
             ActivityLog.entity_type == "order",
-            ActivityLog.visible_to_customer == True,  # noqa: E712
-            ActivityLog.notification_sent_at == None,  # noqa: E711
+            ActivityLog.visible_to_customer == True,
+            ActivityLog.notification_sent_at == None,
         )
         .values(notification_sent_at=now, notification_channel=payload.channel)
     )
@@ -2277,12 +2350,17 @@ async def _cancelar_guia_si_hay(order: PortalOrder, db: DBSession) -> None:
         guia.refunded_amount = r.get("refundedAmount")
         guia.status = "Canceled"
         devuelto = r.get("refundedAmount")
-        nota = (f"Guía {guia.tracking_number} cancelada en Envia"
-                + (f" · devolvió ${int(devuelto):,}".replace(",", ".") if devuelto else ""))
+        nota = f"Guía {guia.tracking_number} cancelada en Envia" + (
+            f" · devolvió ${int(devuelto):,}".replace(",", ".") if devuelto else ""
+        )
     except Exception as exc:  # la cancelación del pedido no depende de Envia
-        log.exception("ENVIA · no se pudo cancelar la guía %s del pedido %s", guia.tracking_number, order.id)
-        nota = (f"⚠️ La guía {guia.tracking_number} NO se pudo cancelar en Envia: {exc}. "
-                "Cancélala a mano en shipping.envia.com o avisa a la transportadora.")
+        log.exception(
+            "ENVIA · no se pudo cancelar la guía %s del pedido %s", guia.tracking_number, order.id
+        )
+        nota = (
+            f"⚠️ La guía {guia.tracking_number} NO se pudo cancelar en Envia: {exc}. "
+            "Cancélala a mano en shipping.envia.com o avisa a la transportadora."
+        )
     order.internal_notes = f"{order.internal_notes or ''}\n[{marca}] {nota}".strip()
 
 
@@ -2308,14 +2386,18 @@ async def _reverse_invoice(order: PortalOrder, reason: str, db: DBSession) -> No
     now = datetime.now(UTC)
     # Se devuelve exactamente lo que salió al facturar (sus movimientos SALE)
     sold = (
-        await db.execute(
-            select(StockMovement).where(
-                StockMovement.reference_type == "PORTAL_ORDER",
-                StockMovement.reference_id == order.id,
-                StockMovement.movement_type == "SALE",
+        (
+            await db.execute(
+                select(StockMovement).where(
+                    StockMovement.reference_type == "PORTAL_ORDER",
+                    StockMovement.reference_id == order.id,
+                    StockMovement.movement_type == "SALE",
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     for mv in sold:
         qty = -int(mv.quantity_delta)
         if qty <= 0:

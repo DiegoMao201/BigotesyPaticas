@@ -13,6 +13,7 @@ Decisiones:
   · La primera vez con Google se pide cédula + teléfono UNA vez para unir la cuenta de
     Google con el cliente de la tienda (la cédula es la llave de facturas y puntos).
 """
+
 from __future__ import annotations
 
 import base64
@@ -21,18 +22,18 @@ import hashlib
 import hmac
 import json
 import os
+import secrets
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
-import secrets
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import and_, select
 
 from app.api.v1.portal_auth import (
-    SESSION_TTL_DAYS,
     _COOKIE,
+    SESSION_TTL_DAYS,
     PortalUser,
     _phones_match,
 )
@@ -45,11 +46,17 @@ router = APIRouter(prefix="/portal/auth", tags=["portal"])
 
 RP_ID = os.getenv("PASSKEY_RP_ID", "bigotesypaticas.com")
 RP_NAME = "Bigotes y Paticas"
-ORIGENES = [o.strip() for o in os.getenv(
-    "PASSKEY_ORIGINS", "https://mi.bigotesypaticas.com,https://bigotesypaticas.com"
-).split(",") if o.strip()]
+ORIGENES = [
+    o.strip()
+    for o in os.getenv(
+        "PASSKEY_ORIGINS", "https://mi.bigotesypaticas.com,https://bigotesypaticas.com"
+    ).split(",")
+    if o.strip()
+]
 # Android: dentro de la app (TWA) el origen sigue siendo https://mi.bigotesypaticas.com.
-GOOGLE_CLIENT_IDS = [c.strip() for c in os.getenv("GOOGLE_OAUTH_CLIENT_IDS", "").split(",") if c.strip()]
+GOOGLE_CLIENT_IDS = [
+    c.strip() for c in os.getenv("GOOGLE_OAUTH_CLIENT_IDS", "").split(",") if c.strip()
+]
 
 
 # ── firma de estados (reto, vínculo con Google) ────────────────────────
@@ -64,22 +71,28 @@ def _unb64(s: str) -> bytes:
 def _firmar(datos: dict, ttl: int = 300) -> str:
     datos = {**datos, "exp": int(time.time()) + ttl}
     cuerpo = _b64(json.dumps(datos, separators=(",", ":")).encode())
-    firma = _b64(hmac.new(get_settings().jwt_secret.encode(), cuerpo.encode(), hashlib.sha256).digest())
+    firma = _b64(
+        hmac.new(get_settings().jwt_secret.encode(), cuerpo.encode(), hashlib.sha256).digest()
+    )
     return f"{cuerpo}.{firma}"
 
 
 def _leer(token: str) -> dict:
     try:
         cuerpo, firma = token.split(".", 1)
-        esperada = _b64(hmac.new(get_settings().jwt_secret.encode(), cuerpo.encode(), hashlib.sha256).digest())
+        esperada = _b64(
+            hmac.new(get_settings().jwt_secret.encode(), cuerpo.encode(), hashlib.sha256).digest()
+        )
         if not hmac.compare_digest(firma, esperada):
             raise ValueError
         datos = json.loads(_unb64(cuerpo))
         if datos.get("exp", 0) < time.time():
             raise ValueError
         return datos
-    except Exception:  # noqa: BLE001
-        raise HTTPException(status_code=400, detail="La solicitud venció. Intenta de nuevo.")
+    except Exception:
+        raise HTTPException(
+            status_code=400, detail="La solicitud venció. Intenta de nuevo."
+        ) from None
 
 
 COOKIE_EQUIPO = "bp_equipo"
@@ -89,19 +102,34 @@ EQUIPO_DIAS = 180
 def marcar_equipo(response: Response, c: Customer) -> None:
     """Celular de confianza: aquí ya se probó quién es; no se vuelve a pedir código (180 días)."""
     response.set_cookie(
-        key=COOKIE_EQUIPO, value=_firmar({"t": "eq", "u": str(c.id)}, ttl=EQUIPO_DIAS * 86400),
-        httponly=True, samesite="lax", secure=True, max_age=EQUIPO_DIAS * 86400,
+        key=COOKIE_EQUIPO,
+        value=_firmar({"t": "eq", "u": str(c.id)}, ttl=EQUIPO_DIAS * 86400),
+        httponly=True,
+        samesite="lax",
+        secure=True,
+        max_age=EQUIPO_DIAS * 86400,
     )
 
 
 async def _emitir_sesion(db, response: Response, customer: Customer) -> dict:
     marcar_equipo(response, customer)
     token = secrets.token_urlsafe(48)
-    db.add(PortalSession(customer_id=customer.id, token=token,
-                         expires_at=datetime.now(UTC) + timedelta(days=SESSION_TTL_DAYS)))
+    db.add(
+        PortalSession(
+            customer_id=customer.id,
+            token=token,
+            expires_at=datetime.now(UTC) + timedelta(days=SESSION_TTL_DAYS),
+        )
+    )
     await db.commit()
-    response.set_cookie(key=_COOKIE, value=token, httponly=True, samesite="lax",
-                        max_age=SESSION_TTL_DAYS * 86400, secure=True)
+    response.set_cookie(
+        key=_COOKIE,
+        value=token,
+        httponly=True,
+        samesite="lax",
+        max_age=SESSION_TTL_DAYS * 86400,
+        secure=True,
+    )
     extra = customer.extra or {}
     return {
         "status": "existing" if customer.full_name else "new",
@@ -128,13 +156,19 @@ class VerificarIn(BaseModel):
 async def passkey_registro_opciones(customer: Customer = PortalUser) -> dict:
     from webauthn import generate_registration_options, options_to_json
     from webauthn.helpers.structs import (
-        AuthenticatorSelectionCriteria, PublicKeyCredentialDescriptor,
-        ResidentKeyRequirement, UserVerificationRequirement,
+        AuthenticatorSelectionCriteria,
+        PublicKeyCredentialDescriptor,
+        ResidentKeyRequirement,
+        UserVerificationRequirement,
     )
 
-    ya = [PublicKeyCredentialDescriptor(id=_unb64(p["id"])) for p in (customer.extra or {}).get("passkeys", [])]
+    ya = [
+        PublicKeyCredentialDescriptor(id=_unb64(p["id"]))
+        for p in (customer.extra or {}).get("passkeys", [])
+    ]
     opts = generate_registration_options(
-        rp_id=RP_ID, rp_name=RP_NAME,
+        rp_id=RP_ID,
+        rp_name=RP_NAME,
         user_id=customer.id.bytes,
         user_name=customer.phone or customer.document_id or str(customer.id),
         user_display_name=customer.full_name or "Cliente Bigotes y Paticas",
@@ -144,12 +178,16 @@ async def passkey_registro_opciones(customer: Customer = PortalUser) -> dict:
             user_verification=UserVerificationRequirement.REQUIRED,
         ),
     )
-    return {"options": json.loads(options_to_json(opts)),
-            "state": _firmar({"c": _b64(opts.challenge), "u": str(customer.id), "t": "reg"})}
+    return {
+        "options": json.loads(options_to_json(opts)),
+        "state": _firmar({"c": _b64(opts.challenge), "u": str(customer.id), "t": "reg"}),
+    }
 
 
 @router.post("/passkey/register/verify")
-async def passkey_registro_verificar(payload: VerificarIn, db: DBSession, customer: Customer = PortalUser) -> dict:
+async def passkey_registro_verificar(
+    payload: VerificarIn, db: DBSession, customer: Customer = PortalUser
+) -> dict:
     from webauthn import verify_registration_response
 
     st = _leer(payload.state)
@@ -157,17 +195,25 @@ async def passkey_registro_verificar(payload: VerificarIn, db: DBSession, custom
         raise HTTPException(status_code=400, detail="Solicitud inválida")
     try:
         v = verify_registration_response(
-            credential=payload.credential, expected_challenge=_unb64(st["c"]),
-            expected_origin=ORIGENES, expected_rp_id=RP_ID, require_user_verification=True,
+            credential=payload.credential,
+            expected_challenge=_unb64(st["c"]),
+            expected_origin=ORIGENES,
+            expected_rp_id=RP_ID,
+            require_user_verification=True,
         )
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         raise HTTPException(status_code=400, detail=f"No se pudo registrar: {e}") from e
     extra = dict(customer.extra or {})
     llaves = list(extra.get("passkeys", []))
-    llaves.append({
-        "id": _b64(v.credential_id), "pk": _b64(v.credential_public_key), "n": v.sign_count,
-        "nombre": (payload.nombre or "Este celular")[:60], "creada": datetime.now(UTC).isoformat(),
-    })
+    llaves.append(
+        {
+            "id": _b64(v.credential_id),
+            "pk": _b64(v.credential_public_key),
+            "n": v.sign_count,
+            "nombre": (payload.nombre or "Este celular")[:60],
+            "creada": datetime.now(UTC).isoformat(),
+        }
+    )
     extra["passkeys"] = llaves[-10:]
     customer.extra = extra
     await db.commit()
@@ -179,8 +225,13 @@ async def passkey_login_opciones() -> dict:
     from webauthn import generate_authentication_options, options_to_json
     from webauthn.helpers.structs import UserVerificationRequirement
 
-    opts = generate_authentication_options(rp_id=RP_ID, user_verification=UserVerificationRequirement.REQUIRED)
-    return {"options": json.loads(options_to_json(opts)), "state": _firmar({"c": _b64(opts.challenge), "t": "auth"})}
+    opts = generate_authentication_options(
+        rp_id=RP_ID, user_verification=UserVerificationRequirement.REQUIRED
+    )
+    return {
+        "options": json.loads(options_to_json(opts)),
+        "state": _firmar({"c": _b64(opts.challenge), "t": "auth"}),
+    }
 
 
 @router.post("/passkey/login/verify")
@@ -197,7 +248,7 @@ async def passkey_login_verificar(payload: VerificarIn, response: Response, db: 
     try:
         cid = uuid.UUID(bytes=_unb64(handle))
     except ValueError:
-        raise HTTPException(status_code=400, detail="Esta llave no sirve para entrar")
+        raise HTTPException(status_code=400, detail="Esta llave no sirve para entrar") from None
     customer = (await db.execute(select(Customer).where(Customer.id == cid))).scalar_one_or_none()
     if not _activo(customer):
         raise HTTPException(status_code=401, detail="No encontramos tu cuenta")
@@ -205,15 +256,20 @@ async def passkey_login_verificar(payload: VerificarIn, response: Response, db: 
     llaves = list(extra.get("passkeys", []))
     llave = next((p for p in llaves if p["id"] == cred_id), None)
     if not llave:
-        raise HTTPException(status_code=401, detail="Esta huella ya no está registrada. Entra con tu cédula.")
+        raise HTTPException(
+            status_code=401, detail="Esta huella ya no está registrada. Entra con tu cédula."
+        )
     try:
         v = verify_authentication_response(
-            credential=payload.credential, expected_challenge=_unb64(st["c"]),
-            expected_origin=ORIGENES, expected_rp_id=RP_ID,
-            credential_public_key=_unb64(llave["pk"]), credential_current_sign_count=llave.get("n", 0),
+            credential=payload.credential,
+            expected_challenge=_unb64(st["c"]),
+            expected_origin=ORIGENES,
+            expected_rp_id=RP_ID,
+            credential_public_key=_unb64(llave["pk"]),
+            credential_current_sign_count=llave.get("n", 0),
             require_user_verification=True,
         )
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         raise HTTPException(status_code=401, detail="No pudimos verificar tu huella") from e
     llave["n"] = v.new_sign_count
     llave["usada"] = datetime.now(UTC).isoformat()
@@ -224,8 +280,15 @@ async def passkey_login_verificar(payload: VerificarIn, response: Response, db: 
 
 @router.get("/passkeys")
 async def mis_passkeys(customer: Customer = PortalUser) -> list[dict]:
-    return [{"id": p["id"], "nombre": p.get("nombre"), "creada": p.get("creada"), "usada": p.get("usada")}
-            for p in (customer.extra or {}).get("passkeys", [])]
+    return [
+        {
+            "id": p["id"],
+            "nombre": p.get("nombre"),
+            "creada": p.get("creada"),
+            "usada": p.get("usada"),
+        }
+        for p in (customer.extra or {}).get("passkeys", [])
+    ]
 
 
 @router.delete("/passkeys/{pid}")
@@ -263,32 +326,63 @@ async def google_login(payload: GoogleIn, response: Response, db: DBSession) -> 
 
     try:
         info = id_token.verify_oauth2_token(payload.credential, greq.Request())
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         raise HTTPException(status_code=401, detail="Google no confirmó tu cuenta") from e
-    if info.get("aud") not in GOOGLE_CLIENT_IDS or info.get("iss") not in ("accounts.google.com", "https://accounts.google.com"):
+    if info.get("aud") not in GOOGLE_CLIENT_IDS or info.get("iss") not in (
+        "accounts.google.com",
+        "https://accounts.google.com",
+    ):
         raise HTTPException(status_code=401, detail="Google no confirmó tu cuenta")
     sub, email = info["sub"], (info.get("email") or "").lower()
 
-    c = (await db.execute(select(Customer).where(Customer.extra["google_sub"].astext == sub))).scalar_one_or_none()
+    c = (
+        await db.execute(select(Customer).where(Customer.extra["google_sub"].astext == sub))
+    ).scalar_one_or_none()
     if c is None and email and info.get("email_verified"):
-        por_correo = (await db.execute(select(Customer).where(
-            and_(Customer.email == email, Customer.deleted_at == None)))).scalars().all()  # noqa: E711
+        por_correo = (
+            (
+                await db.execute(
+                    select(Customer).where(
+                        and_(Customer.email == email, Customer.deleted_at == None)
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
         if len(por_correo) == 1:
             c = por_correo[0]
-            extra = dict(c.extra or {}); extra["google_sub"] = sub; c.extra = extra
+            extra = dict(c.extra or {})
+            extra["google_sub"] = sub
+            c.extra = extra
     if c is not None:
         if not _activo(c):
-            raise HTTPException(status_code=403, detail="Esta cuenta se cerró porque pediste eliminarla.")
+            raise HTTPException(
+                status_code=403, detail="Esta cuenta se cerró porque pediste eliminarla."
+            )
         return await _emitir_sesion(db, response, c)
     # Primera vez: unir con la cédula (llave de facturas y puntos), una sola vez.
-    return {"status": "link_required",
-            "link_token": _firmar({"t": "g", "sub": sub, "email": email, "name": info.get("name", "")}, ttl=900),
-            "email": email, "name": info.get("name")}
+    return {
+        "status": "link_required",
+        "link_token": _firmar(
+            {"t": "g", "sub": sub, "email": email, "name": info.get("name", "")}, ttl=900
+        ),
+        "email": email,
+        "name": info.get("name"),
+    }
 
 
 @router.post("/google/link")
-async def google_unir(payload: GoogleLinkIn, request: Request, response: Response, db: DBSession) -> dict:
-    from app.api.v1.portal_codigo import bloqueo_cedula, frenar_ip, paso_seguro, sumar_fallo, telefono_no_coincide
+async def google_unir(
+    payload: GoogleLinkIn, request: Request, response: Response, db: DBSession
+) -> dict:
+    from app.api.v1.portal_codigo import (
+        bloqueo_cedula,
+        frenar_ip,
+        paso_seguro,
+        sumar_fallo,
+        telefono_no_coincide,
+    )
 
     frenar_ip(request)
     st = _leer(payload.link_token)
@@ -296,11 +390,16 @@ async def google_unir(payload: GoogleLinkIn, request: Request, response: Respons
         raise HTTPException(status_code=400, detail="Solicitud inválida")
     doc, tel = payload.document_id.strip(), payload.phone.strip()
     correo_g = (st.get("email") or "").lower()
-    c = (await db.execute(select(Customer).where(
-        and_(Customer.document_id == doc, Customer.deleted_at == None)))).scalar_one_or_none()  # noqa: E711
+    c = (
+        await db.execute(
+            select(Customer).where(and_(Customer.document_id == doc, Customer.deleted_at == None))
+        )
+    ).scalar_one_or_none()
     if c is not None:
         if not _activo(c):
-            raise HTTPException(status_code=403, detail="Esta cuenta se cerró porque pediste eliminarla.")
+            raise HTTPException(
+                status_code=403, detail="Esta cuenta se cerró porque pediste eliminarla."
+            )
         bloqueo_cedula(c)
         if not _phones_match(c.phone, tel):
             sumar_fallo(c)
@@ -314,7 +413,8 @@ async def google_unir(payload: GoogleLinkIn, request: Request, response: Respons
         c = Customer(full_name=st.get("name") or "", document_id=doc, phone=tel, extra={})
         db.add(c)
         await db.flush()
-    extra = dict(c.extra or {}); extra["google_sub"] = st["sub"]
+    extra = dict(c.extra or {})
+    extra["google_sub"] = st["sub"]
     if correo_g:
         if not c.email:
             c.email = correo_g

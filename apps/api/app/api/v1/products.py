@@ -71,7 +71,7 @@ async def _supplier_map(db: DBSession, product_ids: list) -> dict:
             )
             .join(Supplier, Supplier.id == SupplierSkuMap.supplier_id)
             .where(SupplierSkuMap.product_id.in_(product_ids))
-            .where(Supplier.is_active == True)  # noqa: E712
+            .where(Supplier.is_active == True)
         )
     ).all()
     from datetime import datetime
@@ -97,7 +97,11 @@ def _check_publicable(p: Product) -> None:
     aquí se avisa en vez de guardarlo en silencio como borrador."""
     if not p.is_published:
         return
-    falta = [n for n, ok in (("precio", (p.price or 0) > 0), ("foto", bool(p.primary_image_url))) if not ok]
+    falta = [
+        n
+        for n, ok in (("precio", (p.price or 0) > 0), ("foto", bool(p.primary_image_url)))
+        if not ok
+    ]
     if falta:
         raise HTTPException(
             status_code=400,
@@ -185,10 +189,12 @@ async def list_products(
         if cat:
             conds.append(Product.category_id == cat.id)
     if species:
-        conds.append(or_(
-            Product.attributes["species"].astext == species,
-            Product.attributes["species"].astext == "mixto",
-        ))
+        conds.append(
+            or_(
+                Product.attributes["species"].astext == species,
+                Product.attributes["species"].astext == "mixto",
+            )
+        )
     if is_published is not None:
         conds.append(Product.is_published == is_published)
     if is_featured is not None:
@@ -196,8 +202,11 @@ async def list_products(
 
     # Filtros por proveedor (vía supplier_sku_map)
     if supplier_id is not None:
-        conds.append(Product.id.in_(
-            select(SupplierSkuMap.product_id).where(SupplierSkuMap.supplier_id == supplier_id)))
+        conds.append(
+            Product.id.in_(
+                select(SupplierSkuMap.product_id).where(SupplierSkuMap.supplier_id == supplier_id)
+            )
+        )
     if without_supplier:
         conds.append(Product.id.notin_(select(SupplierSkuMap.product_id).distinct()))
     if without_barcode:
@@ -214,7 +223,11 @@ async def list_products(
     count_stmt = select(func.count(Product.id)).where(*conds)
 
     total = (await db.execute(count_stmt)).scalar_one()
-    orden = [Product.created_at.desc()] if puntaje is None else [puntaje.desc(), Product.created_at.desc()]
+    orden = (
+        [Product.created_at.desc()]
+        if puntaje is None
+        else [puntaje.desc(), Product.created_at.desc()]
+    )
     stmt = stmt.order_by(*orden).offset((page - 1) * per_page).limit(per_page)
     rows = (await db.execute(stmt)).scalars().all()
 
@@ -275,7 +288,7 @@ async def catalog_products(
     from sqlalchemy import text as sql_text
 
     stmt = select(Product).where(
-        Product.is_published == True,  # noqa: E712
+        Product.is_published == True,
         Product.deleted_at.is_(None),
     )
 
@@ -376,12 +389,15 @@ async def catalog_products(
         # 175 ms por llamada. Solo las cuatro columnas.
         facet_stmt = (
             select(
-                Product.life_stage, Product.size_range, Product.pet_type,
-                Brand.slug.label("brand_slug"), Brand.name.label("brand_name"),
+                Product.life_stage,
+                Product.size_range,
+                Product.pet_type,
+                Brand.slug.label("brand_slug"),
+                Brand.name.label("brand_name"),
             )
             .outerjoin(Brand, Brand.id == Product.brand_id)
             .where(
-                Product.is_published == True,  # noqa: E712
+                Product.is_published == True,
                 Product.deleted_at.is_(None),
             )
         )
@@ -482,21 +498,30 @@ async def _ranking(db) -> dict:
         if x["rep"] is not None and x["n"] >= 5:
             grupos.setdefault(gid, []).append(x)
     salida, puesto_de = [], {}
-    for (_k, (gid, titulo)) in GRUPOS_RANKING.items():
+    for _k, (gid, titulo) in GRUPOS_RANKING.items():
         lista = sorted(grupos.get(gid, []), key=lambda x: -x["n"])[:10]
         if len(lista) < 3:
             continue
         for i, x in enumerate(lista, 1):
             for pid in x["ids"]:
                 puesto_de[pid] = (i, titulo)
-        salida.append({
-            "id": gid, "titulo": titulo,
-            "items": [{
-                "puesto": i, "name": x["rep"].name, "slug": x["rep"].slug,
-                "price": float(x["rep"].price) if x["rep"].price else None,
-                "image": x["rep"].primary_image_url, "compras_12m": x["n"],
-            } for i, x in enumerate(lista, 1)],
-        })
+        salida.append(
+            {
+                "id": gid,
+                "titulo": titulo,
+                "items": [
+                    {
+                        "puesto": i,
+                        "name": x["rep"].name,
+                        "slug": x["rep"].slug,
+                        "price": float(x["rep"].price) if x["rep"].price else None,
+                        "image": x["rep"].primary_image_url,
+                        "compras_12m": x["n"],
+                    }
+                    for i, x in enumerate(lista, 1)
+                ],
+            }
+        )
     datos = {"grupos": salida, "puesto_de": puesto_de}
     _ranking_cache.update(t=time.time(), datos=datos)
     return datos
@@ -546,10 +571,14 @@ async def sugerencia_desde_factura(payload: SugerenciaIn, db: DBSession):
     responde, la misma descripción de la factura).
     """
     nums = (
-        # la serie propia es 0000273, 0000272… (7 dígitos); los numéricos largos (2027061, 2010102027382)
-        # son códigos de barras usados como SKU y no cuentan
-        await db.execute(select(Product.sku).where(Product.sku.op("~")(r"^0\d{6}$")))
-    ).scalars().all()
+        (
+            # la serie propia es 0000273, 0000272… (7 dígitos); los numéricos largos (2027061, 2010102027382)
+            # son códigos de barras usados como SKU y no cuentan
+            await db.execute(select(Product.sku).where(Product.sku.op("~")(r"^0\d{6}$")))
+        )
+        .scalars()
+        .all()
+    )
     ultimo = max((int(x) for x in nums), default=0)
     sku = str(ultimo + 1).zfill(7)
     while (await db.execute(select(Product.id).where(Product.sku == sku))).first():
@@ -583,8 +612,14 @@ async def sugerencia_desde_factura(payload: SugerenciaIn, db: DBSession):
     ).all()
     desc = " ".join(payload.descripcion.split())
     out = {
-        "sku": sku, "barcode": barcode, "name": desc[:255], "brand_id": None,
-        "category_id": None, "pet_type": None, "factor_precio": round(factor, 4), "ia": False,
+        "sku": sku,
+        "barcode": barcode,
+        "name": desc[:255],
+        "brand_id": None,
+        "category_id": None,
+        "pet_type": None,
+        "factor_precio": round(factor, 4),
+        "ia": False,
     }
     if hay_claude() and desc:
         prompt = (
@@ -604,7 +639,7 @@ async def sugerencia_desde_factura(payload: SugerenciaIn, db: DBSession):
         )
         try:
             r = a_json(await completar_async(prompt, max_tokens=300, timeout=25))
-            if (n := str(r.get("name") or "").strip()):
+            if n := str(r.get("name") or "").strip():
                 out["name"] = n[:255]
                 out["ia"] = True
             bm = {n.lower(): i for i, n in marcas}
@@ -613,7 +648,7 @@ async def sugerencia_desde_factura(payload: SugerenciaIn, db: DBSession):
             out["category_id"] = cm.get(str(r.get("category") or "").lower())
             if r.get("pet_type") in ("dog", "cat", "both", "small_pet"):
                 out["pet_type"] = r["pet_type"]
-        except Exception:  # noqa: BLE001 — sin IA se propone la descripción tal cual
+        except Exception:
             pass
     return out
 
@@ -662,16 +697,27 @@ async def review_barcodes(db: DBSession, q: str = Query("", max_length=80)):
     if q:
         patron = f"%{q}%"
         stmt = stmt.where(
-            or_(ProductBarcode.code.ilike(patron), Product.name.ilike(patron), Product.sku.ilike(patron))
+            or_(
+                ProductBarcode.code.ilike(patron),
+                Product.name.ilike(patron),
+                Product.sku.ilike(patron),
+            )
         ).limit(60)
     out = []
     for b, name, sku in (await db.execute(stmt)).all():
         sospechoso = not es_gtin_unidad(b.code)
         if q or sospechoso:
-            out.append({
-                "code": b.code, "source": b.source, "created_at": b.created_at,
-                "product_id": b.product_id, "name": name, "sku": sku, "sospechoso": sospechoso,
-            })
+            out.append(
+                {
+                    "code": b.code,
+                    "source": b.source,
+                    "created_at": b.created_at,
+                    "product_id": b.product_id,
+                    "name": name,
+                    "sku": sku,
+                    "sospechoso": sospechoso,
+                }
+            )
     return out
 
 
@@ -708,7 +754,9 @@ async def add_barcode(product_id: uuid.UUID, db: DBSession, code: str = Body(...
         if actual.product_id == product_id:
             return {"code": code, "source": actual.source, "created_at": actual.created_at}
         otro = (
-            await db.execute(select(Product.name, Product.sku).where(Product.id == actual.product_id))
+            await db.execute(
+                select(Product.name, Product.sku).where(Product.id == actual.product_id)
+            )
         ).one_or_none()
         nombre = f"{otro.name} ({otro.sku})" if otro else "otro producto"
         raise HTTPException(status_code=409, detail=f"Ese código ya es de {nombre}")
@@ -728,7 +776,9 @@ async def move_barcode(product_id: uuid.UUID, db: DBSession, code: str = Body(..
     p = (await db.execute(select(Product).where(Product.id == product_id))).scalar_one_or_none()
     if p is None or p.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Producto no encontrado")
-    b = (await db.execute(select(ProductBarcode).where(ProductBarcode.code == code))).scalar_one_or_none()
+    b = (
+        await db.execute(select(ProductBarcode).where(ProductBarcode.code == code))
+    ).scalar_one_or_none()
     if b is None:
         b = ProductBarcode(code=code, product_id=product_id, source="lector")
         db.add(b)
@@ -784,8 +834,10 @@ async def get_product_by_slug(slug: str, db: DBSession):
     p_out.stock_qty = int(stock_total or 0)
     p_out.in_stock = p_out.stock_qty > 0
     codigos = (
-        await db.execute(select(ProductBarcode.code).where(ProductBarcode.product_id == p.id))
-    ).scalars().all()
+        (await db.execute(select(ProductBarcode.code).where(ProductBarcode.product_id == p.id)))
+        .scalars()
+        .all()
+    )
     p_out.gtin = next((c for c in codigos if c and c.isdigit() and len(c) in (8, 12, 13, 14)), None)
 
     # Reseñas recientes aprobadas para JSON-LD (max 5)
@@ -836,8 +888,12 @@ async def presentaciones(product_id: uuid.UUID, db: DBSession):
     if not product:
         raise HTTPException(status_code=404, detail="Producto no encontrado")
     categoria = (
-        await db.execute(select(Category.name).where(Category.id == product.category_id))
-    ).scalar_one_or_none() if product.category_id else None
+        (
+            await db.execute(select(Category.name).where(Category.id == product.category_id))
+        ).scalar_one_or_none()
+        if product.category_id
+        else None
+    )
     medicamento = (categoria or "").upper() == "MEDICAMENTOS"
 
     def por_base(nombre: str, precio) -> tuple[str | None, int | None, str | None]:
@@ -851,14 +907,18 @@ async def presentaciones(product_id: uuid.UUID, db: DBSession):
     if not medicamento and contenido(product.name):
         primera = " ".join(mia.split()[:2])
         candidatos = (
-            await db.execute(
-                select(Product)
-                .where(Product.deleted_at.is_(None), Product.is_published == True)  # noqa: E712
-                .where(Product.category_id == product.category_id)
-                .where(func.lower(Product.name).like(f"{primera}%"))
-                .limit(60)
+            (
+                await db.execute(
+                    select(Product)
+                    .where(Product.deleted_at.is_(None), Product.is_published == True)
+                    .where(Product.category_id == product.category_id)
+                    .where(func.lower(Product.name).like(f"{primera}%"))
+                    .limit(60)
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         hermanos = [p for p in candidatos if linea(p.name) == mia and contenido(p.name)]
 
     stock_map: dict = {}
@@ -937,15 +997,25 @@ async def presentaciones(product_id: uuid.UUID, db: DBSession):
                     "AND o.occurred_at > now() - interval '365 days' "
                     "WHERE p.is_published AND p.deleted_at IS NULL AND p.id <> :p "
                     "AND p.category_id = :cat AND p.pet_type IN (:pet, 'both') "
-                    + ("AND (p.life_stage IS NULL OR p.life_stage IN (:etapa, 'all')) "
-                       if product.life_stage and product.life_stage != "all" else "")
-                    + 
-                    "AND (SELECT coalesce(sum(quantity), 0) FROM inventory.stock s "
+                    + (
+                        "AND (p.life_stage IS NULL OR p.life_stage IN (:etapa, 'all')) "
+                        if product.life_stage and product.life_stage != "all"
+                        else ""
+                    )
+                    + "AND (SELECT coalesce(sum(quantity), 0) FROM inventory.stock s "
                     "WHERE s.product_id = p.id) > 0 "
                     "GROUP BY 1, 2, 3 ORDER BY 4 DESC LIMIT 80"
                 ),
-                {"p": product_id, "cat": product.category_id, "pet": product.pet_type,
-                 **({"etapa": product.life_stage} if product.life_stage and product.life_stage != "all" else {})},
+                {
+                    "p": product_id,
+                    "cat": product.category_id,
+                    "pet": product.pet_type,
+                    **(
+                        {"etapa": product.life_stage}
+                        if product.life_stage and product.life_stage != "all"
+                        else {}
+                    ),
+                },
             )
         ).all()
         # Las más parecidas a ESTA: tamaño de bolsa y precio por kilo cercanos, una por línea.
@@ -966,8 +1036,16 @@ async def presentaciones(product_id: uuid.UUID, db: DBSession):
             if linea(f.name) in vistas:
                 continue
             vistas.add(linea(f.name))
-            comparables.append({"name": f.name, "slug": f.slug, "price": float(f.price),
-                                "contenido": m, "precio_base": pb, "base": b})
+            comparables.append(
+                {
+                    "name": f.name,
+                    "slug": f.slug,
+                    "price": float(f.price),
+                    "contenido": m,
+                    "precio_base": pb,
+                    "base": b,
+                }
+            )
             if len(comparables) == 4:
                 break
 
@@ -975,15 +1053,17 @@ async def presentaciones(product_id: uuid.UUID, db: DBSession):
     lista = []
     for p in sorted(hermanos, key=lambda p: contenido(p.name)[0]):
         m, pb, _ = por_base(p.name, p.price)
-        lista.append({
-            "name": p.name,
-            "slug": p.slug,
-            "price": float(p.price) if p.price else None,
-            "contenido": m,
-            "precio_base": pb,
-            "in_stock": stock_map.get(p.id, 0) > 0,
-            "actual": p.id == product.id,
-        })
+        lista.append(
+            {
+                "name": p.name,
+                "slug": p.slug,
+                "price": float(p.price) if p.price else None,
+                "contenido": m,
+                "precio_base": pb,
+                "in_stock": stock_map.get(p.id, 0) > 0,
+                "actual": p.id == product.id,
+            }
+        )
     return {
         "contenido": medida,
         "precio_base": precio_base,
@@ -993,10 +1073,16 @@ async def presentaciones(product_id: uuid.UUID, db: DBSession):
         "recompra_dias": recompra_dias,
         "ranking": (
             {"puesto": r[0], "grupo": r[1]}
-            if (r := (await _ranking(db))["puesto_de"].get(product.id)) else None
+            if (r := (await _ranking(db))["puesto_de"].get(product.id))
+            else None
         ),
         "comprado_con": [
-            {"name": j.name, "slug": j.slug, "price": float(j.price) if j.price else None, "veces": int(j.n)}
+            {
+                "name": j.name,
+                "slug": j.slug,
+                "price": float(j.price) if j.price else None,
+                "veces": int(j.n),
+            }
             for j in junto
         ],
         "comparables": sorted(comparables, key=lambda c: c["precio_base"]),
@@ -1033,13 +1119,15 @@ async def related_products(
         select(Product)
         .outerjoin(existencias, existencias.c.product_id == Product.id)
         .where(Product.deleted_at.is_(None))
-        .where(Product.is_published == True)  # noqa: E712
+        .where(Product.is_published == True)
         .where(Product.id != product_id)
     )
     if product.category_id:
         stmt = stmt.where(Product.category_id == product.category_id)
     if product.pet_type in ("cat", "dog"):
-        stmt = stmt.where(or_(Product.pet_type.in_([product.pet_type, "both"]), Product.pet_type.is_(None)))
+        stmt = stmt.where(
+            or_(Product.pet_type.in_([product.pet_type, "both"]), Product.pet_type.is_(None))
+        )
     # coalesce: en Postgres un NULL va PRIMERO con DESC; sin marca no debe ganar.
     misma_marca = func.coalesce(
         Product.brand_id == product.brand_id if product.brand_id else Product.is_featured, False
@@ -1155,7 +1243,7 @@ async def update_product(product_id: uuid.UUID, payload: ProductUpdate, db: DBSe
         await _upsert_product_supplier(db, p, supplier_id)
     await db.commit()
     await db.refresh(p)
-    if p.is_published or estaba_publicado:   # publicado, cambiado o recién retirado
+    if p.is_published or estaba_publicado:  # publicado, cambiado o recién retirado
         _avisar_buscadores(p)
     out = ProductOut.model_validate(p)
     sup = (await _supplier_map(db, [p.id])).get(p.id)

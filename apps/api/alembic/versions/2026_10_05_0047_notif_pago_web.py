@@ -13,6 +13,7 @@ Un aviso de pago merece tipo propio y no reutilizar 'new_order': un pedido PAGAD
 es lo mismo que un pedido que entra, y el panel tiene que poder distinguirlos para
 darle prioridad al que ya tiene el dinero.
 """
+
 from alembic import op
 
 revision = "0047_notif_pago_web"
@@ -21,11 +22,28 @@ branch_labels = None
 depends_on = None
 
 TIPOS = [
-    "health_reminder", "order_update", "loyalty", "appointment", "birthday",
-    "general", "new_order", "new_appointment", "new_customer", "order_confirmed",
-    "order_ready", "order_delivered", "appt_confirmed", "appt_rescheduled",
-    "appt_cancelled", "referral_signup", "referral_reward", "welcome_bonus",
-    "order_invoiced", "sos_nearby", "sos_sighting", "sos_found",
+    "health_reminder",
+    "order_update",
+    "loyalty",
+    "appointment",
+    "birthday",
+    "general",
+    "new_order",
+    "new_appointment",
+    "new_customer",
+    "order_confirmed",
+    "order_ready",
+    "order_delivered",
+    "appt_confirmed",
+    "appt_rescheduled",
+    "appt_cancelled",
+    "referral_signup",
+    "referral_reward",
+    "welcome_bonus",
+    "order_invoiced",
+    "sos_nearby",
+    "sos_sighting",
+    "sos_found",
     # Nuevo: pago en línea confirmado, de la tienda web o del portal.
     "web_order_paid",
 ]

@@ -36,7 +36,9 @@ async def login(payload: LoginRequest, db: DBSession, request: Request) -> Token
     ):
         if user is not None:  # bitácora: alguien intentó entrar con esa cuenta
             motivo = "acceso desactivado" if not user.is_active else "clave errada"
-            await anotar(user.id, f"Intentó entrar ({motivo})", ruta="/v1/auth/login", estado=401, ip=ip)
+            await anotar(
+                user.id, f"Intentó entrar ({motivo})", ruta="/v1/auth/login", estado=401, ip=ip
+            )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Credenciales inválidas"
         )

@@ -97,7 +97,7 @@ async def list_customers(
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=100),
 ) -> PaginatedCustomers:
-    stmt = select(Customer).where(Customer.deleted_at == None)  # noqa: E711
+    stmt = select(Customer).where(Customer.deleted_at == None)
     vacios = {
         "correo": func.coalesce(Customer.email, "") == "",
         "cedula": func.coalesce(Customer.document_id, "") == "",
@@ -111,7 +111,8 @@ async def list_customers(
     if q:
         # sin importar orden, tildes ni espacios: app/services/busqueda.py
         cond = coincide_palabras(
-            [Customer.full_name, Customer.email, Customer.phone, Customer.document_id], q)
+            [Customer.full_name, Customer.email, Customer.phone, Customer.document_id], q
+        )
         if cond is not None:
             stmt = stmt.where(cond)
     total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
@@ -140,7 +141,7 @@ async def list_customers(
 async def get_customer(customer_id: uuid.UUID, db: DBSession) -> CustomerOut:
     c = (
         await db.execute(
-            select(Customer).where(Customer.id == customer_id).where(Customer.deleted_at == None)  # noqa: E711
+            select(Customer).where(Customer.id == customer_id).where(Customer.deleted_at == None)
         )
     ).scalar_one_or_none()
     if not c:
@@ -228,7 +229,7 @@ async def update_customer(
 ) -> CustomerOut:
     c = (
         await db.execute(
-            select(Customer).where(Customer.id == customer_id).where(Customer.deleted_at == None)  # noqa: E711
+            select(Customer).where(Customer.id == customer_id).where(Customer.deleted_at == None)
         )
     ).scalar_one_or_none()
     if not c:

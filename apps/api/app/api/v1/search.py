@@ -32,7 +32,7 @@ async def search_products(
                 ).label("sim"),
             )
             .where(
-                Product.is_published == True,  # noqa: E712
+                Product.is_published == True,
                 or_(
                     func.similarity(Product.name, q_clean) > 0.15,
                     func.similarity(func.coalesce(Product.brand_normalized, ""), q_clean) > 0.2,
@@ -52,7 +52,7 @@ async def search_products(
         stmt = (
             select(Product)
             .where(
-                Product.is_published == True,  # noqa: E712
+                Product.is_published == True,
                 or_(
                     Product.name.ilike(f"%{q_clean}%"),
                     Product.sku.ilike(f"%{q_clean}%"),

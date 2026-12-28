@@ -127,9 +127,14 @@ async def list_rescue_events(
     lng: float | None = Query(default=None, ge=-180, le=180),
 ) -> list[dict]:
     bloqueados = await cm.bloqueados_por(db, _customer.id)
-    q = select(RescueEvent).where(RescueEvent.status == status_filter, RescueEvent.hidden_at.is_(None))
+    q = select(RescueEvent).where(
+        RescueEvent.status == status_filter, RescueEvent.hidden_at.is_(None)
+    )
     if bloqueados:
-        q = q.where(RescueEvent.reporter_customer_id.is_(None) | RescueEvent.reporter_customer_id.not_in(bloqueados))
+        q = q.where(
+            RescueEvent.reporter_customer_id.is_(None)
+            | RescueEvent.reporter_customer_id.not_in(bloqueados)
+        )
     rows = (await db.execute(q)).scalars().all()
     animals_by_event = await _get_animals(db, [r.id for r in rows])
 
@@ -163,7 +168,10 @@ async def get_rescue_event(
     es_mio = row.reporter_customer_id == _customer.id
     if not es_mio and (
         row.hidden_at is not None
-        or (row.reporter_customer_id and row.reporter_customer_id in await cm.bloqueados_por(db, _customer.id))
+        or (
+            row.reporter_customer_id
+            and row.reporter_customer_id in await cm.bloqueados_por(db, _customer.id)
+        )
     ):
         raise HTTPException(status_code=404, detail="Este reporte ya no está disponible")
     animals_by_event = await _get_animals(db, [event_id])

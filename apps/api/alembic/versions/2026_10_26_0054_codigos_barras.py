@@ -41,7 +41,8 @@ def upgrade() -> None:
     """)
 
     bind = op.get_bind()
-    candidatos = bind.execute(text("""
+    candidatos = bind.execute(
+        text("""
         SELECT btrim(p.attributes->>'gtin') AS code, p.id, 'ficha' AS source
           FROM catalog.products p
          WHERE p.deleted_at IS NULL AND coalesce(p.attributes->>'gtin', '') <> ''
@@ -50,7 +51,8 @@ def upgrade() -> None:
           FROM purchasing.supplier_sku_map m
           JOIN catalog.products p ON p.id = m.product_id AND p.deleted_at IS NULL
          WHERE m.factor_pack = 1
-    """)).all()
+    """)
+    ).all()
 
     # Un código que apunta a dos productos distintos es ambiguo: no se guarda.
     por_codigo: dict[str, set] = {}

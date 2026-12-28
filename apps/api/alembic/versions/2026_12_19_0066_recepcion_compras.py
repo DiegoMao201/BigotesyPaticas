@@ -16,8 +16,10 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.execute("ALTER TABLE purchasing.purchase_items ADD COLUMN IF NOT EXISTS received_units integer "
-               "CHECK (received_units IS NULL OR received_units >= 0)")
+    op.execute(
+        "ALTER TABLE purchasing.purchase_items ADD COLUMN IF NOT EXISTS received_units integer "
+        "CHECK (received_units IS NULL OR received_units >= 0)"
+    )
 
 
 def downgrade() -> None:

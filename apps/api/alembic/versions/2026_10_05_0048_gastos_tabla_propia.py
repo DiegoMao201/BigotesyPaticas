@@ -22,6 +22,7 @@ LOS DATOS SE MIGRAN, NO SE PIERDEN: las 478 filas pasan a la tabla nueva y las
 originales se quedan donde están. Si algo sale mal, el `downgrade` borra la tabla y
 el sistema vuelve a leer del JSON sin que falte un peso.
 """
+
 from alembic import op
 
 revision = "0048_gastos_tabla_propia"

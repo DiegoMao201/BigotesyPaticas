@@ -167,7 +167,7 @@ async def _get_own_pet(pet_id: uuid.UUID, customer: Customer, db: DBSession) -> 
                 and_(
                     Pet.id == pet_id,
                     Pet.customer_id == customer.id,
-                    Pet.deleted_at == None,  # noqa: E711
+                    Pet.deleted_at == None,
                 )
             )
         )
@@ -186,9 +186,7 @@ async def list_pets(db: DBSession, customer: Customer = PortalUser) -> list[PetO
         (
             await db.execute(
                 select(Pet)
-                .where(
-                    and_(Pet.customer_id == customer.id, Pet.deleted_at == None)  # noqa: E711
-                )
+                .where(and_(Pet.customer_id == customer.id, Pet.deleted_at == None))
                 .order_by(Pet.created_at)
             )
         )

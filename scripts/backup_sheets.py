@@ -31,8 +31,8 @@ import pandas as pd
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from bp_common.logging_setup import get_logger  # noqa: E402
-from bp_common.tz import now_co  # noqa: E402
+from bp_common.logging_setup import get_logger
+from bp_common.tz import now_co
 
 LOG = get_logger("backup_sheets")
 

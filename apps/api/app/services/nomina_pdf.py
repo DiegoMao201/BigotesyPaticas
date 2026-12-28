@@ -109,7 +109,9 @@ def render_desprendible_html(*, payroll, employee, periodo_etiqueta: str) -> str
     otros_ded = ""
     if Decimal(payroll.otros_descuentos or 0) > 0:
         desc = payroll.descripcion_otros or "Otros descuentos"
-        otros_ded = f"<tr><td>{desc}</td><td class='num'>{_money(payroll.otros_descuentos)}</td></tr>"
+        otros_ded = (
+            f"<tr><td>{desc}</td><td class='num'>{_money(payroll.otros_descuentos)}</td></tr>"
+        )
 
     return f"""<!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><style>{_BASE_CSS}</style></head>
@@ -173,7 +175,9 @@ def render_desprendible_html(*, payroll, employee, periodo_etiqueta: str) -> str
 
 def render_contrato_html(*, employee, smmlv: Decimal, aux: Decimal) -> str:
     """Contrato individual de trabajo a término indefinido, salario mínimo legal."""
-    tipo = "a término indefinido" if employee.tipo_contrato == "indefinido" else employee.tipo_contrato
+    tipo = (
+        "a término indefinido" if employee.tipo_contrato == "indefinido" else employee.tipo_contrato
+    )
     return f"""<!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><style>{_BASE_CSS}
     .partes td {{ border: none; padding: 2px 8px 2px 0; font-size: 9.5pt; }}

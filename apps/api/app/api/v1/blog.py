@@ -251,4 +251,9 @@ async def publicar_post(slug: str, db: DBSession) -> dict:
     )
     _background_tasks.add(_task)
     _task.add_done_callback(_background_tasks.discard)
-    return {"slug": slug, "seccion": seccion, "published_at": row["published_at"].isoformat(), "ok": True}
+    return {
+        "slug": slug,
+        "seccion": seccion,
+        "published_at": row["published_at"].isoformat(),
+        "ok": True,
+    }

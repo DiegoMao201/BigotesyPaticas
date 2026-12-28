@@ -6,6 +6,7 @@ Uso:
     python scripts/media/validate_naming.py local-assets/optimized
     # exit 0 si todo OK, 1 si hay violaciones
 """
+
 from __future__ import annotations
 
 import re

@@ -267,7 +267,11 @@ class StockListResponse(BaseModel):
         return sin_costo(v)
 
 
-@router.get("/stock", response_model=StockListResponse, dependencies=[Depends(require_permission("inventory:read"))])
+@router.get(
+    "/stock",
+    response_model=StockListResponse,
+    dependencies=[Depends(require_permission("inventory:read"))],
+)
 async def list_stock(
     db: DBSession,
     user: CurrentUser,
@@ -421,7 +425,9 @@ class MovementOut(BaseModel):
     created_by: str | None = None
 
 
-@router.get("/movements", response_model=dict, dependencies=[Depends(require_permission("inventory:read"))])
+@router.get(
+    "/movements", response_model=dict, dependencies=[Depends(require_permission("inventory:read"))]
+)
 async def list_movements(
     db: DBSession,
     user: CurrentUser,
@@ -531,7 +537,10 @@ async def update_product_pricing(
 # ─── Analytics: movements per product, ABC, reorder suggestions ───
 
 
-@router.get("/movements/by-product/{product_id}", dependencies=[Depends(require_permission("inventory:read"))])
+@router.get(
+    "/movements/by-product/{product_id}",
+    dependencies=[Depends(require_permission("inventory:read"))],
+)
 async def product_movements(
     product_id: uuid.UUID,
     db: DBSession,

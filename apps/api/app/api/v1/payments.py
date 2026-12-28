@@ -99,14 +99,16 @@ async def webhook_bold(request: Request, db: DBSession, tareas: BackgroundTasks)
     payment_id = str(datos.get("payment_id") or cuerpo.get("subject") or cuerpo.get("id") or "")
     referencia = str((datos.get("metadata") or {}).get("reference") or "")
     monto = (datos.get("amount") or {}).get("total")
-    monto = int(monto) if isinstance(monto, (int, float)) and monto > 0 else None
+    monto = int(monto) if isinstance(monto, int | float) and monto > 0 else None
 
     if not valido:
         # Se registra el intento aunque no haya payment_id: sin una marca, un
         # atacante probando firmas no deja rastro.
         log.warning(
             "BOLD · firma INVÁLIDA · tipo=%s ref=%s firma=%s",
-            tipo, referencia, bold.enmascarar(firma),
+            tipo,
+            referencia,
+            bold.enmascarar(firma),
         )
         # LA CLAVE DE UN EVENTO INVÁLIDO NUNCA PUEDE SER EL payment_id REAL.
         #
@@ -126,7 +128,14 @@ async def webhook_bold(request: Request, db: DBSession, tareas: BackgroundTasks)
         # chocando consigo mismo, que era lo que evitaba llenar la tabla.
         clave = f"invalida:{hashlib.sha256(raw).hexdigest()[:40]}"
         await _registrar_evento(
-            db, clave, tipo, referencia, cuerpo, False, monto, error="firma inválida",
+            db,
+            clave,
+            tipo,
+            referencia,
+            cuerpo,
+            False,
+            monto,
+            error="firma inválida",
         )
         return Response(status_code=status.HTTP_401_UNAUTHORIZED)
 
@@ -183,7 +192,10 @@ async def _registrar_evento(
 
 
 async def _procesar(
-    payment_id: str, tipo: str, referencia: str, monto: int | None,
+    payment_id: str,
+    tipo: str,
+    referencia: str,
+    monto: int | None,
     datos: dict | None = None,
 ) -> None:
     """Aplica el evento al pedido. Corre en segundo plano, con su propia sesión.
@@ -196,9 +208,7 @@ async def _procesar(
 
     async with AsyncSessionLocal() as db:
         pedido = (
-            await db.execute(
-                select(PortalOrder).where(PortalOrder.order_reference == referencia)
-            )
+            await db.execute(select(PortalOrder).where(PortalOrder.order_reference == referencia))
         ).scalar_one_or_none()
 
         if pedido is None:
@@ -239,7 +249,10 @@ async def _procesar(
 
 
 async def _aprobar(
-    db: DBSession, pedido: PortalOrder, payment_id: str, monto: int | None,
+    db: DBSession,
+    pedido: PortalOrder,
+    payment_id: str,
+    monto: int | None,
     datos: dict | None = None,
 ) -> None:
     """Confirma el pago. **El monto manda.**
@@ -252,10 +265,13 @@ async def _aprobar(
     if monto is not None and pedido.bold_amount is not None and monto != pedido.bold_amount:
         log.error(
             "BOLD · DISCREPANCIA en %s · cobrado=%s esperado=%s · NO se confirma",
-            pedido.order_reference, monto, pedido.bold_amount,
+            pedido.order_reference,
+            monto,
+            pedido.bold_amount,
         )
         await _cerrar_evento(
-            db, payment_id,
+            db,
+            payment_id,
             error=f"monto no coincide: cobrado={monto} esperado={pedido.bold_amount}",
         )
         return
@@ -329,9 +345,13 @@ async def _aprobar(
                 cliente.email = correo_pagador
                 cliente.extra = {**(cliente.extra or {}), "email_origen": "bold"}
                 await db.commit()
-                log.info("BOLD · correo %s guardado en la ficha de %s", correo_pagador, cliente.full_name)
+                log.info(
+                    "BOLD · correo %s guardado en la ficha de %s", correo_pagador, cliente.full_name
+                )
     except Exception:
-        log.exception("BOLD · no se pudo guardar el correo del pagador de %s", pedido.order_reference)
+        log.exception(
+            "BOLD · no se pudo guardar el correo del pagador de %s", pedido.order_reference
+        )
 
     # ── SEMÁFORO DE RIESGO (8-oct-2026) ──────────────────────────────────────
     # El pago ya entró y el dinero ya está; esto NO lo revierte. Lo que decide es si
@@ -346,15 +366,22 @@ async def _aprobar(
         senales = riesgo_pago.extraer_senales(datos or {})
         nivel, puntaje, banderas = await riesgo_pago.evaluar(db, pedido, datos or {})
         await db.execute(
-            update(PortalOrder).where(PortalOrder.id == pedido.id).values(
-                risk_level=nivel, risk_score=puntaje, risk_flags=banderas, **senales,
+            update(PortalOrder)
+            .where(PortalOrder.id == pedido.id)
+            .values(
+                risk_level=nivel,
+                risk_score=puntaje,
+                risk_flags=banderas,
+                **senales,
             )
         )
         await db.commit()
         if nivel != "bajo":
             log.warning(
                 "BOLD · RIESGO %s (%s pts) en %s · %s",
-                nivel.upper(), puntaje, pedido.order_reference,
+                nivel.upper(),
+                puntaje,
+                pedido.order_reference,
                 " | ".join(b["texto"] for b in banderas),
             )
         # EL AVISO SOLO SALE EN ROJO, Y ES DELIBERADO.
@@ -369,8 +396,9 @@ async def _aprobar(
         if nivel == "alto":
             await _avisar_riesgo(pedido, nivel, puntaje, banderas)
     except Exception:
-        log.exception("BOLD · falló el semáforo de %s — el pago SÍ quedó confirmado",
-                      pedido.order_reference)
+        log.exception(
+            "BOLD · falló el semáforo de %s — el pago SÍ quedó confirmado", pedido.order_reference
+        )
 
     # AQUÍ NO SE ACREDITAN PUNTOS NI SE CREA LA VENTA, Y ES A PROPÓSITO.
     #
@@ -440,8 +468,11 @@ async def _aprobar(
             # Que Google no se entere no puede afectar a un cobro ya hecho.
             log.exception("BOLD · pago OK pero falló el purchase de %s", pedido.order_reference)
     elif es_cobro_suelto:
-        log.info("BOLD · %s es un cobro sin pedido: a Google se le cuenta al aplicarlo "
-                 "a su venta, no ahora", pedido.order_reference)
+        log.info(
+            "BOLD · %s es un cobro sin pedido: a Google se le cuenta al aplicarlo "
+            "a su venta, no ahora",
+            pedido.order_reference,
+        )
 
     await _avisar_pago(db, pedido, monto, cancelado=cancelado)
 
@@ -452,16 +483,25 @@ async def _aprobar(
             from app.services import correos_envio
 
             items = (
-                await db.execute(
-                    select(PortalOrderItem).where(PortalOrderItem.portal_order_id == pedido.id)
+                (
+                    await db.execute(
+                        select(PortalOrderItem).where(PortalOrderItem.portal_order_id == pedido.id)
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             await correos_envio.compra_confirmada(
                 pedido,
-                [{"nombre": i.name, "cantidad": i.quantity, "subtotal": float(i.subtotal or 0)} for i in items],
+                [
+                    {"nombre": i.name, "cantidad": i.quantity, "subtotal": float(i.subtotal or 0)}
+                    for i in items
+                ],
             )
         except Exception:
-            log.exception("BOLD · pago OK pero falló el correo de compra de %s", pedido.order_reference)
+            log.exception(
+                "BOLD · pago OK pero falló el correo de compra de %s", pedido.order_reference
+            )
 
 
 async def _avisar_pago(
@@ -557,7 +597,8 @@ async def _avisar_pago(
         html = (
             f"<h2 style='color:#187f77'>Pedido pagado en línea</h2>"
             f"<p><b>Referencia:</b> {pedido.order_reference}<br>"
-            f"<b>Total:</b> ${total:,.0f}".replace(",", ".") + "<br>"
+            f"<b>Total:</b> ${total:,.0f}".replace(",", ".")
+            + "<br>"
             f"<b>Origen:</b> {canal}<br>"
             f"<b>Entrega:</b> {pedido.shipping_address or 'sin dirección'}</p>"
             f"<p style='color:#555'>Ya está pagado. Entra al panel para alistarlo.</p>"
@@ -565,9 +606,7 @@ async def _avisar_pago(
         # send_email es síncrono y haría esperar al event loop: va a un hilo. Y con
         # TOPE: un SMTP que no contesta dejaría la tarea colgada indefinidamente, y
         # con ella todo lo que viniera después.
-        await asyncio.wait_for(
-            asyncio.to_thread(send_email, STORE_EMAIL, titulo, html), timeout=20
-        )
+        await asyncio.wait_for(asyncio.to_thread(send_email, STORE_EMAIL, titulo, html), timeout=20)
     except Exception:
         log.exception("BOLD · no se pudo enviar el correo de %s", pedido.order_reference)
 
@@ -591,9 +630,7 @@ async def _avisar_riesgo(
     """
     total = int(pedido.bold_amount or pedido.total_amount or 0)
     emoji = "🚨" if nivel == "alto" else "⚠️"
-    titulo = (
-        f"{emoji} Pago de RIESGO {nivel.upper()} · ${total:,.0f}".replace(",", ".")
-    )
+    titulo = f"{emoji} Pago de RIESGO {nivel.upper()} · ${total:,.0f}".replace(",", ".")
     motivos = " · ".join(b["texto"] for b in banderas if b["puntos"] > 0)
     cuerpo = (
         f"{pedido.product_name} — NO lo entregues sin llamar primero al cliente "
@@ -640,7 +677,8 @@ async def _marcar(db: DBSession, pedido: PortalOrder, estado: str, payment_id: s
     if pedido.payment_status == "paid":
         log.warning(
             "BOLD · se ignora '%s' sobre %s, que ya está pagado",
-            estado, pedido.order_reference,
+            estado,
+            pedido.order_reference,
         )
         return
     pedido.payment_status = estado
@@ -652,9 +690,7 @@ async def _cerrar_evento(db: DBSession, payment_id: str, error: str | None = Non
     """Marca el evento como procesado. Lo que quede sin `processed_at` es lo que
     se quedó a medias, y es justo lo que hay que poder listar después."""
     evento = (
-        await db.execute(
-            select(PaymentEvent).where(PaymentEvent.bold_payment_id == payment_id)
-        )
+        await db.execute(select(PaymentEvent).where(PaymentEvent.bold_payment_id == payment_id))
     ).scalar_one_or_none()
     if evento is not None:
         evento.processed_at = datetime.now(UTC)
@@ -671,9 +707,8 @@ _VENTANA_S = 60.0
 def _ip_de(request: Request) -> str:
     """La IP del cliente. Las peticiones llegan por el proxy de Next, así que la real
     viene en la cabecera; si no está, se usa la de la conexión."""
-    return (
-        request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-        or (request.client.host if request.client else "?")
+    return request.headers.get("x-forwarded-for", "").split(",")[0].strip() or (
+        request.client.host if request.client else "?"
     )
 
 
@@ -729,10 +764,7 @@ async def datos_de_cobro(referencia: str, request: Request, db: DBSession) -> di
         # Ya está resuelto: la página lo dirá, pero no se le da con qué volver a pagar.
         return {"ok": False, "motivo": estado, "estado": estado, "referencia": referencia}
 
-    vencido = bool(
-        pedido.payment_expires_at
-        and pedido.payment_expires_at < datetime.now(UTC)
-    )
+    vencido = bool(pedido.payment_expires_at and pedido.payment_expires_at < datetime.now(UTC))
 
     items = (
         (
@@ -823,9 +855,12 @@ async def estado_pago(referencia: str, request: Request, db: DBSession) -> dict:
         if g:
             # Solo lo que el cliente necesita para seguir su paquete. La etiqueta
             # (PDF con datos del remitente y del destinatario) no sale por aquí.
-            guia = {"carrier_nombre": (pedido.shipping_quote or {}).get("carrier_nombre"),
-                    "tracking_number": g.tracking_number, "track_url": g.track_url,
-                    "status": g.status}
+            guia = {
+                "carrier_nombre": (pedido.shipping_quote or {}).get("carrier_nombre"),
+                "tracking_number": g.tracking_number,
+                "track_url": g.track_url,
+                "status": g.status,
+            }
 
     return {
         "encontrado": True,

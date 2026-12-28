@@ -46,9 +46,7 @@ async def get_smart_cards(
     pets = (
         (
             await db.execute(
-                select(Pet).where(
-                    and_(Pet.customer_id == customer.id, Pet.deleted_at == None)  # noqa: E711
-                )
+                select(Pet).where(and_(Pet.customer_id == customer.id, Pet.deleted_at == None))
             )
         )
         .scalars()
@@ -288,9 +286,7 @@ async def get_completion(
         (
             await db.execute(
                 select(Pet)
-                .where(
-                    and_(Pet.customer_id == customer.id, Pet.deleted_at == None)  # noqa: E711
-                )
+                .where(and_(Pet.customer_id == customer.id, Pet.deleted_at == None))
                 .order_by(Pet.created_at)
                 .limit(3)
             )

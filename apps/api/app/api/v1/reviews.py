@@ -670,25 +670,52 @@ _PAGINA = """<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">
 </div></body></html>"""
 
 
-def _pagina(titulo: str, texto: str, emoji: str = "🐾", extra: str = "", status: int = 200) -> HTMLResponse:
-    return HTMLResponse(_PAGINA.format(titulo=titulo, texto=texto, emoji=emoji, extra=extra), status_code=status)
+def _pagina(
+    titulo: str, texto: str, emoji: str = "🐾", extra: str = "", status: int = 200
+) -> HTMLResponse:
+    return HTMLResponse(
+        _PAGINA.format(titulo=titulo, texto=texto, emoji=emoji, extra=extra), status_code=status
+    )
 
 
 async def _reseña_desde_correo(db, order_id: uuid.UUID, product_id: uuid.UUID, t: str | None):
     if not correo_satisfaccion.token_valido(order_id, t):
-        return None, _pagina("Enlace no válido", "Este enlace no corresponde a tu pedido. Abre el correo que te enviamos y vuelve a tocar las estrellas.", "🔒", status=403)
-    order = (await db.execute(select(PortalOrder).where(PortalOrder.id == order_id))).scalar_one_or_none()
+        return None, _pagina(
+            "Enlace no válido",
+            "Este enlace no corresponde a tu pedido. Abre el correo que te enviamos y vuelve a tocar las estrellas.",
+            "🔒",
+            status=403,
+        )
+    order = (
+        await db.execute(select(PortalOrder).where(PortalOrder.id == order_id))
+    ).scalar_one_or_none()
     if order is None:
         # Venta de mostrador (POS): el cliente ya se llevó el producto.
-        venta = (await db.execute(select(SalesOrder).where(SalesOrder.id == order_id))).scalar_one_or_none()
+        venta = (
+            await db.execute(select(SalesOrder).where(SalesOrder.id == order_id))
+        ).scalar_one_or_none()
         if venta is None or venta.status in ("cancelled", "refunded") or not venta.customer_id:
-            return None, _pagina("Pedido no encontrado", "No encontramos esa compra. Abre el correo que te enviamos y vuelve a tocar las estrellas.", "🤔", status=404)
+            return None, _pagina(
+                "Pedido no encontrado",
+                "No encontramos esa compra. Abre el correo que te enviamos y vuelve a tocar las estrellas.",
+                "🤔",
+                status=404,
+            )
         order = venta
     elif order.workflow_status != "delivered":
-        return None, _pagina("Todavía no", "Podrás calificar tus productos cuando el pedido esté entregado.", "⏳", status=409)
-    product = (await db.execute(select(Product).where(Product.id == product_id))).scalar_one_or_none()
+        return None, _pagina(
+            "Todavía no",
+            "Podrás calificar tus productos cuando el pedido esté entregado.",
+            "⏳",
+            status=409,
+        )
+    product = (
+        await db.execute(select(Product).where(Product.id == product_id))
+    ).scalar_one_or_none()
     if not product:
-        return None, _pagina("Producto no encontrado", "Ese producto ya no está en el catálogo.", "🤔", status=404)
+        return None, _pagina(
+            "Producto no encontrado", "Ese producto ya no está en el catálogo.", "🤔", status=404
+        )
     existing = (
         await db.execute(
             select(ProductReview).where(
@@ -770,9 +797,18 @@ async def comentario_desde_correo(
         return error
     _order, product, existing = datos
     if not existing:
-        return _pagina("Primero las estrellas", "Toca una estrella en el correo y luego cuéntanos.", "⭐", status=409)
+        return _pagina(
+            "Primero las estrellas",
+            "Toca una estrella en el correo y luego cuéntanos.",
+            "⭐",
+            status=409,
+        )
     texto = (comentario or "").strip()[:1000]
     if texto:
         existing.comment = texto
         await db.commit()
-    return _pagina("¡Gracias por contarnos!", f"Tu comentario sobre <strong>{product.name}</strong> quedó guardado. Nos ayuda a elegir mejor lo que traemos a la tienda.", "💚")
+    return _pagina(
+        "¡Gracias por contarnos!",
+        f"Tu comentario sobre <strong>{product.name}</strong> quedó guardado. Nos ayuda a elegir mejor lo que traemos a la tienda.",
+        "💚",
+    )

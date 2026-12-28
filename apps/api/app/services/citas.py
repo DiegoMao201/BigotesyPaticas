@@ -39,10 +39,16 @@ async def cliente_por_telefono(
     digitos = func.regexp_replace(Customer.phone, r"\D", "", "g")
     claves = [tel.lstrip("+")] + ([] if tel.startswith("+") else ["57" + tel])
     candidatos = (
-        await db.execute(
-            select(Customer).where(and_(Customer.deleted_at.is_(None), digitos.in_(claves))).limit(2)
+        (
+            await db.execute(
+                select(Customer)
+                .where(and_(Customer.deleted_at.is_(None), digitos.in_(claves)))
+                .limit(2)
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     if len(candidatos) == 1:
         cliente = candidatos[0]
         if not cliente.full_name:
@@ -50,12 +56,17 @@ async def cliente_por_telefono(
         if consentimiento:
             if cliente.data_consent_at is None:
                 cliente.data_consent_at = ahora
-            cliente.extra = {**(cliente.extra or {}), "consent_comercial_at": ahora.isoformat(),
-                             "consent_comercial_origen": origen}
+            cliente.extra = {
+                **(cliente.extra or {}),
+                "consent_comercial_at": ahora.isoformat(),
+                "consent_comercial_origen": origen,
+            }
         return cliente
     extra: dict = {"origen": origen}
     if consentimiento:
-        extra.update({"consent_comercial_at": ahora.isoformat(), "consent_comercial_origen": origen})
+        extra.update(
+            {"consent_comercial_at": ahora.isoformat(), "consent_comercial_origen": origen}
+        )
     cliente = Customer(
         full_name=nombre,
         phone=tel,
@@ -80,7 +91,9 @@ async def completar_cliente(db, cliente: Customer, email: str | None, cedula: st
     if doc and not cliente.document_id:
         otro = (
             await db.execute(
-                select(Customer.id).where(Customer.document_id == doc, Customer.id != cliente.id).limit(1)
+                select(Customer.id)
+                .where(Customer.document_id == doc, Customer.id != cliente.id)
+                .limit(1)
             )
         ).scalar_one_or_none()
         if otro is None:
@@ -93,17 +106,21 @@ async def completar_cliente(db, cliente: Customer, email: str | None, cedula: st
 async def mascota_de(db, cliente: Customer, nombre: str, especie: str, nota: str) -> Pet:
     pet = (
         await db.execute(
-            select(Pet).where(
+            select(Pet)
+            .where(
                 and_(
                     Pet.customer_id == cliente.id,
                     Pet.deleted_at.is_(None),
                     func.lower(Pet.name) == nombre.lower(),
                 )
-            ).limit(1)
+            )
+            .limit(1)
         )
     ).scalar_one_or_none()
     if pet is None:
-        pet = Pet(customer_id=cliente.id, name=nombre, species=especie, color_theme="teal", notes=nota)
+        pet = Pet(
+            customer_id=cliente.id, name=nombre, species=especie, color_theme="teal", notes=nota
+        )
         db.add(pet)
         await db.flush()
     return pet

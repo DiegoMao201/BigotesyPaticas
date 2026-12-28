@@ -12,10 +12,10 @@ from email.mime.application import MIMEApplication
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
+import structlog
+
 #: Un adjunto: (nombre de archivo, bytes, tipo MIME).
 Attachment = tuple[str, bytes, str]
-
-import structlog
 
 log = structlog.get_logger()
 

@@ -46,7 +46,9 @@ def esta_configurado() -> bool:
 
 def _permitido(url: str) -> bool:
     pid = re.escape(_phone_id())
-    return bool(pid) and re.fullmatch(rf"{re.escape(GRAPH)}/{pid}/(messages|media)", url) is not None
+    return (
+        bool(pid) and re.fullmatch(rf"{re.escape(GRAPH)}/{pid}/(messages|media)", url) is not None
+    )
 
 
 async def _post(url: str, **kw) -> dict:
@@ -82,29 +84,46 @@ def firma_valida(cuerpo: bytes, cabecera: str | None) -> bool:
 
 # ── Envío ───────────────────────────────────────────────────────────────────
 async def enviar_texto(a: str, texto: str) -> str:
-    r = await _post(f"{GRAPH}/{_phone_id()}/messages", json={
-        "messaging_product": "whatsapp", "recipient_type": "individual", "to": a,
-        "type": "text", "text": {"body": texto[:4000], "preview_url": True},
-    })
+    r = await _post(
+        f"{GRAPH}/{_phone_id()}/messages",
+        json={
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": a,
+            "type": "text",
+            "text": {"body": texto[:4000], "preview_url": True},
+        },
+    )
     return r["messages"][0]["id"]
 
 
 async def enviar_imagen(a: str, media_id: str, pie: str) -> str:
-    r = await _post(f"{GRAPH}/{_phone_id()}/messages", json={
-        "messaging_product": "whatsapp", "recipient_type": "individual", "to": a,
-        "type": "image", "image": {"id": media_id, "caption": pie[:1000]},
-    })
+    r = await _post(
+        f"{GRAPH}/{_phone_id()}/messages",
+        json={
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": a,
+            "type": "image",
+            "image": {"id": media_id, "caption": pie[:1000]},
+        },
+    )
     return r["messages"][0]["id"]
 
 
 async def marcar_leido(wa_id: str) -> None:
     """Doble chulo azul + "escribiendo…" mientras el agente piensa. Si falla, no importa."""
     try:
-        await _post(f"{GRAPH}/{_phone_id()}/messages", json={
-            "messaging_product": "whatsapp", "status": "read", "message_id": wa_id,
-            "typing_indicator": {"type": "text"},
-        })
-    except Exception as exc:  # noqa: BLE001
+        await _post(
+            f"{GRAPH}/{_phone_id()}/messages",
+            json={
+                "messaging_product": "whatsapp",
+                "status": "read",
+                "message_id": wa_id,
+                "typing_indicator": {"type": "text"},
+            },
+        )
+    except Exception as exc:
         log.info("WHATSAPP · no se pudo marcar leído: %s", exc)
 
 

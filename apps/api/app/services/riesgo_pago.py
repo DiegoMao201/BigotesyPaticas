@@ -73,6 +73,7 @@ def enmascarado(valor) -> bool:
     v = valor.strip().lower()
     return not v or "xxx" in v
 
+
 ALTO = 50
 MEDIO = 25
 
@@ -99,17 +100,29 @@ async def evaluar(db, pedido: PortalOrder, datos: dict) -> tuple[str, int, list[
     except Exception:
         # Jamás dejar que esto tumbe un pago. Si el semáforo falla, que lo mire una
         # persona: es el único desenlace que no pierde plata por ninguno de los dos lados.
-        log.exception("RIESGO · falló la evaluación de %s — se marca para revisión",
-                      pedido.order_reference)
-        return "medio", MEDIO, [{"codigo": "error_motor", "puntos": MEDIO,
-                                 "texto": "No se pudo evaluar el riesgo. Revísalo a mano."}]
+        log.exception(
+            "RIESGO · falló la evaluación de %s — se marca para revisión", pedido.order_reference
+        )
+        return (
+            "medio",
+            MEDIO,
+            [
+                {
+                    "codigo": "error_motor",
+                    "puntos": MEDIO,
+                    "texto": "No se pudo evaluar el riesgo. Revísalo a mano.",
+                }
+            ],
+        )
 
 
 async def _evaluar(db, pedido: PortalOrder, datos: dict) -> tuple[str, int, list[dict]]:
     senales: list[Senal] = []
-    tarjeta = (datos.get("card") or {})
+    tarjeta = datos.get("card") or {}
     medio = (datos.get("payment_method") or "").upper()
-    tipo_tarjeta = "" if enmascarado(tarjeta.get("card_type")) else (tarjeta.get("card_type") or "").upper()
+    tipo_tarjeta = (
+        "" if enmascarado(tarjeta.get("card_type")) else (tarjeta.get("card_type") or "").upper()
+    )
     pan = None if enmascarado(tarjeta.get("masked_pan")) else (tarjeta.get("masked_pan") or None)
     correo = (datos.get("payer_email") or "").strip().lower() or None
     monto = int(pedido.bold_amount or 0)
@@ -124,92 +137,142 @@ async def _evaluar(db, pedido: PortalOrder, datos: dict) -> tuple[str, int, list
         # Si Bold tapó el tipo, NO se puede descartar que sea crédito, y en duda se
         # asume el caso que cuesta plata. Pesa igual: lo que crea el riesgo es que la
         # tarjeta no estuvo presente, no si es crédito o débito.
-        detalle = ("Tarjeta de crédito" if tipo_tarjeta == "CREDIT"
-                   else "Tarjeta (Bold no informa si es crédito)" if not tipo_tarjeta
-                   else f"Tarjeta {tipo_tarjeta.lower()}")
-        senales.append(Senal("tarjeta_no_presente", 15,
-                             f"{detalle} sin presencia física: es el único medio donde "
-                             "cabe 'no reconozco esta compra'."))
+        detalle = (
+            "Tarjeta de crédito"
+            if tipo_tarjeta == "CREDIT"
+            else "Tarjeta (Bold no informa si es crédito)"
+            if not tipo_tarjeta
+            else f"Tarjeta {tipo_tarjeta.lower()}"
+        )
+        senales.append(
+            Senal(
+                "tarjeta_no_presente",
+                15,
+                f"{detalle} sin presencia física: es el único medio donde "
+                "cabe 'no reconozco esta compra'.",
+            )
+        )
     elif medio in MEDIOS_AUTENTICADOS:
-        senales.append(Senal("medio_autenticado", -20,
-                             f"Pagó por {medio}: se autenticó en su propio banco, "
-                             "no cabe tarjeta clonada."))
+        senales.append(
+            Senal(
+                "medio_autenticado",
+                -20,
+                f"Pagó por {medio}: se autenticó en su propio banco, " "no cabe tarjeta clonada.",
+            )
+        )
 
     # ── 2. Monto fuera de lo normal PARA ESTA TIENDA ─────────────────────────
     if monto >= MONTO_P99:
-        senales.append(Senal("monto_muy_alto", 30,
-                             f"${monto:,.0f} supera el 99% de tus ventas (p99 ${MONTO_P99:,.0f})."
-                             .replace(",", ".")))
+        senales.append(
+            Senal(
+                "monto_muy_alto",
+                30,
+                f"${monto:,.0f} supera el 99% de tus ventas (p99 ${MONTO_P99:,.0f}).".replace(
+                    ",", "."
+                ),
+            )
+        )
     elif monto >= MONTO_P95:
-        senales.append(Senal("monto_alto", 15,
-                             f"${monto:,.0f} está por encima del 95% de tus ventas."
-                             .replace(",", ".")))
+        senales.append(
+            Senal(
+                "monto_alto",
+                15,
+                f"${monto:,.0f} está por encima del 95% de tus ventas.".replace(",", "."),
+            )
+        )
 
     # ── 3. Cliente nuevo ─────────────────────────────────────────────────────
     anteriores = 0
     if pedido.customer_id:
         anteriores = int(
-            (await db.execute(
-                select(func.count()).select_from(PortalOrder).where(
-                    PortalOrder.customer_id == pedido.customer_id,
-                    PortalOrder.id != pedido.id,
-                    PortalOrder.payment_status == "paid",
+            (
+                await db.execute(
+                    select(func.count())
+                    .select_from(PortalOrder)
+                    .where(
+                        PortalOrder.customer_id == pedido.customer_id,
+                        PortalOrder.id != pedido.id,
+                        PortalOrder.payment_status == "paid",
+                    )
                 )
-            )).scalar() or 0
+            ).scalar()
+            or 0
         )
     if anteriores == 0:
-        senales.append(Senal("cliente_nuevo", 15,
-                             "Primera compra pagada de este cliente."))
+        senales.append(Senal("cliente_nuevo", 15, "Primera compra pagada de este cliente."))
 
     # ── 4. Varios pedidos en muy poco tiempo (señal de Bold) ─────────────────
     if pedido.customer_id:
         desde = datetime.now(_TZ_CO) - timedelta(hours=24)
         recientes = int(
-            (await db.execute(
-                select(func.count()).select_from(PortalOrder).where(
-                    PortalOrder.customer_id == pedido.customer_id,
-                    PortalOrder.id != pedido.id,
-                    PortalOrder.created_at >= desde,
+            (
+                await db.execute(
+                    select(func.count())
+                    .select_from(PortalOrder)
+                    .where(
+                        PortalOrder.customer_id == pedido.customer_id,
+                        PortalOrder.id != pedido.id,
+                        PortalOrder.created_at >= desde,
+                    )
                 )
-            )).scalar() or 0
+            ).scalar()
+            or 0
         )
         if recientes >= 2:
-            senales.append(Senal("pedidos_en_rafaga", 25,
-                                 f"{recientes + 1} pedidos de este cliente en 24 horas."))
+            senales.append(
+                Senal(
+                    "pedidos_en_rafaga", 25, f"{recientes + 1} pedidos de este cliente en 24 horas."
+                )
+            )
 
     # ── 5. La MISMA tarjeta en clientes distintos ────────────────────────────
     # La más delatora de todas: una tarjeta robada se prueba contra varias identidades.
     if pan:
-        otros = (await db.execute(
-            select(func.count(func.distinct(PortalOrder.customer_id))).where(
-                PortalOrder.bold_masked_pan == pan,
-                PortalOrder.customer_id != pedido.customer_id,
+        otros = (
+            await db.execute(
+                select(func.count(func.distinct(PortalOrder.customer_id))).where(
+                    PortalOrder.bold_masked_pan == pan,
+                    PortalOrder.customer_id != pedido.customer_id,
+                )
             )
-        )).scalar() or 0
+        ).scalar() or 0
         if otros >= 1:
-            senales.append(Senal("tarjeta_compartida", 40,
-                                 f"Esta misma tarjeta ya se usó con {otros} cliente(s) "
-                                 "distinto(s). Verifica antes de entregar."))
+            senales.append(
+                Senal(
+                    "tarjeta_compartida",
+                    40,
+                    f"Esta misma tarjeta ya se usó con {otros} cliente(s) "
+                    "distinto(s). Verifica antes de entregar.",
+                )
+            )
 
     # ── 6. Varias tarjetas distintas para el mismo cliente (señal de Bold) ───
     if pedido.customer_id:
         desde = datetime.now(_TZ_CO) - timedelta(days=7)
-        tarjetas = (await db.execute(
-            select(func.count(func.distinct(PortalOrder.bold_masked_pan))).where(
-                PortalOrder.customer_id == pedido.customer_id,
-                PortalOrder.bold_masked_pan.isnot(None),
-                PortalOrder.created_at >= desde,
+        tarjetas = (
+            await db.execute(
+                select(func.count(func.distinct(PortalOrder.bold_masked_pan))).where(
+                    PortalOrder.customer_id == pedido.customer_id,
+                    PortalOrder.bold_masked_pan.isnot(None),
+                    PortalOrder.created_at >= desde,
+                )
             )
-        )).scalar() or 0
+        ).scalar() or 0
         if tarjetas >= 3:
-            senales.append(Senal("muchas_tarjetas", 30,
-                                 f"{tarjetas} tarjetas distintas de un mismo cliente en 7 días."))
+            senales.append(
+                Senal(
+                    "muchas_tarjetas",
+                    30,
+                    f"{tarjetas} tarjetas distintas de un mismo cliente en 7 días.",
+                )
+            )
 
     # ── 7. Horario inusual (señal de Bold) ───────────────────────────────────
     hora = datetime.now(_TZ_CO).hour
     if not (HORA_NORMAL_DESDE <= hora < HORA_NORMAL_HASTA):
-        senales.append(Senal("horario_inusual", 15,
-                             f"Pago a las {hora}:00, fuera del horario en que vendes."))
+        senales.append(
+            Senal("horario_inusual", 15, f"Pago a las {hora}:00, fuera del horario en que vendes.")
+        )
 
     # ── 8. Fuera de la zona de reparto ───────────────────────────────────────
     # Un envío NACIONAL va a otra ciudad por definición (16-oct-2026): decir que
@@ -218,20 +281,29 @@ async def _evaluar(db, pedido: PortalOrder, datos: dict) -> tuple[str, int, list
     # no se recupera; vale como señal menor, que suma solo si hay otras.
     direccion = (pedido.shipping_address or "").lower()
     if getattr(pedido, "shipping_mode", None) == "national":
-        senales.append(Senal("envio_nacional", 10,
-                             "Sale por transportadora a otra ciudad: una vez despachado no se recupera."))
+        senales.append(
+            Senal(
+                "envio_nacional",
+                10,
+                "Sale por transportadora a otra ciudad: una vez despachado no se recupera.",
+            )
+        )
     elif direccion and not any(c in direccion for c in ("pereira", "dosquebradas")):
-        senales.append(Senal("fuera_de_cobertura", 20,
-                             "La dirección no menciona Pereira ni Dosquebradas."))
+        senales.append(
+            Senal("fuera_de_cobertura", 20, "La dirección no menciona Pereira ni Dosquebradas.")
+        )
 
     # ── 9. El correo del pagador no es el del cliente ────────────────────────
     if correo and pedido.customer_id:
-        cli = (await db.execute(
-            select(Customer.email).where(Customer.id == pedido.customer_id)
-        )).scalar_one_or_none()
+        cli = (
+            await db.execute(select(Customer.email).where(Customer.id == pedido.customer_id))
+        ).scalar_one_or_none()
         if cli and cli.strip().lower() != correo:
-            senales.append(Senal("correo_distinto", 10,
-                                 f"Pagó desde {correo}, distinto del correo del cliente."))
+            senales.append(
+                Senal(
+                    "correo_distinto", 10, f"Pagó desde {correo}, distinto del correo del cliente."
+                )
+            )
 
     puntaje = max(0, sum(s.puntos for s in senales))
     # Un riel autenticado no puede terminar en rojo por sumar señales menores: el

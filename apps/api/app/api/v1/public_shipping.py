@@ -47,7 +47,9 @@ def _frenar(ip: str) -> None:
     while q and ahora - q[0] > 3600:
         q.popleft()
     if len(q) >= MAX_COTIZACIONES_IP_HORA:
-        raise HTTPException(429, "Demasiadas cotizaciones seguidas. Escríbenos por WhatsApp, por favor.")
+        raise HTTPException(
+            429, "Demasiadas cotizaciones seguidas. Escríbenos por WhatsApp, por favor."
+        )
     q.append(ahora)
     if len(_por_ip) > 5000:
         for k in list(_por_ip)[:1000]:
@@ -134,17 +136,25 @@ async def paquetes_de(db: DBSession, items: list[ItemIn]) -> tuple[list[dict], D
     productos = {
         p.id: p
         for p in (
-            await db.execute(select(Product).where(Product.id.in_(ids), Product.deleted_at.is_(None)))
-        ).scalars().all()
+            await db.execute(
+                select(Product).where(Product.id.in_(ids), Product.deleted_at.is_(None))
+            )
+        )
+        .scalars()
+        .all()
     }
     if any(i not in productos for i in ids):
-        raise HTTPException(404, "Un producto del carrito ya no está disponible. Actualiza la página, por favor.")
+        raise HTTPException(
+            404, "Un producto del carrito ya no está disponible. Actualiza la página, por favor."
+        )
     subtotal = Decimal("0")
     lista = []
     for it in items:
         p = productos[uuid.UUID(it.product_id)]
         subtotal += Decimal(str(p.price or 0)) * it.quantity
-        lista.append({"nombre": p.name or "", "cantidad": it.quantity, "atributos": p.attributes or {}})
+        lista.append(
+            {"nombre": p.name or "", "cantidad": it.quantity, "atributos": p.attributes or {}}
+        )
     return envia.empacar(lista, int(subtotal)), subtotal, productos
 
 
@@ -152,7 +162,9 @@ async def paquetes_de(db: DBSession, items: list[ItemIn]) -> tuple[list[dict], D
 async def cotizar(payload: CotizacionIn, request: Request, db: DBSession) -> dict:
     _frenar(_ip(request))
     if not envia.esta_configurado():
-        raise HTTPException(503, "Los envíos por transportadora no están disponibles en este momento.")
+        raise HTTPException(
+            503, "Los envíos por transportadora no están disponibles en este momento."
+        )
 
     destino = await resolver_destino(payload.destino)
     if destino["dane"] in DANE_LOCALES:
@@ -163,14 +175,19 @@ async def cotizar(payload: CotizacionIn, request: Request, db: DBSession) -> dic
             "destino": destino,
             "tarifas": [],
             "mensaje": f"{DANE_LOCALES[destino['dane']]} es nuestra zona de domicilio propio: "
-                       "elige «Pereira o Dosquebradas» y te lo llevamos nosotros.",
+            "elige «Pereira o Dosquebradas» y te lo llevamos nosotros.",
         }
 
     paquetes, subtotal, _ = await paquetes_de(db, payload.items)
     tarifas = await envia.cotizar(envia.destino_a_envia(destino), paquetes)
     peso = round(sum(float(p["weight"]) for p in paquetes), 2)
-    log.info("ENVIA · cotización a %s (%s): %d tarifas, %.1f kg",
-             destino["ciudad"], destino["departamento"], len(tarifas), peso)
+    log.info(
+        "ENVIA · cotización a %s (%s): %d tarifas, %.1f kg",
+        destino["ciudad"],
+        destino["departamento"],
+        len(tarifas),
+        peso,
+    )
     return {
         "ok": True,
         "local": False,
@@ -179,7 +196,9 @@ async def cotizar(payload: CotizacionIn, request: Request, db: DBSession) -> dic
         "peso_kg": peso,
         "paquetes": len(paquetes),
         "tarifas": [t.dict() for t in tarifas],
-        "mensaje": None if tarifas else (
+        "mensaje": None
+        if tarifas
+        else (
             "Ninguna transportadora nos dio tarifa para esa ciudad. Escríbenos por WhatsApp y lo revisamos."
         ),
     }

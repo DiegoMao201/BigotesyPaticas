@@ -66,6 +66,7 @@ class SOSEvent(UUIDPKMixin, TimestampMixin, Base):
     hidden_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     hidden_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
+
 class RescueEvent(UUIDPKMixin, TimestampMixin, Base):
     """Grupo de animales encontrados/rescatados juntos en un mismo lugar."""
 
@@ -99,6 +100,7 @@ class RescueEvent(UUIDPKMixin, TimestampMixin, Base):
 
     hidden_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     hidden_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
 
 class RescueAnimal(UUIDPKMixin, TimestampMixin, Base):
     """Una foto/ficha individual dentro de un RescueEvent."""
@@ -166,6 +168,7 @@ class AdoptionListing(UUIDPKMixin, TimestampMixin, Base):
     hidden_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     hidden_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
+
 class CommunityComment(UUIDPKMixin, Base):
     """Comentario público (sin cuenta) en una publicación de la comunidad:
     adopción, mascota perdida o animal encontrado. Se modera desde el admin
@@ -214,7 +217,6 @@ class SOSSighting(UUIDPKMixin, Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
-
 
 
 class CommunityReport(UUIDPKMixin, Base):

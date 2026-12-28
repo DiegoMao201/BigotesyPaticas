@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 # desde hola@bigotesypaticas.com (daña la reputación del dominio: los correos de pedidos y
 # pagos empiezan a caer en spam). Además el nombre y el mensaje iban al HTML sin escapar.
 # Defensa: campo trampa invisible, filtro de texto al azar, tope por IP y tope global.
-MAX_POR_IP_HORA = 20      # la API ve a todos detrás del proxy (10.0.1.1): esto es casi un tope global
+MAX_POR_IP_HORA = 20  # la API ve a todos detrás del proxy (10.0.1.1): esto es casi un tope global
 MAX_GLOBAL_HORA = 40
 _por_ip: dict[str, deque] = {}
 _global: deque = deque()
@@ -47,7 +47,8 @@ def _pasa_tope(ip: str) -> bool:
             q.popleft()
     if len(_por_ip[ip]) >= MAX_POR_IP_HORA or len(_global) >= MAX_GLOBAL_HORA:
         return False
-    _por_ip[ip].append(ahora); _global.append(ahora)
+    _por_ip[ip].append(ahora)
+    _global.append(ahora)
     if len(_por_ip) > 5000:
         for k in list(_por_ip)[:1000]:
             _por_ip.pop(k, None)
@@ -66,7 +67,7 @@ class ContactForm(BaseModel):
     email: EmailStr
     phone: str | None = Field(default=None, max_length=40)
     message: str = Field(max_length=4000)
-    website: str | None = None   # campo trampa: invisible para personas, los bots lo llenan
+    website: str | None = None  # campo trampa: invisible para personas, los bots lo llenan
 
 
 class NewsletterIn(BaseModel):
@@ -81,15 +82,18 @@ async def send_contact(payload: ContactForm, bg: BackgroundTasks, request: Reque
     ip = _ip(request)
     if payload.website or es_texto_al_azar(payload.name) or es_texto_al_azar(payload.message):
         log.warning("contacto descartado como spam ip=%s email=%s", ip, payload.email)
-        return {"ok": True}     # al bot se le dice que sí: si sabe que lo frenamos, cambia
+        return {"ok": True}  # al bot se le dice que sí: si sabe que lo frenamos, cambia
     if not _pasa_tope(ip):
         log.warning("contacto frenado por tope ip=%s", ip)
         return {"ok": True}
 
-    e = lambda t: html.escape(t or "")
+    def e(t):
+        return html.escape(t or "")
 
     def _send() -> None:
-        phone_line = f"<p><strong>Teléfono:</strong> {e(payload.phone)}</p>" if payload.phone else ""
+        phone_line = (
+            f"<p><strong>Teléfono:</strong> {e(payload.phone)}</p>" if payload.phone else ""
+        )
         store_html = f"""
         <h2 style="color:#187f77;">Nuevo mensaje desde bigotesypaticas.com</h2>
         <p><strong>Nombre:</strong> {e(payload.name)}</p>
@@ -143,8 +147,6 @@ async def submit_review(payload: ReviewIn, bg: BackgroundTasks) -> dict:
 
     bg.add_task(_send)
     return {"ok": True}
-
-
 
 
 def _welcome_html(email: str) -> str:

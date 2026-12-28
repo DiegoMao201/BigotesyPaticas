@@ -42,8 +42,10 @@ async def purgar(db) -> tuple[int, int]:
 
 async def borrar_chat_de_cliente(db, customer_id: uuid.UUID) -> None:
     """Cuenta cerrada: su chat de la app se va con ella (los mensajes caen en cascada)."""
-    await db.execute(text("DELETE FROM wa.conversaciones WHERE canal = 'portal' AND customer_id = :c"),
-                     {"c": customer_id})
+    await db.execute(
+        text("DELETE FROM wa.conversaciones WHERE canal = 'portal' AND customer_id = :c"),
+        {"c": customer_id},
+    )
 
 
 async def bucle() -> None:
@@ -51,12 +53,20 @@ async def bucle() -> None:
     while True:
         try:
             async with AsyncSessionLocal() as db:
-                if (await db.execute(text("SELECT pg_try_advisory_xact_lock(hashtext('retencion:chat'))"))).scalar():
+                if (
+                    await db.execute(
+                        text("SELECT pg_try_advisory_xact_lock(hashtext('retencion:chat'))")
+                    )
+                ).scalar():
                     m, c = await purgar(db)
                     await db.commit()
                     if m or c:
-                        log.info("retención chat: %s mensajes y %s conversaciones de más de %s meses", m, c,
-                                 RETENCION_MESES)
-        except Exception:  # noqa: BLE001 — un fallo no tumba la API; se reintenta mañana
+                        log.info(
+                            "retención chat: %s mensajes y %s conversaciones de más de %s meses",
+                            m,
+                            c,
+                            RETENCION_MESES,
+                        )
+        except Exception:
             log.exception("retención chat falló")
         await asyncio.sleep(24 * 3600)

@@ -35,13 +35,13 @@ import os
 import re
 import sys
 import time
+from pathlib import Path
 
 import asyncpg
 import httpx
 
-from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _claude import HAIKU, claude_post, hay_claude  # noqa: E402
+from _claude import HAIKU, claude_post, hay_claude
 
 # ─── Config ─────────────────────────────────────────────────────────────────
 DB_URL = (
@@ -258,7 +258,10 @@ async def run(args: argparse.Namespace) -> None:
         print("ERROR: DATABASE_URL no configurada", file=sys.stderr)
         sys.exit(1)
     if not hay_claude() and not args.dry_run:
-        print("ERROR: ANTHROPIC_API_KEY no configurada (ni ~/.config/bp/anthropic.json)", file=sys.stderr)
+        print(
+            "ERROR: ANTHROPIC_API_KEY no configurada (ni ~/.config/bp/anthropic.json)",
+            file=sys.stderr,
+        )
         sys.exit(1)
 
     conn = await asyncpg.connect(DB_URL)

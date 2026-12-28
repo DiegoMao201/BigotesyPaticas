@@ -10,6 +10,7 @@
     Editar SIEMPRE la de apps/api.
 
 """
+
 """
 Sincroniza reseñas de Google Business Profile → catalog.gbp_reviews_cache.
 Uso: python scripts/sync_gbp_reviews.py
@@ -177,15 +178,21 @@ async def main():
         # malvendiendo su mejor activo por cuatro. Estos dos valores SI son el
         # dato real, y ya venian en la respuesta; solo faltaba guardarlos.
         if overall_rating is not None:
-            for clave, valor in (("gbp_rating", str(overall_rating)),
-                                 ("gbp_total_ratings", str(total_ratings))):
+            for clave, valor in (
+                ("gbp_rating", str(overall_rating)),
+                ("gbp_total_ratings", str(total_ratings)),
+            ):
                 await conn.execute(
                     """INSERT INTO content.engine_config (key, value, description, updated_at)
                        VALUES ($1, $2, 'Ficha de Google, dato real (sync_gbp_reviews)', now())
                        ON CONFLICT (key) DO UPDATE
                        SET value = EXCLUDED.value, updated_at = now()""",
-                    clave, valor)
-            print(f"💾 Guardado el total real de Google: {overall_rating} con {total_ratings} reseñas")
+                    clave,
+                    valor,
+                )
+            print(
+                f"💾 Guardado el total real de Google: {overall_rating} con {total_ratings} reseñas"
+            )
 
         print(f"\n✅ Sync completado: {inserted} nuevas, {matched} matcheadas con clientes")
 

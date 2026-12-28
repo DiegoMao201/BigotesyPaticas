@@ -80,15 +80,39 @@ MARGEN_PCT = float(os.getenv("ENVIA_MARGEN_PCT", "0") or 0)
 #: de `GET /state?country_code=CO` el 16-oct-2026 (Bogotá y Cundinamarca vienen
 #: repetidos allá; aquí van una vez).
 DEPARTAMENTOS: list[tuple[str, str]] = [
-    ("AM", "Amazonas"), ("AN", "Antioquia"), ("AR", "Arauca"), ("AT", "Atlántico"),
-    ("DC", "Bogotá D.C."), ("BL", "Bolívar"), ("BY", "Boyacá"), ("CL", "Caldas"),
-    ("CA", "Caquetá"), ("CS", "Casanare"), ("CU", "Cauca"), ("CE", "Cesar"),
-    ("CH", "Chocó"), ("CO", "Córdoba"), ("CN", "Cundinamarca"), ("GU", "Guainía"),
-    ("GA", "Guaviare"), ("HU", "Huila"), ("LG", "La Guajira"), ("MA", "Magdalena"),
-    ("ME", "Meta"), ("NA", "Nariño"), ("NS", "Norte de Santander"), ("PU", "Putumayo"),
-    ("QU", "Quindío"), ("RI", "Risaralda"), ("SA", "San Andrés y Providencia"),
-    ("SN", "Santander"), ("SU", "Sucre"), ("TO", "Tolima"), ("VC", "Valle del Cauca"),
-    ("VA", "Vaupés"), ("VI", "Vichada"),
+    ("AM", "Amazonas"),
+    ("AN", "Antioquia"),
+    ("AR", "Arauca"),
+    ("AT", "Atlántico"),
+    ("DC", "Bogotá D.C."),
+    ("BL", "Bolívar"),
+    ("BY", "Boyacá"),
+    ("CL", "Caldas"),
+    ("CA", "Caquetá"),
+    ("CS", "Casanare"),
+    ("CU", "Cauca"),
+    ("CE", "Cesar"),
+    ("CH", "Chocó"),
+    ("CO", "Córdoba"),
+    ("CN", "Cundinamarca"),
+    ("GU", "Guainía"),
+    ("GA", "Guaviare"),
+    ("HU", "Huila"),
+    ("LG", "La Guajira"),
+    ("MA", "Magdalena"),
+    ("ME", "Meta"),
+    ("NA", "Nariño"),
+    ("NS", "Norte de Santander"),
+    ("PU", "Putumayo"),
+    ("QU", "Quindío"),
+    ("RI", "Risaralda"),
+    ("SA", "San Andrés y Providencia"),
+    ("SN", "Santander"),
+    ("SU", "Sucre"),
+    ("TO", "Tolima"),
+    ("VC", "Valle del Cauca"),
+    ("VA", "Vaupés"),
+    ("VI", "Vichada"),
 ]
 DEPARTAMENTO_NOMBRE = dict(DEPARTAMENTOS)
 
@@ -140,7 +164,9 @@ _UNIDAD = re.compile(
 _MULTI = re.compile(r"(\d+)\s*x\s*(\d+(?:[.,]\d+)?)\s*(kg|g|gr|grs|ml|l|oz)\b", re.IGNORECASE)
 #: "Bravecto 10-20 Kg", "Nexgard 25 - 50 Kg", "Spectra 2 A 3.5 Kg": es el peso del
 #: PERRO, no del producto. Si el nombre trae un rango así, los kilos no cuentan.
-_RANGO_ANIMAL = re.compile(r"\d+(?:[.,]\d+)?\s*(?:-|a|hasta)\s*\d+(?:[.,]\d+)?\s*(?:kg|k)\b", re.IGNORECASE)
+_RANGO_ANIMAL = re.compile(
+    r"\d+(?:[.,]\d+)?\s*(?:-|a|hasta)\s*\d+(?:[.,]\d+)?\s*(?:kg|k)\b", re.IGNORECASE
+)
 
 PESO_POR_DEFECTO_KG = 0.5
 
@@ -264,10 +290,14 @@ def empacar(items: list[dict], valor_declarado: int) -> list[dict]:
             nombres[nombre] = nombres.get(nombre, 0) + 1
         contenido = ", ".join(f"{n[:35]} x{c}" for n, c in nombres.items())[:120]
         for _ in range(n_cajas):
-            paquetes.append({"content": contenido, "weight": por_caja, "dims": _dims(_CAJAS, por_caja)})
+            paquetes.append(
+                {"content": contenido, "weight": por_caja, "dims": _dims(_CAJAS, por_caja)}
+            )
 
     if not paquetes:
-        paquetes.append({"content": "Productos para mascotas", "weight": 1.0, "dims": _dims(_CAJAS, 1.0)})
+        paquetes.append(
+            {"content": "Productos para mascotas", "weight": 1.0, "dims": _dims(_CAJAS, 1.0)}
+        )
 
     peso_total = sum(p["weight"] for p in paquetes) or 1.0
     salida = []
@@ -279,17 +309,19 @@ def empacar(items: list[dict], valor_declarado: int) -> list[dict]:
             valor = int(round(valor_declarado * p["weight"] / peso_total))
             repartido += valor
         largo, ancho, alto = p["dims"]
-        salida.append({
-            "content": p["content"] or "Productos para mascotas",
-            "amount": 1,
-            "type": "box",
-            "dimensions": {"length": largo, "width": ancho, "height": alto},
-            "weight": max(0.1, p["weight"]),
-            "insurance": 0,
-            "declaredValue": valor,
-            "weightUnit": "KG",
-            "lengthUnit": "CM",
-        })
+        salida.append(
+            {
+                "content": p["content"] or "Productos para mascotas",
+                "amount": 1,
+                "type": "box",
+                "dimensions": {"length": largo, "width": ancho, "height": alto},
+                "weight": max(0.1, p["weight"]),
+                "insurance": 0,
+                "declaredValue": valor,
+                "weightUnit": "KG",
+                "lengthUnit": "CM",
+            }
+        )
     return salida
 
 
@@ -335,13 +367,18 @@ async def _post(path: str, body: dict, timeout: float = 40) -> dict:
     # última con HTTP 200. Las dos tienen que sonar; un error que pasa como "sin
     # tarifas" deja al cliente sin explicación y a nosotros sin pista.
     codigo = datos.get("code")
-    if datos.get("meta") == "error" or r.status_code >= 400 or (
-        isinstance(codigo, int) and codigo >= 400
+    if (
+        datos.get("meta") == "error"
+        or r.status_code >= 400
+        or (isinstance(codigo, int) and codigo >= 400)
     ):
         err = datos.get("error") or {}
-        msg = (err.get("message") or err.get("description")
-               or " · ".join(str(datos.get(k)) for k in ("message", "description") if datos.get(k))
-               or str(datos)[:200])
+        msg = (
+            err.get("message")
+            or err.get("description")
+            or " · ".join(str(datos.get(k)) for k in ("message", "description") if datos.get(k))
+            or str(datos)[:200]
+        )
         log.warning("ENVIA · %s respondió error: %s", path, msg)
         raise EnviaError(msg)
     return datos
@@ -432,7 +469,9 @@ async def codigo_postal(ciudad: str, dane: str, departamento: str) -> str | None
     try:
         from app.services.cobertura import _geocodificar
 
-        g = await _geocodificar(f"{ciudad}, {DEPARTAMENTO_NOMBRE.get(departamento, departamento)}, Colombia")
+        g = await _geocodificar(
+            f"{ciudad}, {DEPARTAMENTO_NOMBRE.get(departamento, departamento)}, Colombia"
+        )
         for comp in (g or {}).get("address_components", []):
             if "postal_code" in comp.get("types", []):
                 cp = re.sub(r"\D", "", comp.get("long_name") or "")
@@ -539,7 +578,9 @@ async def _tarifa_de(carrier: str, destino: dict, paquetes: list[dict]) -> list[
         "settings": {"currency": "COP"},
     }
     clave = json.dumps(
-        [carrier, destino.get("city"), destino.get("postalCode"), paquetes], sort_keys=True, ensure_ascii=False
+        [carrier, destino.get("city"), destino.get("postalCode"), paquetes],
+        sort_keys=True,
+        ensure_ascii=False,
     )
     guardado = _cache_tarifas.get(clave)
     if guardado and time.monotonic() - guardado[0] < _TTL_TARIFA:
@@ -551,7 +592,9 @@ async def _tarifa_de(carrier: str, destino: dict, paquetes: list[dict]) -> list[
                 datos = await _post("/ship/rate/", body, timeout=30)
                 break
             except EnviaError as exc:
-                saturado = any(x in str(exc) for x in ("Too Many", "Bad Gateway", "Gateway", "no respondió"))
+                saturado = any(
+                    x in str(exc) for x in ("Too Many", "Bad Gateway", "Gateway", "no respondió")
+                )
                 if intento == 0 and saturado:
                     await asyncio.sleep(1.2)
                     continue
@@ -595,7 +638,9 @@ async def _tarifa_de(carrier: str, destino: dict, paquetes: list[dict]) -> list[
     return salida
 
 
-async def cotizar(destino: dict, paquetes: list[dict], carriers: list[str] | None = None) -> list[Tarifa]:
+async def cotizar(
+    destino: dict, paquetes: list[dict], carriers: list[str] | None = None
+) -> list[Tarifa]:
     """Todas las tarifas disponibles, de más barata a más cara.
 
     Una transportadora a la vez según Envia; aquí se preguntan todas en paralelo y
@@ -615,7 +660,9 @@ async def cotizar(destino: dict, paquetes: list[dict], carriers: list[str] | Non
     return sorted(mejores.values(), key=lambda t: (t.precio, t.dias_numero or 99))
 
 
-async def tarifa_exacta(destino: dict, paquetes: list[dict], carrier: str, service: str) -> Tarifa | None:
+async def tarifa_exacta(
+    destino: dict, paquetes: list[dict], carrier: str, service: str
+) -> Tarifa | None:
     """Vuelve a pedir la tarifa de UN servicio concreto. Es lo que se usa al crear el
     pedido: lo que se cobra es lo que la transportadora dice HOY, no lo que el
     navegador mandó."""
@@ -631,8 +678,12 @@ async def tarifa_exacta(destino: dict, paquetes: list[dict], carrier: str, servi
 
 
 async def generar_guia(
-    destino: dict, paquetes: list[dict], carrier: str, service: str,
-    referencia: str, comentarios: str = "",
+    destino: dict,
+    paquetes: list[dict],
+    carrier: str,
+    service: str,
+    referencia: str,
+    comentarios: str = "",
 ) -> dict:
     """Genera la guía. Descuenta saldo de la cuenta de Envia.
 
@@ -643,7 +694,12 @@ async def generar_guia(
         "origin": ORIGEN,
         "destination": destino,
         "packages": paquetes,
-        "shipment": {"carrier": carrier, "service": service, "type": 1, "orderReference": referencia[:40]},
+        "shipment": {
+            "carrier": carrier,
+            "service": service,
+            "type": 1,
+            "orderReference": referencia[:40],
+        },
         "settings": {
             "currency": "COP",
             "printFormat": "PDF",
@@ -666,7 +722,9 @@ async def rastrear(trackings: list[str]) -> list[dict]:
 async def cancelar_guia(carrier: str, tracking: str) -> dict:
     """Cancela y pide la devolución del saldo. Solo sirve antes de que la
     transportadora escanee la guía; después Envia responde con error."""
-    datos = await _post("/ship/cancel/", {"carrier": carrier, "trackingNumber": tracking}, timeout=40)
+    datos = await _post(
+        "/ship/cancel/", {"carrier": carrier, "trackingNumber": tracking}, timeout=40
+    )
     lista = datos.get("data")
     if isinstance(lista, list):
         return lista[0] if lista else {}
@@ -674,8 +732,14 @@ async def cancelar_guia(carrier: str, tracking: str) -> dict:
 
 
 async def programar_recogida(
-    carrier: str, fecha: str, desde: int, hasta: int, trackings: list[str],
-    total_paquetes: int, peso_kg: float, instrucciones: str = "",
+    carrier: str,
+    fecha: str,
+    desde: int,
+    hasta: int,
+    trackings: list[str],
+    total_paquetes: int,
+    peso_kg: float,
+    instrucciones: str = "",
 ) -> dict:
     """Pide que la transportadora pase por el local. `fecha` AAAA-MM-DD, horas enteras."""
     body = {
@@ -691,7 +755,9 @@ async def programar_recogida(
                 "timeFrom": int(desde),
                 "timeTo": int(hasta),
                 "carrier": carrier,
-                "instructions": (instrucciones or "Samara Plaza Mall, Local 2 · Bigotes y Paticas")[:200],
+                "instructions": (instrucciones or "Samara Plaza Mall, Local 2 · Bigotes y Paticas")[
+                    :200
+                ],
                 "trackingNumbers": trackings,
             },
         },
@@ -703,12 +769,20 @@ async def programar_recogida(
     return lista or {}
 
 
-async def sucursales(carrier: str, ciudad: str = "Dosquebradas", postal: str = "661001", limite: int = 8) -> list[dict]:
+async def sucursales(
+    carrier: str, ciudad: str = "Dosquebradas", postal: str = "661001", limite: int = 8
+) -> list[dict]:
     """Puntos de la transportadora donde se puede dejar el paquete. `[]` si no hay."""
     try:
         datos = await _get(
             f"{QUERIES}/branches/{carrier}/CO",
-            params={"zipcode": postal, "state": "Risaralda", "locality": ciudad, "type": 1, "limitBranches": limite},
+            params={
+                "zipcode": postal,
+                "state": "Risaralda",
+                "locality": ciudad,
+                "type": 1,
+                "limitBranches": limite,
+            },
         )
     except EnviaError:
         return []

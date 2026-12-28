@@ -24,11 +24,28 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.models.catalog import Brand, Category, Product, ProductBarcode
 
 # Palabras que no ayudan a distinguir productos ("taste of the wild", "arena para gato").
-_VACIAS = {"de", "del", "la", "el", "los", "las", "para", "con", "y", "x", "of", "the",
-           "en", "a", "por", "un", "una"}
+_VACIAS = {
+    "de",
+    "del",
+    "la",
+    "el",
+    "los",
+    "las",
+    "para",
+    "con",
+    "y",
+    "x",
+    "of",
+    "the",
+    "en",
+    "a",
+    "por",
+    "un",
+    "una",
+}
 
-_PARECIDO = 0.4    # nivel 2: cada palabra debe parecerse al menos esto
-_CERCANO = 0.2     # nivel 3: piso para no devolver basura absoluta
+_PARECIDO = 0.4  # nivel 2: cada palabra debe parecerse al menos esto
+_CERCANO = 0.2  # nivel 3: piso para no devolver basura absoluta
 _CERCA_DEL_MEJOR = 0.8  # niveles 2 y 3: solo lo que está cerca del mejor, no la cola de parecidos
 
 # Lo que la gente escribe y el nombre del producto no dice. Valor = alternativas (sin espacios).
@@ -60,8 +77,9 @@ def palabras(q: str) -> list[str]:
 
 
 def _texto():
-    return func.lower(func.unaccent(func.concat_ws(
-        " ", Product.name, Product.brand_normalized, Product.sku)))
+    return func.lower(
+        func.unaccent(func.concat_ws(" ", Product.name, Product.brand_normalized, Product.sku))
+    )
 
 
 def _sin_tildes(col):
@@ -74,8 +92,10 @@ def _por_marca_o_categoria(alternativas: list[str]) -> ColumnElement:
     Subconsultas NO correlacionadas: Postgres las resuelve una vez, no por fila
     (con subconsultas por fila la búsqueda tardaba el triple).
     """
+
     def con(col):
         return or_(*[_sin_tildes(col).like(f"%{a}%") for a in alternativas])
+
     return or_(
         Product.brand_id.in_(select(Brand.id).where(con(Brand.name))),
         Product.category_id.in_(select(Category.id).where(con(Category.name))),
@@ -94,10 +114,13 @@ def _puntaje(t: str, d, compacto, codigo_crudo: str | None) -> ColumnElement:
     else:  # "om", "ur", "nf": palabra completa, para que "om" no case con "comedero"
         exacto = d.op("~")(r"\m" + t + r"\M")
     if codigo_crudo:  # la pistola lectora manda el código de barras exacto
-        exacto = or_(exacto, Product.id.in_(
-            select(ProductBarcode.product_id).where(ProductBarcode.code == codigo_crudo)))
-    return func.greatest(case((exacto, 1.0), else_=0.0),
-                         func.word_similarity(literal(t), d))
+        exacto = or_(
+            exacto,
+            Product.id.in_(
+                select(ProductBarcode.product_id).where(ProductBarcode.code == codigo_crudo)
+            ),
+        )
+    return func.greatest(case((exacto, 1.0), else_=0.0), func.word_similarity(literal(t), d))
 
 
 async def filtro_busqueda(db, q: str, base: list[ColumnElement]):
@@ -121,9 +144,13 @@ async def filtro_busqueda(db, q: str, base: list[ColumnElement]):
     # Peso por palabra: la que casi ningún producto tiene ("pañal") pesa más que la que
     # tienen cientos ("perro"); así "pañal perro" trae pañales y no concentrado de perro.
     # Una sola consulta cuenta cada palabra y, de paso, las coincidencias exactas.
-    conteos = (await db.execute(select(
-        *[func.count().filter(p >= 1.0) for p in ps], func.count().filter(minimo >= 1.0)
-    ).select_from(Product).where(*base))).one()
+    conteos = (
+        await db.execute(
+            select(*[func.count().filter(p >= 1.0) for p in ps], func.count().filter(minimo >= 1.0))
+            .select_from(Product)
+            .where(*base)
+        )
+    ).one()
     pesos = [1 / math.log(2 + n) for n in conteos[:-1]]
     promedio = sum(p * w for p, w in zip(ps, pesos, strict=True)) / sum(pesos)
     # desempate: el nombre que más se parece a la búsqueda entera ("Pro Plan OM" antes que "Pro Plan Omega")
@@ -136,15 +163,27 @@ async def filtro_busqueda(db, q: str, base: list[ColumnElement]):
     cond_c = None
     if all(len(t) >= 4 for t in toks):
         ec = Product.enriched_content
-        contenido = func.lower(func.unaccent(func.concat_ws(
-            " ", d, ec["detalles_tecnicos"]["principio_activo"].astext,
-            ec["descripcion_corta"].astext, ec["recomendado_para"].astext,
-            ec["beneficios"].astext)))
+        contenido = func.lower(
+            func.unaccent(
+                func.concat_ws(
+                    " ",
+                    d,
+                    ec["detalles_tecnicos"]["principio_activo"].astext,
+                    ec["descripcion_corta"].astext,
+                    ec["recomendado_para"].astext,
+                    ec["beneficios"].astext,
+                )
+            )
+        )
         cond_c = and_(*[contenido.like(f"%{t}%") for t in toks])
     if conteos[-1]:
         return (or_(minimo >= 1.0, cond_c) if cond_c is not None else minimo >= 1.0), puntaje, False
-    if cond_c is not None and (await db.execute(
-            select(func.count()).select_from(Product).where(*base, cond_c))).scalar_one():
+    if (
+        cond_c is not None
+        and (
+            await db.execute(select(func.count()).select_from(Product).where(*base, cond_c))
+        ).scalar_one()
+    ):
         return cond_c, puntaje, False
     for cond in (minimo >= _PARECIDO, promedio >= _CERCANO):
         mejor = (await db.execute(select(func.max(puntaje)).where(*base, cond))).scalar_one()
@@ -158,12 +197,20 @@ def coincide_palabras(columnas: list, q: str) -> ColumnElement | None:
     importar orden, tildes ni espacios. "jose garcia" encuentra "José Mauricio García" y
     "320 687" encuentra "3206876633". Sin parecidos: aquí un "casi" es otra persona.
     """
-    toks = re.findall(r"[a-z0-9]+", "".join(
-        c for c in unicodedata.normalize("NFKD", q.lower()) if not unicodedata.combining(c)))
+    toks = re.findall(
+        r"[a-z0-9]+",
+        "".join(
+            c for c in unicodedata.normalize("NFKD", q.lower()) if not unicodedata.combining(c)
+        ),
+    )
     if not toks:
         return None
     # los números van pegados ("320 687 6633" → un solo bloque) para casar teléfonos y cédulas
     numeros = "".join(t for t in toks if t.isdigit())
     palabras_ = [t for t in toks if not t.isdigit()] + ([numeros] if numeros else [])
-    return and_(*[or_(*[_sin_tildes(func.coalesce(c, "")).like(f"%{t}%") for c in columnas])
-                  for t in palabras_])
+    return and_(
+        *[
+            or_(*[_sin_tildes(func.coalesce(c, "")).like(f"%{t}%") for c in columnas])
+            for t in palabras_
+        ]
+    )

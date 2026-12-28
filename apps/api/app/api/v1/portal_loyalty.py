@@ -85,7 +85,7 @@ async def get_balance(db: DBSession, customer: Customer = PortalUser) -> Balance
         and_(
             LoyaltyPoint.customer_id == customer.id,
             LoyaltyPoint.expires_at > now,
-            LoyaltyPoint.redeemed_at == None,  # noqa: E711
+            LoyaltyPoint.redeemed_at == None,
             LoyaltyPoint.points > 0,
         )
     )

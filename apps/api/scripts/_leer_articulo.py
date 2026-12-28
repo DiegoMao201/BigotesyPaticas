@@ -7,17 +7,24 @@ reportó la noticia y se extrae el texto del artículo.
 
 Sin esto la IA solo tiene el titular y rellena con frases vacías.
 """
-import re, urllib.parse
+
+import re
+import urllib.parse
+
 import requests
 
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/124 Safari/537.36"
-BASURA = re.compile(r"suscr[ií]b|newsletter|cookies|pol[ií]tica de privacidad|todos los derechos|"
-                    r"lea tambi[eé]n|le puede interesar|siga leyendo|compartir en|copyright|"
-                    r"publicidad|whatsapp|telegram|s[ií]guenos", re.I)
+BASURA = re.compile(
+    r"suscr[ií]b|newsletter|cookies|pol[ií]tica de privacidad|todos los derechos|"
+    r"lea tambi[eé]n|le puede interesar|siga leyendo|compartir en|copyright|"
+    r"publicidad|whatsapp|telegram|s[ií]guenos",
+    re.I,
+)
 
 
 def _sesion():
-    s = requests.Session(); s.headers["User-Agent"] = UA
+    s = requests.Session()
+    s.headers["User-Agent"] = UA
     return s
 
 
@@ -27,9 +34,12 @@ def _ddg(titulo, s):
 
 
 def _bing(titulo, s):
-    r = s.get("https://www.bing.com/search", params={"q": titulo[:110], "setlang": "es"}, timeout=30)
-    return re.findall(r'<a[^>]+href="(https?://(?!www\.bing)[^"]+)"[^>]*>\s*<h2', r.text) or \
-           re.findall(r'<h2><a[^>]+href="(https?://[^"]+)"', r.text)
+    r = s.get(
+        "https://www.bing.com/search", params={"q": titulo[:110], "setlang": "es"}, timeout=30
+    )
+    return re.findall(
+        r'<a[^>]+href="(https?://(?!www\.bing)[^"]+)"[^>]*>\s*<h2', r.text
+    ) or re.findall(r'<h2><a[^>]+href="(https?://[^"]+)"', r.text)
 
 
 def buscar_url(titulo, medio="", s=None):
@@ -39,7 +49,9 @@ def buscar_url(titulo, medio="", s=None):
     urls = []
     for buscador in (_ddg, _bing):
         try:
-            urls = [u for u in buscador(titulo, s) if u.startswith("http") and "duckduckgo" not in u]
+            urls = [
+                u for u in buscador(titulo, s) if u.startswith("http") and "duckduckgo" not in u
+            ]
         except Exception:
             urls = []
         if urls:
@@ -65,7 +77,9 @@ def leer(url, s=None, maximo=4000):
     except Exception:
         return ""
     # el cuerpo suele estar en <p>; se descartan los párrafos de relleno
-    html = re.sub(r"<(script|style|nav|footer|aside|form)[^>]*>.*?</\1>", " ", html, flags=re.S | re.I)
+    html = re.sub(
+        r"<(script|style|nav|footer|aside|form)[^>]*>.*?</\1>", " ", html, flags=re.S | re.I
+    )
     parrafos = re.findall(r"<p[^>]*>(.*?)</p>", html, flags=re.S | re.I)
     limpios = []
     for p in parrafos:
@@ -89,6 +103,7 @@ def cuerpo(titulo, medio=""):
 
 if __name__ == "__main__":
     import sys
+
     u, t = cuerpo(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "")
     print("URL:", u)
     print("caracteres:", len(t))

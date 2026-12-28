@@ -42,7 +42,9 @@ def _cabeceras() -> dict:
 
 def _texto(r: httpx.Response) -> str:
     r.raise_for_status()
-    return "".join(b.get("text", "") for b in r.json()["content"] if b.get("type") == "text").strip()
+    return "".join(
+        b.get("text", "") for b in r.json()["content"] if b.get("type") == "text"
+    ).strip()
 
 
 def hay_claude() -> bool:

@@ -632,14 +632,19 @@ async def historial_mensual(db, meses: int = 6) -> list[dict]:
     )
     nd = {r["mes"]: r for r in notas}
     v = {r["mes"]: r for r in ventas}
-    c = {r["mes"]: _f(r["costo"]) - (_f(nd[r["mes"]]["costo"]) if r["mes"] in nd else 0.0) for r in costos}
+    c = {
+        r["mes"]: _f(r["costo"]) - (_f(nd[r["mes"]]["costo"]) if r["mes"] in nd else 0.0)
+        for r in costos
+    }
     g = {r["mes"]: _f(r["total"]) for r in gastos}
     t = {r["mes"]: r for r in tarjeta}
     out = []
     for k in range(meses):
         d = _inicio_mes(hoy, meses - 1 - k)
         mes = d.strftime("%Y-%m")
-        ventas_netas = (_f(v[mes]["ventas"]) if mes in v else 0.0) - (_f(nd[mes]["total"]) if mes in nd else 0.0)
+        ventas_netas = (_f(v[mes]["ventas"]) if mes in v else 0.0) - (
+            _f(nd[mes]["total"]) if mes in nd else 0.0
+        )
         costo = c.get(mes, 0.0)
         bruta = ventas_netas - costo
         gastos_op = g.get(mes, 0.0)

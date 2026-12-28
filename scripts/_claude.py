@@ -41,7 +41,11 @@ def hay_claude() -> bool:
 
 async def claude_post(client: httpx.AsyncClient, json: dict, timeout: float = 90) -> httpx.Response:
     key, ws = _llave()
-    headers = {"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
+    headers = {
+        "x-api-key": key,
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+    }
     if ws:
         headers["anthropic-workspace-id"] = ws
     system = "\n\n".join(m["content"] for m in json["messages"] if m["role"] == "system")
@@ -59,7 +63,14 @@ async def claude_post(client: httpx.AsyncClient, json: dict, timeout: float = 90
     d = r.json()
     texto = "".join(b.get("text", "") for b in d["content"] if b.get("type") == "text")
     u = d.get("usage", {})
-    return httpx.Response(200, request=r.request, json={
-        "choices": [{"message": {"content": texto}}],
-        "usage": {"prompt_tokens": u.get("input_tokens", 0), "completion_tokens": u.get("output_tokens", 0)},
-    })
+    return httpx.Response(
+        200,
+        request=r.request,
+        json={
+            "choices": [{"message": {"content": texto}}],
+            "usage": {
+                "prompt_tokens": u.get("input_tokens", 0),
+                "completion_tokens": u.get("output_tokens", 0),
+            },
+        },
+    )

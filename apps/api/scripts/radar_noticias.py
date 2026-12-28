@@ -8,14 +8,15 @@ un render aquí los pondría lentos.
 Lo llama el mismo bucle de 5 minutos de start.sh; el propio script decide si le
 toca correr, mirando la última corrida en content.engine_config.
 """
+
 import os
 import sys
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import psycopg
 import _leer_articulo as LA
 import _radar_core as R
+import psycopg
 
 BOGOTA = timezone(timedelta(hours=-5))
 HORAS = (6, 11, 16, 21)
@@ -34,7 +35,7 @@ def toca_ahora(cur) -> bool:
     if fila and fila[0]:
         try:
             ultima = datetime.fromisoformat(fila[0])
-            if (ahora - ultima).total_seconds() < 3000:      # ya corrió esta hora
+            if (ahora - ultima).total_seconds() < 3000:  # ya corrió esta hora
                 return False
         except ValueError:
             pass
@@ -42,10 +43,13 @@ def toca_ahora(cur) -> bool:
 
 
 def marcar(cur):
-    cur.execute("""
+    cur.execute(
+        """
         INSERT INTO content.engine_config (key, value) VALUES (%s, %s)
         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
-    """, (CLAVE, datetime.now(BOGOTA).isoformat()))
+    """,
+        (CLAVE, datetime.now(BOGOTA).isoformat()),
+    )
 
 
 def main():
@@ -57,9 +61,13 @@ def main():
             # log queda en cero bytes y no hay forma de distinguir "corrió y pasó
             # de largo" de "nunca arrancó", que es exactamente la duda que hubo
             # el 12-sep cuando el radar llevaba días sin estar enchufado.
-            print(f"{datetime.now(BOGOTA):%Y-%m-%d %H:%M}  sin turno (corre a las {', '.join(map(str, HORAS))})", flush=True)
+            print(
+                f"{datetime.now(BOGOTA):%Y-%m-%d %H:%M}  sin turno (corre a las {', '.join(map(str, HORAS))})",
+                flush=True,
+            )
             return
-        marcar(cur); con.commit()
+        marcar(cur)
+        con.commit()
         sesion = LA._sesion()
         nuevas = leidas = 0
         for n in R.bajar_feeds(7):
@@ -76,18 +84,32 @@ def main():
                     estado, motivo = "lista", None
                 else:
                     motivo = f"artículo de solo {len(cuerpo)} caracteres"
-            cur.execute("""
+            cur.execute(
+                """
                 INSERT INTO content.noticias_radar
                   (huella, titulo, medio, url, fecha_noticia, puntaje, cuerpo_chars, estado, motivo)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (huella) DO NOTHING
-            """, (huella, n["titulo"][:400], n["medio"][:80], n["url"], n["fecha"],
-                  puntaje, len(cuerpo), estado, (motivo or "")[:400] or None))
+            """,
+                (
+                    huella,
+                    n["titulo"][:400],
+                    n["medio"][:80],
+                    n["url"],
+                    n["fecha"],
+                    puntaje,
+                    len(cuerpo),
+                    estado,
+                    (motivo or "")[:400] or None,
+                ),
+            )
             nuevas += 1
         con.commit()
         cur.execute("SELECT count(*) FROM content.noticias_radar WHERE estado = 'lista'")
-        print(f"{datetime.now(BOGOTA):%Y-%m-%d %H:%M} radar: {nuevas} nuevas, "
-              f"{leidas} artículos leídos, {cur.fetchone()[0]} listas para armar")
+        print(
+            f"{datetime.now(BOGOTA):%Y-%m-%d %H:%M} radar: {nuevas} nuevas, "
+            f"{leidas} artículos leídos, {cur.fetchone()[0]} listas para armar"
+        )
 
 
 if __name__ == "__main__":

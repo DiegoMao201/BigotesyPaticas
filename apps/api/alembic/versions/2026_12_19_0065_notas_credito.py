@@ -38,7 +38,9 @@ def upgrade() -> None:
         )
     """)
     op.execute("CREATE INDEX IF NOT EXISTS ix_credit_notes_order ON sales.credit_notes (order_id)")
-    op.execute("CREATE INDEX IF NOT EXISTS ix_credit_notes_issued ON sales.credit_notes (issued_at)")
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ix_credit_notes_issued ON sales.credit_notes (issued_at)"
+    )
     op.execute("""
         CREATE TABLE IF NOT EXISTS sales.credit_note_items (
             id              uuid PRIMARY KEY,
@@ -54,8 +56,12 @@ def upgrade() -> None:
             restocked       boolean NOT NULL DEFAULT true
         )
     """)
-    op.execute("CREATE INDEX IF NOT EXISTS ix_cn_items_note ON sales.credit_note_items (credit_note_id)")
-    op.execute("CREATE INDEX IF NOT EXISTS ix_cn_items_order_item ON sales.credit_note_items (order_item_id)")
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ix_cn_items_note ON sales.credit_note_items (credit_note_id)"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ix_cn_items_order_item ON sales.credit_note_items (order_item_id)"
+    )
 
 
 def downgrade() -> None:

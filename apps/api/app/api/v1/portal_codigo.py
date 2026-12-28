@@ -22,6 +22,7 @@ registrar su propio correo la primera vez. Es el mismo riesgo de antes, pero sol
 vez por cuenta y queda en el log; cerrarlo del todo exige un canal que solo tenga el
 cliente (un SMS o WhatsApp), y el número de WhatsApp no se toca.
 """
+
 from __future__ import annotations
 
 import copy
@@ -33,9 +34,8 @@ import os
 import re
 import secrets
 import time
-from collections import defaultdict, deque
-
 import uuid
+from collections import defaultdict, deque
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
@@ -51,7 +51,9 @@ log = logging.getLogger("portal.codigo")
 router = APIRouter(prefix="/portal/auth", tags=["portal"])
 
 CODIGO_MIN = 10
-REVISORES = {d.strip() for d in os.getenv("PORTAL_REVISOR_DOCS", "1000000001").split(",") if d.strip()}
+REVISORES = {
+    d.strip() for d in os.getenv("PORTAL_REVISOR_DOCS", "1000000001").split(",") if d.strip()
+}
 _CORREO = re.compile(r"^[^@\s]+@[^@\s]+\.[a-z]{2,}$", re.I)
 
 
@@ -61,8 +63,11 @@ _por_ip: dict[str, deque] = defaultdict(deque)
 
 def ip_de(request: Request) -> str:
     h = request.headers
-    return (h.get("cf-connecting-ip") or (h.get("x-forwarded-for") or "").split(",")[0].strip()
-            or (request.client.host if request.client else "?"))
+    return (
+        h.get("cf-connecting-ip")
+        or (h.get("x-forwarded-for") or "").split(",")[0].strip()
+        or (request.client.host if request.client else "?")
+    )
 
 
 def frenar_ip(request: Request, tope: int = 40, ventana: int = 900) -> None:
@@ -102,8 +107,10 @@ def telefono_no_coincide(c: Customer) -> str:
     """Mensaje claro (8-nov-2026: Diego escribió el teléfono de la tienda y no entendió el error)."""
     fin = re.sub(r"\D", "", c.phone or "")[-2:]
     pista = f" (el registrado termina en {fin})" if fin else ""
-    return (f"Ese teléfono no es el que tenemos con esta cédula{pista}. "
-            "Usa el celular que diste en la tienda o escríbenos por WhatsApp al 320 687 6633.")
+    return (
+        f"Ese teléfono no es el que tenemos con esta cédula{pista}. "
+        "Usa el celular que diste en la tienda o escríbenos por WhatsApp al 320 687 6633."
+    )
 
 
 def _limpiar_fallos(c: Customer) -> None:
@@ -125,7 +132,9 @@ def equipo_confiable(c: Customer, cookie: str | None) -> bool:
 
 # ── el código ──────────────────────────────────────────────────────────
 def _huella(cid, codigo: str) -> str:
-    return hmac.new(get_settings().jwt_secret.encode(), f"{cid}:{codigo}".encode(), hashlib.sha256).hexdigest()
+    return hmac.new(
+        get_settings().jwt_secret.encode(), f"{cid}:{codigo}".encode(), hashlib.sha256
+    ).hexdigest()
 
 
 def ocultar(correo: str) -> str:
@@ -138,11 +147,18 @@ def _mandar(c: Customer, correo: str, pendiente: bool) -> None:
     extra = copy.deepcopy(c.extra or {})
     envios = [t for t in extra.get("acceso_envios", []) if _ahora() - t < 3600]
     if len(envios) >= 5:
-        raise HTTPException(status_code=429, detail="Ya te mandamos 5 códigos en la última hora. Espera un rato o entra con Google.")
+        raise HTTPException(
+            status_code=429,
+            detail="Ya te mandamos 5 códigos en la última hora. Espera un rato o entra con Google.",
+        )
     codigo = f"{secrets.randbelow(1_000_000):06d}"
-    extra["acceso_codigo"] = {"h": _huella(c.id, codigo), "exp": _ahora() + CODIGO_MIN * 60, "i": 0,
-                              "correo": correo if pendiente else None}
-    extra["acceso_envios"] = envios + [_ahora()]
+    extra["acceso_codigo"] = {
+        "h": _huella(c.id, codigo),
+        "exp": _ahora() + CODIGO_MIN * 60,
+        "i": 0,
+        "correo": correo if pendiente else None,
+    }
+    extra["acceso_envios"] = [*envios, _ahora()]
     c.extra = extra
 
     from app.services.email import send_email
@@ -155,20 +171,42 @@ def _mandar(c: Customer, correo: str, pendiente: bool) -> None:
       <p style="font-size:14px">Vence en {CODIGO_MIN} minutos. Si no fuiste tú, ignora este correo: nadie puede entrar sin este código.</p>
       <p style="font-size:12px;color:#6b7280">Nunca te lo pediremos por teléfono ni por WhatsApp.</p>
     </div>"""
-    ok = send_email(correo, f"{codigo} es tu código de Bigotes y Paticas", cuerpo,
-                    text=f"Tu código para entrar a Bigotes y Paticas es {codigo}. Vence en {CODIGO_MIN} minutos.")
-    log.info("codigo enviado cliente=%s correo=%s ok=%s pendiente=%s", c.id, ocultar(correo), ok, pendiente)
+    ok = send_email(
+        correo,
+        f"{codigo} es tu código de Bigotes y Paticas",
+        cuerpo,
+        text=f"Tu código para entrar a Bigotes y Paticas es {codigo}. Vence en {CODIGO_MIN} minutos.",
+    )
+    log.info(
+        "codigo enviado cliente=%s correo=%s ok=%s pendiente=%s",
+        c.id,
+        ocultar(correo),
+        ok,
+        pendiente,
+    )
     if not ok:
-        raise HTTPException(status_code=502, detail="No pudimos enviar el correo. Intenta de nuevo o entra con Google.")
+        raise HTTPException(
+            status_code=502,
+            detail="No pudimos enviar el correo. Intenta de nuevo o entra con Google.",
+        )
 
 
 def respuesta_codigo(c: Customer, correo: str, extra_reto: dict | None = None) -> dict:
-    return {"status": "code_required", "email_hint": ocultar(correo),
-            "reto": _firmar({"t": "otp", "u": str(c.id), **(extra_reto or {})}, ttl=1800)}
+    return {
+        "status": "code_required",
+        "email_hint": ocultar(correo),
+        "reto": _firmar({"t": "otp", "u": str(c.id), **(extra_reto or {})}, ttl=1800),
+    }
 
 
-async def paso_seguro(db, request: Request, response: Response, c: Customer,
-                      equipo: str | None, extra_reto: dict | None = None) -> dict:
+async def paso_seguro(
+    db,
+    request: Request,
+    response: Response,
+    c: Customer,
+    equipo: str | None,
+    extra_reto: dict | None = None,
+) -> dict:
     """Cédula + teléfono ya coinciden: ¿se abre la sesión o se pide código?"""
     _limpiar_fallos(c)
     if c.document_id in REVISORES or equipo_confiable(c, equipo):
@@ -178,15 +216,17 @@ async def paso_seguro(db, request: Request, response: Response, c: Customer,
         await db.commit()
         return respuesta_codigo(c, c.email, extra_reto)
     await db.commit()
-    return {"status": "email_required",
-            "reto": _firmar({"t": "pide_correo", "u": str(c.id), **(extra_reto or {})}, ttl=1800)}
+    return {
+        "status": "email_required",
+        "reto": _firmar({"t": "pide_correo", "u": str(c.id), **(extra_reto or {})}, ttl=1800),
+    }
 
 
 async def _cliente(db, cid: str) -> Customer:
     try:
         cid_uuid = uuid.UUID(cid)
     except (TypeError, ValueError):
-        raise HTTPException(status_code=400, detail="Solicitud inválida")
+        raise HTTPException(status_code=400, detail="Solicitud inválida") from None
     c = (await db.execute(select(Customer).where(Customer.id == cid_uuid))).scalar_one_or_none()
     if not c or c.deleted_at is not None or (c.extra or {}).get("eliminacion"):
         raise HTTPException(status_code=401, detail="No encontramos tu cuenta")
@@ -194,11 +234,22 @@ async def _cliente(db, cid: str) -> Customer:
 
 
 async def _correo_libre(db, correo: str, c: Customer) -> None:
-    otro = (await db.execute(select(Customer.id).where(and_(
-        func.lower(Customer.email) == correo, Customer.id != c.id, Customer.deleted_at == None,  # noqa: E711
-    )))).first()
+    otro = (
+        await db.execute(
+            select(Customer.id).where(
+                and_(
+                    func.lower(Customer.email) == correo,
+                    Customer.id != c.id,
+                    Customer.deleted_at == None,
+                )
+            )
+        )
+    ).first()
     if otro:
-        raise HTTPException(status_code=409, detail="Ese correo ya está en otra cuenta. Usa otro o escríbenos por WhatsApp al 320 687 6633.")
+        raise HTTPException(
+            status_code=409,
+            detail="Ese correo ya está en otra cuenta. Usa otro o escríbenos por WhatsApp al 320 687 6633.",
+        )
 
 
 def _validar_correo(correo: str) -> str:
@@ -282,7 +333,9 @@ async def login_reenviar(payload: RetoIn, request: Request, db: DBSession) -> di
 
 
 @router.post("/login/verificar")
-async def login_verificar(payload: VerificarIn, request: Request, response: Response, db: DBSession) -> dict:
+async def login_verificar(
+    payload: VerificarIn, request: Request, response: Response, db: DBSession
+) -> dict:
     frenar_ip(request)
     st = _leer(payload.reto)
     if st.get("t") != "otp":
@@ -296,9 +349,13 @@ async def login_verificar(payload: VerificarIn, request: Request, response: Resp
         await _correo_libre(db, reg["correo"], c)
         _guardar_correo(c, reg["correo"])
     elif c.email:
-        extra = copy.deepcopy(c.extra or {}); extra["correo_verificado"] = c.email.lower(); c.extra = extra
+        extra = copy.deepcopy(c.extra or {})
+        extra["correo_verificado"] = c.email.lower()
+        c.extra = extra
     if st.get("gsub"):
-        extra = copy.deepcopy(c.extra or {}); extra["google_sub"] = st["gsub"]; c.extra = extra
+        extra = copy.deepcopy(c.extra or {})
+        extra["google_sub"] = st["gsub"]
+        c.extra = extra
     return await _emitir_sesion(db, response, c)
 
 
@@ -312,7 +369,9 @@ class MiCodigoIn(BaseModel):
 
 
 @router.post("/me/correo")
-async def mi_correo(payload: MiCorreoIn, request: Request, db: DBSession, customer: Customer = PortalUser) -> dict:
+async def mi_correo(
+    payload: MiCorreoIn, request: Request, db: DBSession, customer: Customer = PortalUser
+) -> dict:
     frenar_ip(request)
     correo = _validar_correo(payload.email)
     await _correo_libre(db, correo, customer)
@@ -322,8 +381,13 @@ async def mi_correo(payload: MiCorreoIn, request: Request, db: DBSession, custom
 
 
 @router.post("/me/correo/verificar")
-async def mi_correo_verificar(payload: MiCodigoIn, request: Request, response: Response,
-                              db: DBSession, customer: Customer = PortalUser) -> dict:
+async def mi_correo_verificar(
+    payload: MiCodigoIn,
+    request: Request,
+    response: Response,
+    db: DBSession,
+    customer: Customer = PortalUser,
+) -> dict:
     frenar_ip(request)
     try:
         reg = _comprobar(customer, payload.codigo)
@@ -344,7 +408,8 @@ async def mi_seguridad(customer: Customer = PortalUser) -> dict:
     extra = customer.extra or {}
     return {
         "email": customer.email,
-        "correo_verificado": bool(customer.email) and extra.get("correo_verificado") == (customer.email or "").lower(),
+        "correo_verificado": bool(customer.email)
+        and extra.get("correo_verificado") == (customer.email or "").lower(),
         "google": bool(extra.get("google_sub")),
         "huellas": len(extra.get("passkeys", [])),
     }

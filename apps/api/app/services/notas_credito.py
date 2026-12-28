@@ -91,7 +91,9 @@ async def reingresado_por_linea(db, order_id: uuid.UUID) -> dict[uuid.UUID, int]
 async def acreditado(db, order_id: uuid.UUID) -> Decimal:
     v = (
         await db.execute(
-            select(func.coalesce(func.sum(CreditNote.total), 0)).where(CreditNote.order_id == order_id)
+            select(func.coalesce(func.sum(CreditNote.total), 0)).where(
+                CreditNote.order_id == order_id
+            )
         )
     ).scalar_one()
     return _d(v)
@@ -118,7 +120,9 @@ async def _ubicacion(db):
     return loc.id if loc else None
 
 
-async def reingresar(db, *, product_id, cantidad: int, unit_cost, nota: str, ref_type: str, ref_id, usuario: str):
+async def reingresar(
+    db, *, product_id, cantidad: int, unit_cost, nota: str, ref_type: str, ref_id, usuario: str
+):
     """Suma unidades al inventario con su movimiento RETURN (trazable a la nota o a la venta)."""
     location_id = await _ubicacion(db)
     stock = (
@@ -152,7 +156,9 @@ async def _consecutivo(db) -> str:
     return f"NC-{int(n):06d}"
 
 
-def _aplicar_plata(order: Order, total: Decimal, metodo: str | None) -> tuple[Decimal, Decimal, str | None]:
+def _aplicar_plata(
+    order: Order, total: Decimal, metodo: str | None
+) -> tuple[Decimal, Decimal, str | None]:
     """Primero baja la deuda de la venta; lo que sobre se le devuelve al cliente."""
     deuda = max(Decimal(0), _d(order.balance_due))
     baja = min(total, deuda)
@@ -192,7 +198,11 @@ async def emitir(
         reason=motivo.strip(),
         issued_at=datetime.now(UTC),
         created_by=usuario,
-        dian={"estado": "pendiente_envio", "concepto": CONCEPTOS[concepto], "factura": order.order_number},
+        dian={
+            "estado": "pendiente_envio",
+            "concepto": CONCEPTOS[concepto],
+            "factura": order.order_number,
+        },
     )
     total = Decimal(0)
     costo = Decimal(0)
@@ -242,7 +252,9 @@ async def emitir(
     nota.number = await _consecutivo(db)
     nota.total = total
     nota.cost_total = _r(costo)
-    nota.debt_reduction, nota.refund_amount, nota.refund_method = _aplicar_plata(order, total, metodo_reembolso)
+    nota.debt_reduction, nota.refund_amount, nota.refund_method = _aplicar_plata(
+        order, total, metodo_reembolso
+    )
     db.add(nota)
     await db.flush()
 
@@ -283,17 +295,27 @@ async def anular_con_nota(db, order: Order, *, motivo: str, usuario: str) -> Cre
             refund_amount=0,
             issued_at=datetime.now(UTC),
             created_by=usuario,
-            dian={"estado": "pendiente_envio", "concepto": CONCEPTOS[2], "factura": order.order_number},
+            dian={
+                "estado": "pendiente_envio",
+                "concepto": CONCEPTOS[2],
+                "factura": order.order_number,
+            },
         )
         for it in order.items:
             q = it.quantity - devuelto.get(it.id, 0)
             if q > 0:
                 nota.items.append(
                     CreditNoteItem(
-                        id=uuid.uuid4(), order_item_id=it.id, product_id=it.product_id,
-                        sku_snapshot=it.sku_snapshot, name_snapshot=it.name_snapshot, quantity=q,
-                        unit_price=it.unit_price, unit_cost=it.unit_cost,
-                        line_total=_r(_d(it.line_total) * q / it.quantity), restocked=True,
+                        id=uuid.uuid4(),
+                        order_item_id=it.id,
+                        product_id=it.product_id,
+                        sku_snapshot=it.sku_snapshot,
+                        name_snapshot=it.name_snapshot,
+                        quantity=q,
+                        unit_price=it.unit_price,
+                        unit_cost=it.unit_cost,
+                        line_total=_r(_d(it.line_total) * q / it.quantity),
+                        restocked=True,
                     )
                 )
         db.add(nota)
@@ -306,7 +328,9 @@ async def anular_con_nota(db, order: Order, *, motivo: str, usuario: str) -> Cre
                 product_id=it.product_id,
                 cantidad=q,
                 unit_cost=it.unit_cost,
-                nota=f"Anulación de la venta {order.order_number}" + (f" ({nota.number})" if nota else "") + (f" — {motivo}" if motivo else ""),
+                nota=f"Anulación de la venta {order.order_number}"
+                + (f" ({nota.number})" if nota else "")
+                + (f" — {motivo}" if motivo else ""),
                 ref_type="order",
                 ref_id=order.id,
                 usuario=usuario,

@@ -1,7 +1,7 @@
 """Re-exporta schemas."""
 
-from app.schemas.auth import LoginRequest, RefreshRequest, TokenResponse, UserOut  # noqa
-from app.schemas.catalog import (  # noqa
+from app.schemas.auth import LoginRequest, RefreshRequest, TokenResponse, UserOut
+from app.schemas.catalog import (
     BrandOut,
     CategoryOut,
     ProductCreate,
@@ -9,7 +9,7 @@ from app.schemas.catalog import (  # noqa
     ProductOut,
     ProductUpdate,
 )
-from app.schemas.sales import (  # noqa
+from app.schemas.sales import (
     OrderCreate,
     OrderItemIn,
     OrderItemOut,

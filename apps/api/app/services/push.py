@@ -11,6 +11,7 @@ en la app de Android (TWA, notificaciones delegadas a Chrome) y en el navegador.
   · Una suscripción que el navegador da por muerta (404/410) se borra sola.
   · Nunca rompe la operación que la originó: todo error queda en el log.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -28,10 +29,16 @@ VAPID_SUBJECT = os.getenv("VAPID_SUBJECT", "mailto:bigotesypaticasdosquebradas@g
 
 # tipo de notificación → preferencia del perfil que la puede apagar
 _PREF = {
-    "sos_nearby": "sos", "sos_sighting": "sos", "sos_found": "sos",
-    "appointment": "appointments", "appt_confirmed": "appointments", "appt_rescheduled": "appointments",
-    "appt_cancelled": "appointments", "health_reminder": "appointments",
-    "promo": "promos", "promos": "promos",
+    "sos_nearby": "sos",
+    "sos_sighting": "sos",
+    "sos_found": "sos",
+    "appointment": "appointments",
+    "appt_confirmed": "appointments",
+    "appt_rescheduled": "appointments",
+    "appt_cancelled": "appointments",
+    "health_reminder": "appointments",
+    "promo": "promos",
+    "promos": "promos",
 }
 
 
@@ -60,17 +67,25 @@ def _enviar_uno(sub: dict, cuerpo: str) -> int | None:
     from pywebpush import WebPushException, webpush
 
     try:
-        webpush(subscription_info=sub, data=cuerpo, vapid_private_key=VAPID_PRIVATE,
-                vapid_claims={"sub": VAPID_SUBJECT}, ttl=86400, timeout=10)
+        webpush(
+            subscription_info=sub,
+            data=cuerpo,
+            vapid_private_key=VAPID_PRIVATE,
+            vapid_claims={"sub": VAPID_SUBJECT},
+            ttl=86400,
+            timeout=10,
+        )
         return None
     except WebPushException as e:
         return e.response.status_code if e.response is not None else 0
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         log.warning("push: error enviando: %s", e)
         return 0
 
 
-async def enviar(customer_id: uuid.UUID | str, tipo: str, title: str, body: str, data: dict | None = None) -> int:
+async def enviar(
+    customer_id: uuid.UUID | str, tipo: str, title: str, body: str, data: dict | None = None
+) -> int:
     """Manda el push a todos los celulares del cliente. Devuelve cuántos salieron."""
     if not activo():
         return 0
@@ -81,7 +96,9 @@ async def enviar(customer_id: uuid.UUID | str, tipo: str, title: str, body: str,
 
     try:
         async with AsyncSessionLocal() as db:
-            c = (await db.execute(select(Customer).where(Customer.id == uuid.UUID(str(customer_id))))).scalar_one_or_none()
+            c = (
+                await db.execute(select(Customer).where(Customer.id == uuid.UUID(str(customer_id))))
+            ).scalar_one_or_none()
             if not c:
                 return 0
             pref = _PREF.get(tipo)
@@ -90,18 +107,30 @@ async def enviar(customer_id: uuid.UUID | str, tipo: str, title: str, body: str,
             subs = list((c.extra or {}).get("push", []))
             if not subs:
                 return 0
-            cuerpo = json.dumps({"title": title, "body": body, "url": url_para(tipo, data), "tag": tipo})
-            codigos = await asyncio.gather(*[asyncio.to_thread(_enviar_uno, s["sub"], cuerpo) for s in subs])
-            muertos = {s["sub"]["endpoint"] for s, cod in zip(subs, codigos, strict=True) if cod in (404, 410)}
+            cuerpo = json.dumps(
+                {"title": title, "body": body, "url": url_para(tipo, data), "tag": tipo}
+            )
+            codigos = await asyncio.gather(
+                *[asyncio.to_thread(_enviar_uno, s["sub"], cuerpo) for s in subs]
+            )
+            muertos = {
+                s["sub"]["endpoint"]
+                for s, cod in zip(subs, codigos, strict=True)
+                if cod in (404, 410)
+            }
             if muertos:
                 extra = copy.deepcopy(c.extra or {})
-                extra["push"] = [s for s in extra.get("push", []) if s["sub"]["endpoint"] not in muertos]
+                extra["push"] = [
+                    s for s in extra.get("push", []) if s["sub"]["endpoint"] not in muertos
+                ]
                 c.extra = extra
                 await db.commit()
             enviados = sum(1 for cod in codigos if cod is None)
-            log.info("push cliente=%s tipo=%s enviados=%s de %s", customer_id, tipo, enviados, len(subs))
+            log.info(
+                "push cliente=%s tipo=%s enviados=%s de %s", customer_id, tipo, enviados, len(subs)
+            )
             return enviados
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         log.warning("push: falló para %s: %s", customer_id, e)
         return 0
 
@@ -109,7 +138,9 @@ async def enviar(customer_id: uuid.UUID | str, tipo: str, title: str, body: str,
 _tareas: set = set()
 
 
-def enviar_en_fondo(customer_id, tipo: str, title: str, body: str, data: dict | None = None) -> None:
+def enviar_en_fondo(
+    customer_id, tipo: str, title: str, body: str, data: dict | None = None
+) -> None:
     """Desde código que no debe esperar (crear la notificación no se demora por el push)."""
     if not activo():
         return

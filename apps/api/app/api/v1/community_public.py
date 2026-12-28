@@ -330,7 +330,9 @@ async def public_quick_adoption_post(
             detail="Debes aceptar que tu nombre y teléfono sean visibles para publicar",
         )
     if not acepta_reglas:
-        raise HTTPException(status_code=428, detail="Para publicar, lee y acepta las reglas de la comunidad.")
+        raise HTTPException(
+            status_code=428, detail="Para publicar, lee y acepta las reglas de la comunidad."
+        )
 
     photo_bytes: bytes | None = None
     if photo is not None:
@@ -414,7 +416,11 @@ async def public_success_stories(
         (
             await db.execute(
                 select(SOSEvent)
-                .where(SOSEvent.status == "found", SOSEvent.public_until > now, SOSEvent.hidden_at.is_(None))
+                .where(
+                    SOSEvent.status == "found",
+                    SOSEvent.public_until > now,
+                    SOSEvent.hidden_at.is_(None),
+                )
                 .order_by(SOSEvent.found_at.desc())
                 .limit(limit)
             )
@@ -426,8 +432,11 @@ async def public_success_stories(
         (
             await db.execute(
                 select(RescueEvent)
-                .where(RescueEvent.outcome == "reunited", RescueEvent.public_until > now,
-                       RescueEvent.hidden_at.is_(None))
+                .where(
+                    RescueEvent.outcome == "reunited",
+                    RescueEvent.public_until > now,
+                    RescueEvent.hidden_at.is_(None),
+                )
                 .order_by(RescueEvent.resolved_at.desc())
                 .limit(limit)
             )
@@ -440,8 +449,11 @@ async def public_success_stories(
         (
             await db.execute(
                 select(AdoptionListing)
-                .where(AdoptionListing.outcome == "matched", AdoptionListing.public_until > now,
-                       AdoptionListing.hidden_at.is_(None))
+                .where(
+                    AdoptionListing.outcome == "matched",
+                    AdoptionListing.public_until > now,
+                    AdoptionListing.hidden_at.is_(None),
+                )
                 .order_by(AdoptionListing.outcome_at.desc())
                 .limit(limit)
             )
@@ -579,7 +591,9 @@ async def public_create_comment(
     Se publica de inmediato; el admin puede ocultarlo o borrarlo."""
     await _public_entity_or_404(db, entity_type, entity_id)
     if not payload.acepta_reglas:
-        raise HTTPException(status_code=428, detail="Para comentar, acepta las reglas de la comunidad.")
+        raise HTTPException(
+            status_code=428, detail="Para comentar, acepta las reglas de la comunidad."
+        )
 
     name, text_body, err = lc.clean_comment(payload.author_name, payload.body)
     if err:

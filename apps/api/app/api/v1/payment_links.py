@@ -100,9 +100,7 @@ async def crear_enlace_de_cobro(payload: CobroIn, db: DBSession) -> dict:
         quantity=1,
         unit_price=Decimal(monto),
         total_amount=Decimal(monto),
-        notes=" · ".join(
-            x for x in [f"Enlace de cobro · Tel: {telefono}", payload.notas] if x
-        ),
+        notes=" · ".join(x for x in [f"Enlace de cobro · Tel: {telefono}", payload.notas] if x),
         status="received",
         workflow_status="received",
         origen="link",
@@ -182,9 +180,8 @@ async def crear_pago_libre(payload: PagoLibreIn, request: Request, db: DBSession
     if not bold.esta_configurado():
         raise HTTPException(status_code=503, detail="Los pagos en línea no están disponibles.")
 
-    ip = (
-        request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-        or (request.client.host if request.client else "?")
+    ip = request.headers.get("x-forwarded-for", "").split(",")[0].strip() or (
+        request.client.host if request.client else "?"
     )
     ahora_s = time.monotonic()
     marcas = [t for t in _libre_por_ip.get(ip, []) if ahora_s - t < 3600]
@@ -256,7 +253,9 @@ async def nuevo_enlace_para_pedido(order_id: uuid.UUID, db: DBSession) -> dict:
 
     if not bold.esta_configurado():
         raise HTTPException(503, "Bold no está configurado.")
-    order = (await db.execute(select(PortalOrder).where(PortalOrder.id == order_id))).scalar_one_or_none()
+    order = (
+        await db.execute(select(PortalOrder).where(PortalOrder.id == order_id))
+    ).scalar_one_or_none()
     if not order:
         raise HTTPException(404, "Pedido no encontrado")
     if order.payment_status == "paid":
@@ -264,15 +263,22 @@ async def nuevo_enlace_para_pedido(order_id: uuid.UUID, db: DBSession) -> dict:
     if (order.workflow_status or "") == "cancelled":
         raise HTTPException(409, "El pedido está cancelado: reactívalo o crea uno nuevo.")
     if (order.origen or "") in ("libre",):
-        raise HTTPException(409, "Un pago libre no tiene pedido que reenviar: crea un enlace de cobro.")
+        raise HTTPException(
+            409, "Un pago libre no tiene pedido que reenviar: crea un enlace de cobro."
+        )
 
     items = (
-        await db.execute(
-            select(PortalOrderItem).where(
-                PortalOrderItem.portal_order_id == order.id, PortalOrderItem.is_removed.is_(False)
+        (
+            await db.execute(
+                select(PortalOrderItem).where(
+                    PortalOrderItem.portal_order_id == order.id,
+                    PortalOrderItem.is_removed.is_(False),
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     subtotal = sum(Decimal(str(i.subtotal or 0)) for i in items)
     if not items and order.unit_price:
         subtotal = Decimal(str(order.unit_price)) * (order.quantity or 1)
@@ -289,15 +295,29 @@ async def nuevo_enlace_para_pedido(order_id: uuid.UUID, db: DBSession) -> dict:
         )
         try:
             tarifa = await envia.tarifa_exacta(
-                envia.destino_a_envia(order.shipping_destination), paquetes, q["carrier"], q["service"]
+                envia.destino_a_envia(order.shipping_destination),
+                paquetes,
+                q["carrier"],
+                q["service"],
             )
         except envia.EnviaError as exc:
             raise HTTPException(502, f"No se pudo recotizar el envío: {exc}") from exc
         if tarifa is None:
-            raise HTTPException(409, "La transportadora ya no ofrece esa tarifa. Pide al cliente que cotice de nuevo en la web.")
+            raise HTTPException(
+                409,
+                "La transportadora ya no ofrece esa tarifa. Pide al cliente que cotice de nuevo en la web.",
+            )
         if tarifa.precio != int(q.get("precio") or 0):
-            nota_envio = f" (el envío pasó de ${int(q.get('precio') or 0):,} a ${tarifa.precio:,})".replace(",", ".")
-        order.shipping_quote = {**q, **tarifa.dict(), "cotizado_en": datetime.now(_TZ_CO).isoformat()}
+            nota_envio = (
+                f" (el envío pasó de ${int(q.get('precio') or 0):,} a ${tarifa.precio:,})".replace(
+                    ",", "."
+                )
+            )
+        order.shipping_quote = {
+            **q,
+            **tarifa.dict(),
+            "cotizado_en": datetime.now(_TZ_CO).isoformat(),
+        }
         envio = Decimal(tarifa.precio)
     elif order.total_amount is not None and order.shipping_mode != "national":
         # Domicilio local: lo que ya estaba cobrado por encima de los productos.
@@ -309,7 +329,9 @@ async def nuevo_enlace_para_pedido(order_id: uuid.UUID, db: DBSession) -> dict:
         raise HTTPException(409, "El total es cero: no hay nada que cobrar.")
 
     ahora = datetime.now(_TZ_CO)
-    referencia = bold.nueva_referencia("web" if (order.origen or "web") == "web" else "portal", ahora)
+    referencia = bold.nueva_referencia(
+        "web" if (order.origen or "web") == "web" else "portal", ahora
+    )
     order.order_reference = referencia
     order.bold_amount = monto
     order.total_amount = total
@@ -323,10 +345,14 @@ async def nuevo_enlace_para_pedido(order_id: uuid.UUID, db: DBSession) -> dict:
     # compra, así que el listado del admin lo sigue mostrando como "esperando pago".
     order.link_enviado_por_admin_at = ahora
     marca = ahora.strftime("%d/%m %H:%M")
-    order.internal_notes = (f"{order.internal_notes or ''}\n[{marca}] Nuevo enlace de pago {referencia}{nota_envio}").strip()
+    order.internal_notes = (
+        f"{order.internal_notes or ''}\n[{marca}] Nuevo enlace de pago {referencia}{nota_envio}"
+    ).strip()
     await db.commit()
 
-    cliente = (await db.execute(select(Customer).where(Customer.id == order.customer_id))).scalar_one_or_none()
+    cliente = (
+        await db.execute(select(Customer).where(Customer.id == order.customer_id))
+    ).scalar_one_or_none()
     nombre = (cliente.full_name if cliente else "").split(" ")[0] or "¡Hola"
     telefono = "".join(c for c in (cliente.phone or "") if c.isdigit()) if cliente else ""
     enlace = f"{TIENDA}/pagar/{referencia}"
@@ -341,9 +367,18 @@ async def nuevo_enlace_para_pedido(order_id: uuid.UUID, db: DBSession) -> dict:
         "cualquier duda, escríbenos por aquí mismo."
     )
     log.info("COBRO · nuevo enlace %s para pedido %s por $%s", referencia, order_id, monto)
-    wa = f"https://wa.me/{('57' + telefono) if len(telefono) == 10 else telefono}?text={quote(texto)}" if telefono else None
+    wa = (
+        f"https://wa.me/{('57' + telefono) if len(telefono) == 10 else telefono}?text={quote(texto)}"
+        if telefono
+        else None
+    )
     return {
-        "ok": True, "referencia": referencia, "monto": monto, "enlace": enlace,
-        "expira": order.payment_expires_at.isoformat(), "whatsapp": wa, "mensaje": texto,
+        "ok": True,
+        "referencia": referencia,
+        "monto": monto,
+        "enlace": enlace,
+        "expira": order.payment_expires_at.isoformat(),
+        "whatsapp": wa,
+        "mensaje": texto,
         "envio_recotizado": bool(nota_envio),
     }

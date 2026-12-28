@@ -18,8 +18,9 @@ facturas no es lo mismo que tres pagos de $500.000.
 El UNIQUE impide aplicar dos veces el mismo pago a la misma venta, que es como se
 cobraría dos veces sin que nadie lo note.
 """
-from alembic import op
+
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0050_pago_a_varias_ventas"
@@ -31,8 +32,12 @@ depends_on = None
 def upgrade() -> None:
     op.create_table(
         "payment_applications",
-        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True,
-                  server_default=sa.text("gen_random_uuid()")),
+        sa.Column(
+            "id",
+            postgresql.UUID(as_uuid=True),
+            primary_key=True,
+            server_default=sa.text("gen_random_uuid()"),
+        ),
         #: El cobro (un `portal_orders` de origen 'libre' o 'link': plata sin pedido).
         sa.Column("portal_order_id", postgresql.UUID(as_uuid=True), nullable=False, index=True),
         #: La venta ya facturada a la que se le aplica.
@@ -48,8 +53,12 @@ def upgrade() -> None:
         sa.Column("purchase_sent_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("created_by", sa.String(150), nullable=True),
         sa.Column("note", sa.Text(), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False,
-                  server_default=sa.text("now()")),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            nullable=False,
+            server_default=sa.text("now()"),
+        ),
         sa.UniqueConstraint("portal_order_id", "sales_order_id", name="uq_pago_venta"),
         sa.CheckConstraint("amount >= 0", name="ck_pago_venta_monto"),
         schema="portal",

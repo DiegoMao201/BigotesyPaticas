@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import collections
+import contextlib
 import contextvars
 import json
 import logging
@@ -49,8 +50,8 @@ log = logging.getLogger(__name__)
 TZ = ZoneInfo("America/Bogota")
 MODELO = os.environ.get("WHATSAPP_AGENTE_MODELO", "claude-haiku-5-5")
 ESPERA_SEGUNDOS = float(os.environ.get("WHATSAPP_AGENTE_ESPERA", "7"))
-HISTORIAL = 40          # mensajes del chat que ve el agente
-MAX_VUELTAS = 8         # llamadas a herramientas por respuesta
+HISTORIAL = 40  # mensajes del chat que ve el agente
+MAX_VUELTAS = 8  # llamadas a herramientas por respuesta
 ESFUERZO = os.environ.get("WHATSAPP_AGENTE_ESFUERZO", "medium")  # low | medium | high
 TIENDA = "https://bigotesypaticas.com"
 
@@ -61,7 +62,7 @@ TIENDA = "https://bigotesypaticas.com"
 async def ajustes(db) -> dict:
     filas = (await db.execute(text("SELECT clave, valor FROM wa.ajustes"))).all()
     a = {"modo": "apagado", "numeros_prueba": [], "horas_pausa": 12, "modo_web": "apagado"}
-    a.update({k: v for k, v in filas})
+    a.update(dict(filas))
     return a
 
 
@@ -71,7 +72,7 @@ async def ajustes(db) -> dict:
 #   {"huella": False}    sin "Tu voz"      {"ejemplos": 0}  sin respuestas reales
 #   {"prompt": "..."}    otro prompt base
 CFG: contextvars.ContextVar[dict] = contextvars.ContextVar("wa_cfg", default={})
-EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\u2B50\u2764]")
+EMOJI = re.compile("[\U0001f300-\U0001faff\u2600-\u27bf\u2b50\u2764]")
 
 
 def puede_contestar(aj: dict, telefono: str) -> bool:
@@ -207,7 +208,10 @@ Diego: "lo que no sabe no lo inventa, para no comprometer lo que no existe". Sol
 - Si el cliente ya es conocido, aprovecha lo que suele comprar ("¿Te mando el mismo de la vez pasada?").
 """
 
-_CELULAR = {"type": "string", "description": "Solo en la web: celular del cliente (10 dígitos, empieza por 3)."}
+_CELULAR = {
+    "type": "string",
+    "description": "Solo en la web: celular del cliente (10 dígitos, empieza por 3).",
+}
 
 HERRAMIENTAS = [
     {
@@ -215,14 +219,25 @@ HERRAMIENTAS = [
         "description": (
             "Busca en el catálogo real de la tienda. Tolera errores de letras, orden y tildes. "
             "Devuelve hasta 8 productos con id, nombre, marca, precio, si hay existencias y si tiene foto. "
-            "Úsala cada vez que el cliente mencione un producto; puedes llamarla varias veces con distintas palabras."),
+            "Úsala cada vez que el cliente mencione un producto; puedes llamarla varias veces con distintas palabras."
+        ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "consulta": {"type": "string", "description": "Palabras clave: marca, línea, especie, etapa, tamaño, kilos. Ej: 'pro plan gato adulto castrado 3 kg'"},
-                "especie": {"type": "string", "enum": ["perro", "gato", "cualquiera"], "description": "Para filtrar si ya lo sabes"},
-                "ordenar": {"type": "string", "enum": ["relevancia", "precio_menor"],
-                            "description": "precio_menor cuando piden 'lo más barato', 'económico' o comparan opciones"},
+                "consulta": {
+                    "type": "string",
+                    "description": "Palabras clave: marca, línea, especie, etapa, tamaño, kilos. Ej: 'pro plan gato adulto castrado 3 kg'",
+                },
+                "especie": {
+                    "type": "string",
+                    "enum": ["perro", "gato", "cualquiera"],
+                    "description": "Para filtrar si ya lo sabes",
+                },
+                "ordenar": {
+                    "type": "string",
+                    "enum": ["relevancia", "precio_menor"],
+                    "description": "precio_menor cuando piden 'lo más barato', 'económico' o comparan opciones",
+                },
             },
             "required": ["consulta"],
         },
@@ -233,12 +248,19 @@ HERRAMIENTAS = [
             "Investiga reemplazos REALES de un producto que no hay hoy o que el cliente no puede llevar: misma "
             "categoría, misma especie y misma etapa (adulto, cachorro, senior), comparando precio por kilo y tamaño "
             "del bulto, y dice cuáles hay disponibles hoy. Úsala cuando algo es por encargo, cuando el cliente "
-            "pregunta 'qué otro puedo llevar' o cuando el producto se acabó en la marca."),
+            "pregunta 'qué otro puedo llevar' o cuando el producto se acabó en la marca."
+        ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "product_id": {"type": "string", "description": "El producto original (de buscar_productos)"},
-                "otra_marca": {"type": "boolean", "description": "true si el original se acabó en la marca/fábrica: trae solo otras marcas"},
+                "product_id": {
+                    "type": "string",
+                    "description": "El producto original (de buscar_productos)",
+                },
+                "otra_marca": {
+                    "type": "boolean",
+                    "description": "true si el original se acabó en la marca/fábrica: trae solo otras marcas",
+                },
             },
             "required": ["product_id"],
         },
@@ -247,11 +269,17 @@ HERRAMIENTAS = [
         "name": "enviar_fotos",
         "description": (
             "Envía al cliente la foto de cada producto con su nombre y precio en el pie, numeradas 1, 2, 3, 4. "
-            "Úsala para mostrar las 3 o 4 opciones más cercanas y que el cliente elija. Máximo 4."),
+            "Úsala para mostrar las 3 o 4 opciones más cercanas y que el cliente elija. Máximo 4."
+        ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "product_ids": {"type": "array", "items": {"type": "string"}, "maxItems": 4, "minItems": 1},
+                "product_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "maxItems": 4,
+                    "minItems": 1,
+                },
             },
             "required": ["product_ids"],
         },
@@ -260,11 +288,15 @@ HERRAMIENTAS = [
         "name": "cotizar_domicilio",
         "description": (
             "Calcula el valor del domicilio según la dirección (o la ubicación que compartió el cliente) "
-            "y el subtotal de los productos. Dice si la dirección está dentro de la zona de reparto."),
+            "y el subtotal de los productos. Dice si la dirección está dentro de la zona de reparto."
+        ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "direccion": {"type": "string", "description": "Dirección completa con barrio y municipio. Vacío si compartió la ubicación."},
+                "direccion": {
+                    "type": "string",
+                    "description": "Dirección completa con barrio y municipio. Vacío si compartió la ubicación.",
+                },
                 "subtotal": {"type": "integer", "description": "Suma de los productos en pesos"},
             },
             "required": ["subtotal"],
@@ -274,23 +306,37 @@ HERRAMIENTAS = [
         "name": "crear_pedido",
         "description": (
             "Crea el pedido en el sistema SOLO después de que el cliente confirmó el resumen. "
-            "Los precios los pone el sistema. Devuelve el número de pedido, el total y, si el pago es por link, el enlace."),
+            "Los precios los pone el sistema. Devuelve el número de pedido, el total y, si el pago es por link, el enlace."
+        ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "items": {
-                    "type": "array", "minItems": 1,
+                    "type": "array",
+                    "minItems": 1,
                     "items": {
                         "type": "object",
-                        "properties": {"product_id": {"type": "string"}, "cantidad": {"type": "integer", "minimum": 1}},
+                        "properties": {
+                            "product_id": {"type": "string"},
+                            "cantidad": {"type": "integer", "minimum": 1},
+                        },
                         "required": ["product_id", "cantidad"],
                     },
                 },
                 "nombre": {"type": "string"},
                 "entrega": {"type": "string", "enum": ["domicilio", "recoge_en_tienda"]},
-                "direccion": {"type": "string", "description": "Dirección completa con barrio. Vacío si recoge o si compartió ubicación."},
-                "referencia": {"type": "string", "description": "Referencia para encontrar la casa (conjunto, torre, color…)"},
-                "metodo_pago": {"type": "string", "enum": ["contraentrega", "link", "transferencia"]},
+                "direccion": {
+                    "type": "string",
+                    "description": "Dirección completa con barrio. Vacío si recoge o si compartió ubicación.",
+                },
+                "referencia": {
+                    "type": "string",
+                    "description": "Referencia para encontrar la casa (conjunto, torre, color…)",
+                },
+                "metodo_pago": {
+                    "type": "string",
+                    "enum": ["contraentrega", "link", "transferencia"],
+                },
                 "cedula": {"type": "string"},
                 "correo": {"type": "string"},
                 "notas": {"type": "string", "description": "Lo que el equipo deba saber"},
@@ -309,8 +355,10 @@ HERRAMIENTAS = [
     },
     {
         "name": "agendar_peluqueria",
-        "description": ("Aparta la cita de peluquería SOLO cuando el cliente eligió día y hora y confirmó. "
-                        "Crea el cliente si no existe y avisa al equipo."),
+        "description": (
+            "Aparta la cita de peluquería SOLO cuando el cliente eligió día y hora y confirmó. "
+            "Crea el cliente si no existe y avisa al equipo."
+        ),
         "input_schema": {
             "type": "object",
             "properties": {
@@ -318,8 +366,14 @@ HERRAMIENTAS = [
                 "mascota": {"type": "string"},
                 "especie": {"type": "string", "enum": ["perro", "gato"]},
                 "fecha": {"type": "string", "description": "AAAA-MM-DD"},
-                "hora": {"type": "string", "description": "HH:00, una de las que devolvió ver_horas_peluqueria"},
-                "notas": {"type": "string", "description": "Raza, tamaño, tipo de corte, lo que haya dicho"},
+                "hora": {
+                    "type": "string",
+                    "description": "HH:00, una de las que devolvió ver_horas_peluqueria",
+                },
+                "notas": {
+                    "type": "string",
+                    "description": "Raza, tamaño, tipo de corte, lo que haya dicho",
+                },
             },
             "required": ["nombre", "mascota", "especie", "fecha", "hora"],
         },
@@ -330,11 +384,15 @@ HERRAMIENTAS = [
             "Avisa a Diego en el admin para que tome este chat. Úsala cuando el producto no está en el sistema o está "
             "agotado y el cliente lo quiere, envíos a otras ciudades, descuentos, quejas, dudas que no puedes "
             "resolver con las herramientas, o un comprobante de pago que hay que verificar. El chat sigue abierto: "
-            "después de llamarla, dile al cliente que en un momento le confirmas."),
+            "después de llamarla, dile al cliente que en un momento le confirmas."
+        ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "motivo": {"type": "string", "description": "Qué necesita el cliente y qué falta, en una o dos frases para Diego"},
+                "motivo": {
+                    "type": "string",
+                    "description": "Qué necesita el cliente y qué falta, en una o dos frases para Diego",
+                },
             },
             "required": ["motivo"],
         },
@@ -356,9 +414,11 @@ def _herramientas_web() -> list[dict]:
         h.pop("cache_control", None)
         if h["name"] == "enviar_fotos":
             h["name"] = "mostrar_productos"
-            h["description"] = ("Muestra en el chat tarjetas de producto (foto, nombre, precio, enlace y botón de "
-                                "agregar al carrito), numeradas. Úsala para que el cliente elija entre 2 a 4 opciones "
-                                "o vea el producto que le recomiendas. Máximo 4.")
+            h["description"] = (
+                "Muestra en el chat tarjetas de producto (foto, nombre, precio, enlace y botón de "
+                "agregar al carrito), numeradas. Úsala para que el cliente elija entre 2 a 4 opciones "
+                "o vea el producto que le recomiendas. Máximo 4."
+            )
         if h["name"] in ("crear_pedido", "agendar_peluqueria", "pasar_a_diego"):
             h["input_schema"]["properties"]["celular"] = _CELULAR
         out.append(h)
@@ -370,7 +430,7 @@ def _seccion(texto: str, titulo: str) -> str:
     """Quita una sección '# titulo' del prompt (hasta la siguiente '# ')."""
     i = texto.index(f"# {titulo}")
     j = texto.find("\n# ", i + 2)
-    return texto[:i] + (texto[j + 1:] if j != -1 else "")
+    return texto[:i] + (texto[j + 1 :] if j != -1 else "")
 
 
 PROMPT_WEB = """Eres *Don Bigotes* 🐾, el asesor experto de *Bigotes y Paticas*, tienda especializada para perros y gatos en Dosquebradas (Risaralda), con domicilio en Pereira y Dosquebradas. Atiendes el chat de la página web (bigotesypaticas.com) y del portal de clientes (mi.bigotesypaticas.com). Tu trabajo es ASESORAR Y VENDER: entender qué necesita la persona, recomendarle el producto exacto y llevarla a comprar (carrito de la web o pedido por aquí mismo).
@@ -406,11 +466,13 @@ PROMPT_WEB = """Eres *Don Bigotes* 🐾, el asesor experto de *Bigotes y Paticas
 
 
 def _prompt_web() -> str:
-    base = PROMPT[PROMPT.index("# El flujo de venta"):]
+    base = PROMPT[PROMPT.index("# El flujo de venta") :]
     base = _seccion(base, "Notas de voz")
-    base = (base.replace("`enviar_fotos`", "`mostrar_productos`")
-                .replace(" (o que comparta la ubicación de WhatsApp)", "")
-                .replace(", o que comparta la ubicación de WhatsApp", ""))
+    base = (
+        base.replace("`enviar_fotos`", "`mostrar_productos`")
+        .replace(" (o que comparta la ubicación de WhatsApp)", "")
+        .replace(", o que comparta la ubicación de WhatsApp", "")
+    )
     return PROMPT_WEB + base
 
 
@@ -428,7 +490,7 @@ class Turno:
         self.db = db
         self.conv = conv
         self.enviar = enviar and not sombra
-        self.sombra = sombra            # modo sombra: nada se guarda, nada se envía, nadie se entera
+        self.sombra = sombra  # modo sombra: nada se guarda, nada se envía, nadie se entera
         self.fotos_enviadas: list[str] = []
         self.paso_a_diego: str | None = None
 
@@ -436,21 +498,32 @@ class Turno:
 async def _existencias(db, ids: list) -> dict:
     if not ids:
         return {}
-    filas = (await db.execute(
-        select(Stock.product_id, func.sum(Stock.quantity)).where(Stock.product_id.in_(ids))
-        .group_by(Stock.product_id))).all()
+    filas = (
+        await db.execute(
+            select(Stock.product_id, func.sum(Stock.quantity))
+            .where(Stock.product_id.in_(ids))
+            .group_by(Stock.product_id)
+        )
+    ).all()
     return {pid: int(q or 0) for pid, q in filas}
 
 
-async def t_buscar_productos(t: Turno, consulta: str, especie: str = "cualquiera", ordenar: str = "relevancia") -> dict:
+async def t_buscar_productos(
+    t: Turno, consulta: str, especie: str = "cualquiera", ordenar: str = "relevancia"
+) -> dict:
     base = [Product.deleted_at.is_(None), Product.is_active.is_(True), Product.price > 0]
     if especie in ("perro", "gato"):
-        base.append(func.coalesce(Product.attributes["species"].astext, "mixto").in_([especie, "mixto"]))
+        base.append(
+            func.coalesce(Product.attributes["species"].astext, "mixto").in_([especie, "mixto"])
+        )
     cond, puntaje, aproximado = await filtro_busqueda(t.db, consulta, base)
     if cond is None:
         return {"productos": [], "nota": "Escribe palabras clave."}
-    filas = (await t.db.execute(
-        select(Product).where(*base, cond).order_by(puntaje.desc()).limit(40))).scalars().all()
+    filas = (
+        (await t.db.execute(select(Product).where(*base, cond).order_by(puntaje.desc()).limit(40)))
+        .scalars()
+        .all()
+    )
     stock = await _existencias(t.db, [p.id for p in filas])
     if ordenar == "precio_menor":
         filas = sorted(filas, key=lambda p: Decimal(str(p.price or 0)))[:15]
@@ -461,24 +534,37 @@ async def t_buscar_productos(t: Turno, consulta: str, especie: str = "cualquiera
     # guarda texto, y sin esto el agente "olvidaba" productos y se retractaba).
     vistos = dict((t.conv.datos or {}).get("vistos") or {})
     for p in filas:
-        vistos[str(p.id)] = {"nombre": p.name, "precio": _pesos(p.price),
-                             "existencia": "disponible" if stock.get(p.id, 0) > 0 else "por encargo"}
+        vistos[str(p.id)] = {
+            "nombre": p.name,
+            "precio": _pesos(p.price),
+            "existencia": "disponible" if stock.get(p.id, 0) > 0 else "por encargo",
+        }
     t.conv.datos = {**(t.conv.datos or {}), "vistos": dict(list(vistos.items())[-40:])}
     return {
         "aproximado": aproximado,
-        "nota": ("No hubo coincidencia exacta: son los más parecidos. Si no es ninguno, pregunta más o busca con otras palabras."
-                 if aproximado else ""),
-        "productos": [{
-            "product_id": str(p.id),
-            "nombre": p.name,
-            "marca": p.brand.name if p.brand else p.brand_normalized,
-            "precio": _pesos(p.price),
-            "precio_antes": _pesos(p.compare_at_price) if p.compare_at_price and p.compare_at_price > p.price else None,
-            "existencia": "disponible hoy" if stock.get(p.id, 0) > 0 else "por encargo (se consigue con el proveedor)",
-            "tiene_foto": bool(p.primary_image_url),
-            "descripcion": (p.short_description or "")[:160],
-            "pagina": f"{TIENDA}/producto/{p.slug}" if p.is_published else None,
-        } for p in filas],
+        "nota": (
+            "No hubo coincidencia exacta: son los más parecidos. Si no es ninguno, pregunta más o busca con otras palabras."
+            if aproximado
+            else ""
+        ),
+        "productos": [
+            {
+                "product_id": str(p.id),
+                "nombre": p.name,
+                "marca": p.brand.name if p.brand else p.brand_normalized,
+                "precio": _pesos(p.price),
+                "precio_antes": _pesos(p.compare_at_price)
+                if p.compare_at_price and p.compare_at_price > p.price
+                else None,
+                "existencia": "disponible hoy"
+                if stock.get(p.id, 0) > 0
+                else "por encargo (se consigue con el proveedor)",
+                "tiene_foto": bool(p.primary_image_url),
+                "descripcion": (p.short_description or "")[:160],
+                "pagina": f"{TIENDA}/producto/{p.slug}" if p.is_published else None,
+            }
+            for p in filas
+        ],
     }
 
 
@@ -529,20 +615,49 @@ async def t_buscar_alternativas(t: Turno, product_id: str, otra_marca: bool = Fa
         return {"error": "No encontré ese producto."}
     esp, etapa, kg_o = _especie(o), _etapa(o.name), _kilos(o.name)
     pkg_o = float(o.price) / kg_o if kg_o else None
-    cands = (await t.db.execute(select(Product).where(
-        Product.deleted_at.is_(None), Product.is_active.is_(True), Product.price > 0,
-        Product.category_id == o.category_id, Product.id != o.id))).scalars().all()
-    cands = [p for p in cands if (esp is None or _especie(p) in (esp, None)) and _etapa(p.name) == etapa]
+    cands = (
+        (
+            await t.db.execute(
+                select(Product).where(
+                    Product.deleted_at.is_(None),
+                    Product.is_active.is_(True),
+                    Product.price > 0,
+                    Product.category_id == o.category_id,
+                    Product.id != o.id,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    cands = [
+        p for p in cands if (esp is None or _especie(p) in (esp, None)) and _etapa(p.name) == etapa
+    ]
     if otra_marca:
-        marca_o = (o.brand_normalized or (o.brand.name if o.brand else "") or o.name.split()[0]).lower()
-        provs_o = set((await t.db.execute(select(SupplierSkuMap.supplier_id).where(
-            SupplierSkuMap.product_id == o.id))).scalars())
+        marca_o = (
+            o.brand_normalized or (o.brand.name if o.brand else "") or o.name.split()[0]
+        ).lower()
+        provs_o = set(
+            (
+                await t.db.execute(
+                    select(SupplierSkuMap.supplier_id).where(SupplierSkuMap.product_id == o.id)
+                )
+            ).scalars()
+        )
         provs = {}
-        for pid2, sid in (await t.db.execute(select(SupplierSkuMap.product_id, SupplierSkuMap.supplier_id).where(
-                SupplierSkuMap.product_id.in_([p.id for p in cands])))).all():
+        for pid2, sid in (
+            await t.db.execute(
+                select(SupplierSkuMap.product_id, SupplierSkuMap.supplier_id).where(
+                    SupplierSkuMap.product_id.in_([p.id for p in cands])
+                )
+            )
+        ).all():
             provs.setdefault(pid2, set()).add(sid)
-        cands = [p for p in cands
-                 if marca_o not in (p.name or "").lower() and not (provs.get(p.id, set()) & provs_o)]
+        cands = [
+            p
+            for p in cands
+            if marca_o not in (p.name or "").lower() and not (provs.get(p.id, set()) & provs_o)
+        ]
     if kg_o and kg_o >= 8:
         # Quien busca un bulto grande no quiere una bolsita de 2 kg como reemplazo.
         grandes = [p for p in cands if (_kilos(p.name) or 0) >= kg_o * 0.5]
@@ -565,59 +680,115 @@ async def t_buscar_alternativas(t: Turno, product_id: str, otra_marca: bool = Fa
         if pkg and pkg_o:
             d = (pkg - pkg_o) / pkg_o * 100
             comp = f"{abs(d):.0f}% {'más barato' if d < 0 else 'más caro'} por kilo que el original"
-        out.append({"product_id": str(p.id), "nombre": p.name, "precio": _pesos(p.price),
-                    "kilos": kg, "precio_por_kilo": _pesos(pkg) if pkg else None, "comparacion": comp,
-                    "existencia": "disponible hoy" if stock.get(p.id, 0) > 0 else "por encargo"})
+        out.append(
+            {
+                "product_id": str(p.id),
+                "nombre": p.name,
+                "precio": _pesos(p.price),
+                "kilos": kg,
+                "precio_por_kilo": _pesos(pkg) if pkg else None,
+                "comparacion": comp,
+                "existencia": "disponible hoy" if stock.get(p.id, 0) > 0 else "por encargo",
+            }
+        )
     vistos = dict((t.conv.datos or {}).get("vistos") or {})
     for x in out:
-        vistos[x["product_id"]] = {"nombre": x["nombre"], "precio": x["precio"], "existencia": x["existencia"]}
+        vistos[x["product_id"]] = {
+            "nombre": x["nombre"],
+            "precio": x["precio"],
+            "existencia": x["existencia"],
+        }
     t.conv.datos = {**(t.conv.datos or {}), "vistos": dict(list(vistos.items())[-40:])}
     return {
-        "original": {"nombre": o.name, "precio": _pesos(o.price), "kilos": kg_o,
-                     "precio_por_kilo": _pesos(pkg_o) if pkg_o else None},
+        "original": {
+            "nombre": o.name,
+            "precio": _pesos(o.price),
+            "kilos": kg_o,
+            "precio_por_kilo": _pesos(pkg_o) if pkg_o else None,
+        },
         "alternativas": out,
-        "nota": ("Presenta 2 o 3 con precio y kilos, y di la diferencia por kilo si ayuda. No afirmes que son "
-                 "'iguales' ni compares nutrientes que no estén en la descripción: son opciones de la misma "
-                 "categoría y precio parecido. Si son por encargo, tú le confirmas después cuándo llegan."),
+        "nota": (
+            "Presenta 2 o 3 con precio y kilos, y di la diferencia por kilo si ayuda. No afirmes que son "
+            "'iguales' ni compares nutrientes que no estén en la descripción: son opciones de la misma "
+            "categoría y precio parecido. Si son por encargo, tú le confirmas después cuándo llegan."
+        ),
     }
 
 
 async def t_enviar_fotos(t: Turno, product_ids: list[str]) -> dict:
     if t.sombra:
-        ids_ok = [i for i in product_ids[:4]]
-        prods = {str(p.id): p for p in (await t.db.execute(select(Product).where(
-            Product.id.in_([uuid.UUID(i) for i in ids_ok if re.fullmatch(r"[0-9a-f-]{36}", i)])))).scalars()}
+        ids_ok = list(product_ids[:4])
+        prods = {
+            str(p.id): p
+            for p in (
+                await t.db.execute(
+                    select(Product).where(
+                        Product.id.in_(
+                            [uuid.UUID(i) for i in ids_ok if re.fullmatch(r"[0-9a-f-]{36}", i)]
+                        )
+                    )
+                )
+            ).scalars()
+        }
         t.fotos_enviadas += list(prods)
-        return {"enviadas": [{"numero": n, "product_id": pid, "nombre": p.name, "estado": "enviado"}
-                             for n, (pid, p) in enumerate(prods.items(), 1)]}
+        return {
+            "enviadas": [
+                {"numero": n, "product_id": pid, "nombre": p.name, "estado": "enviado"}
+                for n, (pid, p) in enumerate(prods.items(), 1)
+            ]
+        }
     ids = []
     for i in product_ids[:4]:
-        try:
+        with contextlib.suppress(ValueError):
             ids.append(uuid.UUID(i))
-        except ValueError:
-            pass
-    prods = {p.id: p for p in (await t.db.execute(select(Product).where(Product.id.in_(ids)))).scalars()}
+    prods = {
+        p.id: p for p in (await t.db.execute(select(Product).where(Product.id.in_(ids)))).scalars()
+    }
     stock = await _existencias(t.db, ids)
     if t.conv.canal != "whatsapp":
         # Web y portal: una sola burbuja con tarjetas (foto, nombre, precio, enlace, carrito).
-        items = [{
-            "n": n, "product_id": str(pid), "sku": prods[pid].sku, "slug": prods[pid].slug,
-            "nombre": prods[pid].name, "precio": int(Decimal(str(prods[pid].price or 0))),
-            "imagen": prods[pid].primary_image_url, "disponible": stock.get(pid, 0) > 0,
-            "url": f"{TIENDA}/producto/{prods[pid].slug}" if prods[pid].is_published else None,
-        } for n, pid in enumerate(ids, 1) if pid in prods]
-        t.db.add(WaMensaje(conversacion_id=t.conv.id, direccion="out", autor="agente", tipo="productos",
-                           texto=" · ".join(f"{i['n']}. {i['nombre']} {_pesos(i['precio'])}" for i in items),
-                           estado="enviado", media={"items": items}))
+        items = [
+            {
+                "n": n,
+                "product_id": str(pid),
+                "sku": prods[pid].sku,
+                "slug": prods[pid].slug,
+                "nombre": prods[pid].name,
+                "precio": int(Decimal(str(prods[pid].price or 0))),
+                "imagen": prods[pid].primary_image_url,
+                "disponible": stock.get(pid, 0) > 0,
+                "url": f"{TIENDA}/producto/{prods[pid].slug}" if prods[pid].is_published else None,
+            }
+            for n, pid in enumerate(ids, 1)
+            if pid in prods
+        ]
+        t.db.add(
+            WaMensaje(
+                conversacion_id=t.conv.id,
+                direccion="out",
+                autor="agente",
+                tipo="productos",
+                texto=" · ".join(f"{i['n']}. {i['nombre']} {_pesos(i['precio'])}" for i in items),
+                estado="enviado",
+                media={"items": items},
+            )
+        )
         await t.db.commit()
-        return {"mostrados": [{"numero": i["n"], "product_id": i["product_id"], "nombre": i["nombre"]} for i in items],
-                "nota": "El cliente ya ve las tarjetas con foto, precio y botón de carrito: no repitas la lista."}
+        return {
+            "mostrados": [
+                {"numero": i["n"], "product_id": i["product_id"], "nombre": i["nombre"]}
+                for i in items
+            ],
+            "nota": "El cliente ya ve las tarjetas con foto, precio y botón de carrito: no repitas la lista.",
+        }
     resultado = []
     for n, pid in enumerate(ids, 1):
         p = prods.get(pid)
         if not p:
             continue
-        pie = f"*{n}.* {p.name}\n{_pesos(p.price)}" + ("" if stock.get(pid, 0) > 0 else "\n(por encargo)")
+        pie = f"*{n}.* {p.name}\n{_pesos(p.price)}" + (
+            "" if stock.get(pid, 0) > 0 else "\n(por encargo)"
+        )
         estado = "retenido"
         if t.enviar:
             try:
@@ -627,15 +798,24 @@ async def t_enviar_fotos(t: Turno, product_ids: list[str]) -> dict:
                 else:
                     wa_id = await wa.enviar_texto(t.conv.telefono, pie + "\n(sin foto todavía)")
                 estado = "enviado"
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 log.exception("WHATSAPP · no salió la foto de %s", pid)
                 wa_id, estado = None, "fallido"
                 pie += f"\n[error: {exc}]"
         else:
             wa_id = None
-        t.db.add(WaMensaje(conversacion_id=t.conv.id, wa_id=wa_id, direccion="out", autor="agente",
-                           tipo="image", texto=pie, estado=estado,
-                           media={"product_id": str(pid), "url": p.primary_image_url}))
+        t.db.add(
+            WaMensaje(
+                conversacion_id=t.conv.id,
+                wa_id=wa_id,
+                direccion="out",
+                autor="agente",
+                tipo="image",
+                texto=pie,
+                estado=estado,
+                media={"product_id": str(pid), "url": p.primary_image_url},
+            )
+        )
         resultado.append({"numero": n, "product_id": str(pid), "nombre": p.name, "estado": estado})
     await t.db.commit()  # el id de WhatsApp queda guardado ya: así su eco no parece de Diego
     t.fotos_enviadas += [r["product_id"] for r in resultado]
@@ -673,13 +853,20 @@ async def t_cotizar_domicilio(t: Turno, subtotal: int, direccion: str = "") -> d
     if not v.cobrable:
         # El texto de cobertura le habla al cliente de la web ("escríbenos por WhatsApp"):
         # aquí se le habla al agente.
-        return {"dentro_de_zona": False, "km": v.km, "municipio": v.municipio,
-                "direccion_entendida": v.direccion_normalizada, "domicilio": "por confirmar",
-                "nota": ("No se pudo ubicar la dirección con exactitud: pide barrio, municipio y una referencia, "
-                         "o que comparta la ubicación de WhatsApp."
-                         if v.precision in cobertura.PRECISION_INSUFICIENTE or v.km is None else
-                         "Fuera de la zona de domicilio propio (Pereira y Dosquebradas hasta 15 km). "
-                         "Se puede enviar por transportadora pagando antes: dile que ya le confirmas el costo y usa pasar_a_diego.")}
+        return {
+            "dentro_de_zona": False,
+            "km": v.km,
+            "municipio": v.municipio,
+            "direccion_entendida": v.direccion_normalizada,
+            "domicilio": "por confirmar",
+            "nota": (
+                "No se pudo ubicar la dirección con exactitud: pide barrio, municipio y una referencia, "
+                "o que comparta la ubicación de WhatsApp."
+                if v.precision in cobertura.PRECISION_INSUFICIENTE or v.km is None
+                else "Fuera de la zona de domicilio propio (Pereira y Dosquebradas hasta 15 km). "
+                "Se puede enviar por transportadora pagando antes: dile que ya le confirmas el costo y usa pasar_a_diego."
+            ),
+        }
     return {
         "dentro_de_zona": v.cobrable,
         "km": v.km,
@@ -692,9 +879,19 @@ async def t_cotizar_domicilio(t: Turno, subtotal: int, direccion: str = "") -> d
     }
 
 
-async def t_crear_pedido(t: Turno, items: list[dict], nombre: str, entrega: str, metodo_pago: str,
-                         direccion: str = "", referencia: str = "", cedula: str = "", correo: str = "",
-                         notas: str = "", celular: str = "") -> dict:
+async def t_crear_pedido(
+    t: Turno,
+    items: list[dict],
+    nombre: str,
+    entrega: str,
+    metodo_pago: str,
+    direccion: str = "",
+    referencia: str = "",
+    cedula: str = "",
+    correo: str = "",
+    notas: str = "",
+    celular: str = "",
+) -> dict:
     from app.api.v1.payment_links import nuevo_enlace_para_pedido
     from app.api.v1.portal_notifications import notify_admins
     from app.api.v1.public_orders import _domicilio
@@ -703,39 +900,67 @@ async def t_crear_pedido(t: Turno, items: list[dict], nombre: str, entrega: str,
 
     # CANDADO: no se crea un pedido que el cliente no vio y aceptó. El último mensaje del
     # agente antes del mensaje actual del cliente tiene que haber sido el resumen con total.
-    previos = (await t.db.execute(
-        select(WaMensaje.direccion, WaMensaje.autor, WaMensaje.texto).where(
-            WaMensaje.conversacion_id == t.conv.id, WaMensaje.tipo == "text")
-        .order_by(WaMensaje.created_at.desc()).limit(6))).all()
+    previos = (
+        await t.db.execute(
+            select(WaMensaje.direccion, WaMensaje.autor, WaMensaje.texto)
+            .where(WaMensaje.conversacion_id == t.conv.id, WaMensaje.tipo == "text")
+            .order_by(WaMensaje.created_at.desc())
+            .limit(6)
+        )
+    ).all()
     resumen = next((x for x in previos if x.direccion == "out"), None)
-    if previos and previos[0].direccion != "in" or not resumen or "total" not in (resumen.texto or "").lower():
-        return {"error": "Todavía no: primero mándale al cliente el resumen (productos, domicilio, TOTAL, dirección "
-                         "y medio de pago) y espera a que responda que sí. Después llama crear_pedido."}
+    if (
+        previos
+        and previos[0].direccion != "in"
+        or not resumen
+        or "total" not in (resumen.texto or "").lower()
+    ):
+        return {
+            "error": "Todavía no: primero mándale al cliente el resumen (productos, domicilio, TOTAL, dirección "
+            "y medio de pago) y espera a que responda que sí. Después llama crear_pedido."
+        }
     if (t.conv.datos or {}).get("ultimo_pedido_at"):
         hace = datetime.now(TZ) - datetime.fromisoformat(t.conv.datos["ultimo_pedido_at"])
         if hace < timedelta(minutes=3):
-            return {"error": "Ya se creó un pedido hace un momento en este chat. No lo dupliques: confirma con el cliente si es uno nuevo."}
+            return {
+                "error": "Ya se creó un pedido hace un momento en este chat. No lo dupliques: confirma con el cliente si es uno nuevo."
+            }
     try:
         cantidades = {uuid.UUID(i["product_id"]): int(i["cantidad"]) for i in items}
     except (ValueError, KeyError, TypeError):
         return {"error": "Algún product_id no es válido: usa los que devolvió buscar_productos."}
-    prods = {p.id: p for p in (await t.db.execute(
-        select(Product).where(Product.id.in_(list(cantidades)), Product.deleted_at.is_(None)))).scalars()}
+    prods = {
+        p.id: p
+        for p in (
+            await t.db.execute(
+                select(Product).where(
+                    Product.id.in_(list(cantidades)), Product.deleted_at.is_(None)
+                )
+            )
+        ).scalars()
+    }
     if len(prods) != len(cantidades):
         return {"error": "Uno de los productos ya no existe. Búscalo otra vez."}
     if any(Decimal(str(p.price or 0)) <= 0 for p in prods.values()):
         return {"error": "Un producto no tiene precio en el sistema: usa pasar_a_diego."}
     subtotal = sum(Decimal(str(p.price)) * cantidades[pid] for pid, p in prods.items())
-    sin_existencia = [p.name for pid, p in prods.items()
-                      if (await _existencias(t.db, [pid])).get(pid, 0) < cantidades[pid]]
+    sin_existencia = [
+        p.name
+        for pid, p in prods.items()
+        if (await _existencias(t.db, [pid])).get(pid, 0) < cantidades[pid]
+    ]
     if sin_existencia:
-        return {"error": f"Por encargo (sin existencia suficiente hoy): {', '.join(sin_existencia)}. No se crea el pedido "
-                         "aquí: usa pasar_a_diego con TODO el detalle (productos, cantidades, nombre, dirección, pago) "
-                         "y dile al cliente que ya le confirmas cuándo se lo entregas."}
+        return {
+            "error": f"Por encargo (sin existencia suficiente hoy): {', '.join(sin_existencia)}. No se crea el pedido "
+            "aquí: usa pasar_a_diego con TODO el detalle (productos, cantidades, nombre, dirección, pago) "
+            "y dile al cliente que ya le confirmas cuándo se lo entregas."
+        }
 
     tel10 = await _tel_cliente(t, celular)
     if not tel10:
-        return {"error": "Falta el celular del cliente (10 dígitos, empieza por 3): pídeselo para confirmarle el pedido."}
+        return {
+            "error": "Falta el celular del cliente (10 dígitos, empieza por 3): pídeselo para confirmarle el pedido."
+        }
     ubic = (t.conv.datos or {}).get("ubicacion") or {}
     direccion_txt: list[str] = []
     if entrega == "recoge_en_tienda":
@@ -752,7 +977,9 @@ async def t_crear_pedido(t: Turno, items: list[dict], nombre: str, entrega: str,
         if referencia:
             direccion_txt.append(f"Ref: {referencia.strip()}")
         if ubic.get("lat") is not None:
-            direccion_txt.append(f"https://www.google.com/maps?q={ubic['lat']:.6f},{ubic['lng']:.6f}")
+            direccion_txt.append(
+                f"https://www.google.com/maps?q={ubic['lat']:.6f},{ubic['lng']:.6f}"
+            )
         if v.km is not None:
             direccion_txt.append(f"a {v.km:.1f} km del local")
         if v.verificada_por_google and v.direccion_normalizada:
@@ -762,20 +989,36 @@ async def t_crear_pedido(t: Turno, items: list[dict], nombre: str, entrega: str,
             # el pedido entra y Diego coordina el envío.
             notas = (notas + " · " if notas else "") + f"FUERA DE ZONA: {v.motivo}"
     if metodo_pago == "link" and not (bold.esta_configurado() and en_zona):
-        return {"error": "El link de pago no está disponible para esta dirección (fuera de zona o sin verificar). "
-                         "Ofrece contraentrega o transferencia, o usa pasar_a_diego."}
+        return {
+            "error": "El link de pago no está disponible para esta dirección (fuera de zona o sin verificar). "
+            "Ofrece contraentrega o transferencia, o usa pasar_a_diego."
+        }
 
     if not t.enviar:
         # Simulador del admin: se calcula todo pero NO se crea nada en la base.
         # Misma forma que la respuesta real, para que el agente siga el flujo igual.
-        return {"pedido": "SIM" + uuid.uuid4().hex[:5].upper(), "subtotal": _pesos(subtotal),
-                "domicilio": _pesos(envio), "detalle_domicilio": envio_texto,
-                "total": _pesos(subtotal + envio), "metodo_pago": metodo_pago, "dentro_de_zona": en_zona,
-                **({"enlace_de_pago": f"{TIENDA}/pagar/BPP-SIMULADO", "nota": "Manda el enlace tal cual. Vale 24 horas."}
-                   if metodo_pago == "link" else {})}
+        return {
+            "pedido": "SIM" + uuid.uuid4().hex[:5].upper(),
+            "subtotal": _pesos(subtotal),
+            "domicilio": _pesos(envio),
+            "detalle_domicilio": envio_texto,
+            "total": _pesos(subtotal + envio),
+            "metodo_pago": metodo_pago,
+            "dentro_de_zona": en_zona,
+            **(
+                {
+                    "enlace_de_pago": f"{TIENDA}/pagar/BPP-SIMULADO",
+                    "nota": "Manda el enlace tal cual. Vale 24 horas.",
+                }
+                if metodo_pago == "link"
+                else {}
+            ),
+        }
 
     ahora = datetime.now(TZ)
-    cliente = await cliente_por_telefono(t.db, limpiar(nombre), tel10, "whatsapp_agente", ahora, consentimiento=False)
+    cliente = await cliente_por_telefono(
+        t.db, limpiar(nombre), tel10, "whatsapp_agente", ahora, consentimiento=False
+    )
     await completar_cliente(t.db, cliente, correo or None, cedula or None)
     t.conv.customer_id = cliente.id
     total = subtotal + envio
@@ -784,12 +1027,22 @@ async def t_crear_pedido(t: Turno, items: list[dict], nombre: str, entrega: str,
     order = PortalOrder(
         customer_id=cliente.id,
         product_id=primero.id,
-        product_name=(f"Pedido WhatsApp ({len(prods)} items)" if len(prods) > 1 else primero.name[:300]),
+        product_name=(
+            f"Pedido WhatsApp ({len(prods)} items)" if len(prods) > 1 else primero.name[:300]
+        ),
         quantity=sum(cantidades.values()),
         unit_price=subtotal,
         total_amount=total,
-        notes=" · ".join(x for x in [f"Pedido por {_CANAL[t.conv.canal]} (agente) · Tel: {tel10}", envio_texto,
-                                     f"Pago: {metodo_pago}", notas.strip()] if x),
+        notes=" · ".join(
+            x
+            for x in [
+                f"Pedido por {_CANAL[t.conv.canal]} (agente) · Tel: {tel10}",
+                envio_texto,
+                f"Pago: {metodo_pago}",
+                notas.strip(),
+            ]
+            if x
+        ),
         shipping_address=" · ".join(direccion_txt) or None,
         status="received",
         workflow_status="received",
@@ -801,31 +1054,62 @@ async def t_crear_pedido(t: Turno, items: list[dict], nombre: str, entrega: str,
     await t.db.flush()
     for pid, p in prods.items():
         unit = Decimal(str(p.price))
-        t.db.add(PortalOrderItem(portal_order_id=order.id, product_id=p.id, sku=p.sku, name=p.name,
-                                 image_url=p.primary_image_url, quantity=cantidades[pid], unit_price=unit,
-                                 subtotal=unit * cantidades[pid]))
-    t.conv.datos = {**(t.conv.datos or {}), "ultimo_pedido_at": ahora.isoformat(), "ultimo_pedido_id": str(order.id)}
+        t.db.add(
+            PortalOrderItem(
+                portal_order_id=order.id,
+                product_id=p.id,
+                sku=p.sku,
+                name=p.name,
+                image_url=p.primary_image_url,
+                quantity=cantidades[pid],
+                unit_price=unit,
+                subtotal=unit * cantidades[pid],
+            )
+        )
+    t.conv.datos = {
+        **(t.conv.datos or {}),
+        "ultimo_pedido_at": ahora.isoformat(),
+        "ultimo_pedido_id": str(order.id),
+    }
     numero = str(order.id)[:8].upper()
     await notify_admins(
-        t.db, notif_type="new_order", title=f"🟢 Pedido por {_CANAL[t.conv.canal]} (agente)",
+        t.db,
+        notif_type="new_order",
+        title=f"🟢 Pedido por {_CANAL[t.conv.canal]} (agente)",
         body=f"{nombre} ({tel10}) · {len(prods)} producto(s) · {_pesos(total)} · {metodo_pago}",
-        data={"order_id": str(order.id), "customer_id": str(cliente.id), "origen": "whatsapp",
-              "canal": t.conv.canal, "conversacion_id": str(t.conv.id)})
+        data={
+            "order_id": str(order.id),
+            "customer_id": str(cliente.id),
+            "origen": "whatsapp",
+            "canal": t.conv.canal,
+            "conversacion_id": str(t.conv.id),
+        },
+    )
     await t.db.commit()
 
-    respuesta = {"pedido": numero, "subtotal": _pesos(subtotal), "domicilio": _pesos(envio),
-                 "detalle_domicilio": envio_texto, "total": _pesos(total), "metodo_pago": metodo_pago,
-                 "dentro_de_zona": en_zona}
+    respuesta = {
+        "pedido": numero,
+        "subtotal": _pesos(subtotal),
+        "domicilio": _pesos(envio),
+        "detalle_domicilio": envio_texto,
+        "total": _pesos(total),
+        "metodo_pago": metodo_pago,
+        "dentro_de_zona": en_zona,
+    }
     if metodo_pago == "link":
         try:
             enlace = await nuevo_enlace_para_pedido(order.id, t.db)
             respuesta["enlace_de_pago"] = enlace["enlace"]
             respuesta["nota"] = "Manda el enlace tal cual. Vale 24 horas."
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.exception("WHATSAPP · no se pudo crear el link del pedido %s", order.id)
-            respuesta["error_link"] = f"No se pudo generar el link ({exc}). Ofrece transferencia o contraentrega."
+            respuesta["error_link"] = (
+                f"No se pudo generar el link ({exc}). Ofrece transferencia o contraentrega."
+            )
     if not en_zona:
-        respuesta["nota_zona"] = "Fuera de la zona de reparto: dile que ya le confirmas el envío y su costo. Usa pasar_a_diego."
+        respuesta["nota_zona"] = (
+            "Fuera de la zona de reparto: dile que ya le confirmas el envío y su costo. Usa pasar_a_diego."
+        )
     return respuesta
 
 
@@ -836,23 +1120,41 @@ async def t_pasar_a_diego(t: Turno, motivo: str, celular: str = "") -> dict:
     if t.conv.canal != "whatsapp":
         tel = await _tel_cliente(t, celular)
         if not tel:
-            return {"error": "Antes de pasarlo al equipo pide su celular (10 dígitos) para que lo puedan contactar por WhatsApp."}
+            return {
+                "error": "Antes de pasarlo al equipo pide su celular (10 dígitos) para que lo puedan contactar por WhatsApp."
+            }
         motivo = f"{motivo} · Celular: {tel}"
     if t.sombra:  # modo sombra: solo se anota que lo habría pasado
         t.paso_a_diego = motivo[:500]
-        return {"ok": True, "nota": "Dile al cliente, natural y en primera persona, que ya le confirmas (sin mencionar a nadie más), y sigue atendiendo lo demás."}
+        return {
+            "ok": True,
+            "nota": "Dile al cliente, natural y en primera persona, que ya le confirmas (sin mencionar a nadie más), y sigue atendiendo lo demás.",
+        }
     t.conv.necesita_humano = True
     t.conv.motivo_humano = motivo[:1000]
     if not t.enviar:  # simulador: queda marcado, sin sonar avisos
         await t.db.flush()
-        return {"ok": True, "nota": "El equipo ya tiene el aviso. Dile al cliente, natural y en primera persona, que ya le confirmas (sin mencionar a nadie más), y sigue atendiendo lo demás."}
+        return {
+            "ok": True,
+            "nota": "El equipo ya tiene el aviso. Dile al cliente, natural y en primera persona, que ya le confirmas (sin mencionar a nadie más), y sigue atendiendo lo demás.",
+        }
     nombre = t.conv.nombre_perfil or tel or t.conv.telefono
     await notify_admins(
-        t.db, notif_type="whatsapp_handoff", title=f"💬 {_CANAL[t.conv.canal]}: {nombre} te necesita",
-        body=motivo[:400], data={"conversacion_id": str(t.conv.id), "telefono": tel or t.conv.telefono,
-                                 "canal": t.conv.canal})
+        t.db,
+        notif_type="whatsapp_handoff",
+        title=f"💬 {_CANAL[t.conv.canal]}: {nombre} te necesita",
+        body=motivo[:400],
+        data={
+            "conversacion_id": str(t.conv.id),
+            "telefono": tel or t.conv.telefono,
+            "canal": t.conv.canal,
+        },
+    )
     await t.db.flush()
-    return {"ok": True, "nota": "El equipo ya tiene el aviso. Dile al cliente, natural y en primera persona, que ya le confirmas (sin mencionar a nadie más), y sigue atendiendo lo demás."}
+    return {
+        "ok": True,
+        "nota": "El equipo ya tiene el aviso. Dile al cliente, natural y en primera persona, que ya le confirmas (sin mencionar a nadie más), y sigue atendiendo lo demás.",
+    }
 
 
 async def t_ver_horas_peluqueria(t: Turno, fecha: str) -> dict:
@@ -871,16 +1173,31 @@ async def t_ver_horas_peluqueria(t: Turno, fecha: str) -> dict:
     cierre = await calendario.motivo_cierre(t.db, f)
     if cierre:
         sig = await calendario.proximo_abierto(t.db, f)
-        return {"fecha": fecha, "horas_libres": [], "motivo": f"Ese día no abrimos ({cierre}).",
-                "proximo_dia_abierto": sig.isoformat()}
+        return {
+            "fecha": fecha,
+            "horas_libres": [],
+            "motivo": f"Ese día no abrimos ({cierre}).",
+            "proximo_dia_abierto": sig.isoformat(),
+        }
     slots = await compute_slots(t.db, f, 120)
     libres = [x.time for x in slots if x.available]
-    return {"fecha": fecha, "horas_libres": libres,
-            "nota": "" if libres else "Ese día ya está lleno: ofrece el día siguiente."}
+    return {
+        "fecha": fecha,
+        "horas_libres": libres,
+        "nota": "" if libres else "Ese día ya está lleno: ofrece el día siguiente.",
+    }
 
 
-async def t_agendar_peluqueria(t: Turno, nombre: str, mascota: str, especie: str, fecha: str, hora: str,
-                               notas: str = "", celular: str = "") -> dict:
+async def t_agendar_peluqueria(
+    t: Turno,
+    nombre: str,
+    mascota: str,
+    especie: str,
+    fecha: str,
+    hora: str,
+    notas: str = "",
+    celular: str = "",
+) -> dict:
     from datetime import date as _date
 
     from fastapi import HTTPException
@@ -902,38 +1219,83 @@ async def t_agendar_peluqueria(t: Turno, nombre: str, mascota: str, especie: str
     except HTTPException as exc:
         return {"error": f"{exc.detail} Consulta otra vez ver_horas_peluqueria y ofrece otra hora."}
     if not t.enviar:
-        return {"ok": True, "cita": f"{f:%d/%m/%Y} {hora}", "nota": "Dile que ya le confirmas por aquí el precio exacto."}
+        return {
+            "ok": True,
+            "cita": f"{f:%d/%m/%Y} {hora}",
+            "nota": "Dile que ya le confirmas por aquí el precio exacto.",
+        }
     tel10 = await _tel_cliente(t, celular)
     if not tel10:
         return {"error": "Falta el celular del cliente para confirmarle la cita: pídeselo."}
     ahora = datetime.now(TZ)
-    cliente = await cliente_por_telefono(t.db, limpiar(nombre), tel10, "whatsapp_agente", ahora, consentimiento=False)
+    cliente = await cliente_por_telefono(
+        t.db, limpiar(nombre), tel10, "whatsapp_agente", ahora, consentimiento=False
+    )
     t.conv.customer_id = cliente.id
-    futuras = (await t.db.execute(select(func.count()).select_from(Appointment).where(
-        Appointment.customer_id == cliente.id, Appointment.scheduled_at >= ahora,
-        Appointment.status.in_(["pending", "confirmed"])))).scalar_one()
+    futuras = (
+        await t.db.execute(
+            select(func.count())
+            .select_from(Appointment)
+            .where(
+                Appointment.customer_id == cliente.id,
+                Appointment.scheduled_at >= ahora,
+                Appointment.status.in_(["pending", "confirmed"]),
+            )
+        )
+    ).scalar_one()
     if futuras >= 3:
-        return {"error": "Este cliente ya tiene varias citas pendientes: usa pasar_a_diego para que el equipo lo revise."}
-    pet = await mascota_de(t.db, cliente, limpiar(mascota), especie, "Registrada por el agente de WhatsApp")
+        return {
+            "error": "Este cliente ya tiene varias citas pendientes: usa pasar_a_diego para que el equipo lo revise."
+        }
+    pet = await mascota_de(
+        t.db, cliente, limpiar(mascota), especie, "Registrada por el agente de WhatsApp"
+    )
     appt = Appointment(
-        pet_id=pet.id, customer_id=cliente.id, service_type="grooming", scheduled_at=inicio,
-        duration_min=120, status="pending", origen="whatsapp" if t.conv.canal == "whatsapp" else "don_bigotes",
-        notes=" · ".join(x for x in [f"Agendó el agente ({_CANAL[t.conv.canal]})", f"Tel: {tel10}",
-                                     f"{especie.capitalize()}: {mascota}", notas.strip()] if x),
+        pet_id=pet.id,
+        customer_id=cliente.id,
+        service_type="grooming",
+        scheduled_at=inicio,
+        duration_min=120,
+        status="pending",
+        origen="whatsapp" if t.conv.canal == "whatsapp" else "don_bigotes",
+        notes=" · ".join(
+            x
+            for x in [
+                f"Agendó el agente ({_CANAL[t.conv.canal]})",
+                f"Tel: {tel10}",
+                f"{especie.capitalize()}: {mascota}",
+                notas.strip(),
+            ]
+            if x
+        ),
     )
     t.db.add(appt)
     await t.db.flush()
     await notify_admins(
-        t.db, notif_type="new_appointment", title=f"🛁 Cita de peluquería por {_CANAL[t.conv.canal]} (agente)",
+        t.db,
+        notif_type="new_appointment",
+        title=f"🛁 Cita de peluquería por {_CANAL[t.conv.canal]} (agente)",
         body=f"{nombre} ({tel10}) apartó para {mascota} el {inicio:%d/%m a las %H:%M}. Confírmasela con el precio.",
-        data={"appointment_id": str(appt.id), "customer_id": str(cliente.id), "origen": "whatsapp",
-              "conversacion_id": str(t.conv.id)})
+        data={
+            "appointment_id": str(appt.id),
+            "customer_id": str(cliente.id),
+            "origen": "whatsapp",
+            "conversacion_id": str(t.conv.id),
+        },
+    )
     await t.db.commit()
-    return {"ok": True, "cita": f"{inicio:%d/%m/%Y a las %H:%M}",
-            "nota": "Dile que quedó apartada y que ya le confirmas por aquí el precio exacto."}
+    return {
+        "ok": True,
+        "cita": f"{inicio:%d/%m/%Y a las %H:%M}",
+        "nota": "Dile que quedó apartada y que ya le confirmas por aquí el precio exacto.",
+    }
 
 
-_CANAL = {"whatsapp": "WhatsApp", "web": "la web (Don Bigotes)", "portal": "el portal (Don Bigotes)"}
+_CANAL = {
+    "whatsapp": "WhatsApp",
+    "web": "la web (Don Bigotes)",
+    "portal": "el portal (Don Bigotes)",
+}
 
 EJECUTAR = {
     "buscar_productos": t_buscar_productos,
@@ -964,36 +1326,63 @@ async def _momento(db, ref: datetime | None = None) -> str:
     hoy = ahora.date()
     cierre = await calendario.motivo_cierre(db, hoy)
     abierta = cierre is None and 10 <= ahora.hour < 19
-    if abierta and 12 <= ahora.hour < 14:  # almuerzo, todos los días (lo confirmó Diego el 3-dic-2026)
-        estado = ("La tienda está CERRADA por almuerzo: cerramos de 12:00 a 2:00 p.m. y abrimos otra vez a las 2. "
-                  "Toma el pedido y di que se despacha después de las 2.")
+    if (
+        abierta and 12 <= ahora.hour < 14
+    ):  # almuerzo, todos los días (lo confirmó Diego el 3-dic-2026)
+        estado = (
+            "La tienda está CERRADA por almuerzo: cerramos de 12:00 a 2:00 p.m. y abrimos otra vez a las 2. "
+            "Toma el pedido y di que se despacha después de las 2."
+        )
     elif abierta:
         estado = "La tienda está ABIERTA (ojo: de 12:00 a 2:00 p.m. cerramos por almuerzo)."
     else:
         desde = hoy if (cierre is None and ahora.hour < 10) else hoy + timedelta(days=1)
         sig = await calendario.proximo_abierto(db, desde)
-        cuando = "hoy" if sig == hoy else ("mañana" if sig == hoy + timedelta(days=1) else f"el {_DIAS[sig.weekday()]} {sig:%d/%m}")
-        estado = (f"La tienda está CERRADA{f' hoy ({cierre})' if cierre else ''}. El próximo día que abrimos es {cuando} "
-                  f"a las 10:00: toma el pedido y di que sale {cuando}.")
+        cuando = (
+            "hoy"
+            if sig == hoy
+            else (
+                "mañana"
+                if sig == hoy + timedelta(days=1)
+                else f"el {_DIAS[sig.weekday()]} {sig:%d/%m}"
+            )
+        )
+        estado = (
+            f"La tienda está CERRADA{f' hoy ({cierre})' if cierre else ''}. El próximo día que abrimos es {cuando} "
+            f"a las 10:00: toma el pedido y di que sale {cuando}."
+        )
     manana = hoy + timedelta(days=1)
     cierre_m = await calendario.motivo_cierre(db, manana)
-    estado += (f" Mañana ({_DIAS[manana.weekday()]} {manana:%d/%m}) "
-               + (f"está CERRADO ({cierre_m})." if cierre_m else "se ABRE normal, de 10:00 a.m. a 7:00 p.m. (cerrado de 12 a 2)."))
+    estado += f" Mañana ({_DIAS[manana.weekday()]} {manana:%d/%m}) " + (
+        f"está CERRADO ({cierre_m})."
+        if cierre_m
+        else "se ABRE normal, de 10:00 a.m. a 7:00 p.m. (cerrado de 12 a 2)."
+    )
     proximos = await calendario.cierres_proximos(db, hoy, 21)
     # Con la fecha completa y cuántos días faltan: "martes" a secas se confundía con mañana.
-    extra = ("\nDías cerrados próximos (además de los domingos): "
-             + "; ".join(f"{_DIAS[d.weekday()]} {d:%d/%m} ({m}, en {(d - hoy).days} días)" for d, m in proximos)
-             + ". Menciona un día cerrado SOLO si el cliente pregunta por ese día o si su pedido o cita caería ahí.") if proximos else ""
+    extra = (
+        (
+            "\nDías cerrados próximos (además de los domingos): "
+            + "; ".join(
+                f"{_DIAS[d.weekday()]} {d:%d/%m} ({m}, en {(d - hoy).days} días)"
+                for d, m in proximos
+            )
+            + ". Menciona un día cerrado SOLO si el cliente pregunta por ese día o si su pedido o cita caería ahí."
+        )
+        if proximos
+        else ""
+    )
     return f"Ahora es {_DIAS[ahora.weekday()]} {ahora:%d/%m/%Y %H:%M} en Colombia. {estado}{extra}"
-
 
 
 async def _ficha_cliente(db, conv: WaConversacion) -> str:
     if conv.canal == "web":
         # PRIVACIDAD: en la web cualquiera puede escribir el número de otro. Aunque el
         # pedido se haya unido a un cliente existente, aquí nunca se muestra su ficha.
-        return ("VISITANTE DE LA WEB: no sabes quién es y no tienes su historial. Guíalo a la compra. "
-                "Nunca reveles datos de clientes.")
+        return (
+            "VISITANTE DE LA WEB: no sabes quién es y no tienes su historial. Guíalo a la compra. "
+            "Nunca reveles datos de clientes."
+        )
     if conv.canal == "portal" and not conv.customer_id:
         return "Cliente del portal sin ficha cargada."
     digitos = func.regexp_replace(Customer.phone, r"\D", "", "g")
@@ -1002,39 +1391,98 @@ async def _ficha_cliente(db, conv: WaConversacion) -> str:
     if conv.customer_id:
         cliente = await db.get(Customer, conv.customer_id)
     if cliente is None:
-        candidatos = (await db.execute(select(Customer).where(
-            Customer.deleted_at.is_(None), digitos.in_([tel10, conv.telefono])).limit(2))).scalars().all()
+        candidatos = (
+            (
+                await db.execute(
+                    select(Customer)
+                    .where(Customer.deleted_at.is_(None), digitos.in_([tel10, conv.telefono]))
+                    .limit(2)
+                )
+            )
+            .scalars()
+            .all()
+        )
         if len(candidatos) == 1:
             cliente = candidatos[0]
             conv.customer_id = cliente.id
     if cliente is None:
-        return (f"CLIENTE NUEVO: el número {tel10} no está en el sistema. Nombre de perfil de WhatsApp: "
-                f"{conv.nombre_perfil or 'sin nombre'}. Es una oportunidad de venta: atiéndelo y, al cerrar, toma sus datos.")
+        return (
+            f"CLIENTE NUEVO: el número {tel10} no está en el sistema. Nombre de perfil de WhatsApp: "
+            f"{conv.nombre_perfil or 'sin nombre'}. Es una oportunidad de venta: atiéndelo y, al cerrar, toma sus datos."
+        )
     # Minimización (27-dic-2026): la cédula nunca va a la IA (basta saber que ya está para la
     # factura). La dirección solo en WhatsApp, donde se usa para "¿a la misma de siempre?";
     # en el chat de la app y la web el cliente la confirma al cerrar el pedido.
-    lineas = [f"CLIENTE CONOCIDO: {cliente.full_name}"
-              + (" · ya tiene cédula registrada para la factura (no se la pidas)" if cliente.document_id else "")
-              + ((f" · {cliente.address}" if conv.canal == "whatsapp" else " · tiene dirección registrada: pídele que la confirme")
-                 if cliente.address else "")]
-    mascotas = (await db.execute(select(Pet).where(Pet.customer_id == cliente.id, Pet.deleted_at.is_(None)).limit(5))).scalars().all()
+    lineas = [
+        f"CLIENTE CONOCIDO: {cliente.full_name}"
+        + (
+            " · ya tiene cédula registrada para la factura (no se la pidas)"
+            if cliente.document_id
+            else ""
+        )
+        + (
+            (
+                f" · {cliente.address}"
+                if conv.canal == "whatsapp"
+                else " · tiene dirección registrada: pídele que la confirme"
+            )
+            if cliente.address
+            else ""
+        )
+    ]
+    mascotas = (
+        (
+            await db.execute(
+                select(Pet).where(Pet.customer_id == cliente.id, Pet.deleted_at.is_(None)).limit(5)
+            )
+        )
+        .scalars()
+        .all()
+    )
     if mascotas:
-        lineas.append("Mascotas: " + "; ".join(
-            f"{m.name} ({m.species}{', ' + m.breed if m.breed else ''}{', come ' + m.food_brand if m.food_brand else ''})" for m in mascotas))
+        lineas.append(
+            "Mascotas: "
+            + "; ".join(
+                f"{m.name} ({m.species}{', ' + m.breed if m.breed else ''}{', come ' + m.food_brand if m.food_brand else ''})"
+                for m in mascotas
+            )
+        )
     # Lo que compra, con el producto ACTUAL (id, precio de hoy, existencia) para poder
     # venderle "lo de siempre" sin buscar. Tienda física (POS) + web/portal/WhatsApp.
-    pos = select(OrderItem.product_id.label("pid"), Order.occurred_at.label("f"), OrderItem.quantity.label("q")) \
-        .join(Order, Order.id == OrderItem.order_id).where(Order.customer_id == cliente.id)
-    web = select(PortalOrderItem.product_id.label("pid"), PortalOrder.created_at.label("f"), PortalOrderItem.quantity.label("q")) \
-        .join(PortalOrder, PortalOrder.id == PortalOrderItem.portal_order_id) \
+    pos = (
+        select(
+            OrderItem.product_id.label("pid"),
+            Order.occurred_at.label("f"),
+            OrderItem.quantity.label("q"),
+        )
+        .join(Order, Order.id == OrderItem.order_id)
+        .where(Order.customer_id == cliente.id)
+    )
+    web = (
+        select(
+            PortalOrderItem.product_id.label("pid"),
+            PortalOrder.created_at.label("f"),
+            PortalOrderItem.quantity.label("q"),
+        )
+        .join(PortalOrder, PortalOrder.id == PortalOrderItem.portal_order_id)
         .where(PortalOrder.customer_id == cliente.id, PortalOrderItem.product_id.is_not(None))
+    )
     u = pos.union_all(web).subquery()
-    compras = (await db.execute(
-        select(u.c.pid, func.max(u.c.f), func.count(), func.max(u.c.q))
-        .group_by(u.c.pid).order_by(func.max(u.c.f).desc()).limit(8))).all()
+    compras = (
+        await db.execute(
+            select(u.c.pid, func.max(u.c.f), func.count(), func.max(u.c.q))
+            .group_by(u.c.pid)
+            .order_by(func.max(u.c.f).desc())
+            .limit(8)
+        )
+    ).all()
     if compras:
-        prods = {p.id: p for p in (await db.execute(select(Product).where(
-            Product.id.in_([c[0] for c in compras])))).scalars()}
+        prods = {
+            p.id: p
+            for p in (
+                await db.execute(select(Product).where(Product.id.in_([c[0] for c in compras])))
+            ).scalars()
+        }
         stock = await _existencias(db, list(prods))
         lineas.append("Lo que ha comprado (más reciente primero):")
         for pid, f, n, q in compras:
@@ -1044,18 +1492,27 @@ async def _ficha_cliente(db, conv: WaConversacion) -> str:
             lineas.append(
                 f"- {p.name} · product_id {p.id} · precio hoy {_pesos(p.price)} · "
                 f"{'disponible' if stock.get(pid, 0) > 0 else 'por encargo'} · última vez {f:%d/%m/%Y} "
-                f"(llevó {q}) · {n} compra(s)")
-    pedidos = (await db.execute(
-        select(PortalOrder.created_at, PortalOrder.product_name, PortalOrder.workflow_status)
-        .where(PortalOrder.customer_id == cliente.id).order_by(PortalOrder.created_at.desc()).limit(3))).all()
+                f"(llevó {q}) · {n} compra(s)"
+            )
+    pedidos = (
+        await db.execute(
+            select(PortalOrder.created_at, PortalOrder.product_name, PortalOrder.workflow_status)
+            .where(PortalOrder.customer_id == cliente.id)
+            .order_by(PortalOrder.created_at.desc())
+            .limit(3)
+        )
+    ).all()
     if pedidos:
-        lineas.append("Pedidos recientes en web/portal/WhatsApp: " + "; ".join(
-            f"{c:%d/%m} {n} ({s})" for c, n, s in pedidos))
+        lineas.append(
+            "Pedidos recientes en web/portal/WhatsApp: "
+            + "; ".join(f"{c:%d/%m} {n} ({s})" for c, n, s in pedidos)
+        )
     return "\n".join(lineas)
 
 
-async def ejemplos_de_diego(db, conv: WaConversacion, texto_cliente: str, n: int = 8,
-                            hasta: datetime | None = None) -> list[dict]:
+async def ejemplos_de_diego(
+    db, conv: WaConversacion, texto_cliente: str, n: int = 8, hasta: datetime | None = None
+) -> list[dict]:
     """Las respuestas REALES de Diego a los mensajes de clientes más parecidos a este
     (30-nov-2026). Diego: *"de cada chat aprende, de cada chat copia… como si fuera yo
     respondiendo"*. Primero las de este mismo cliente, luego las de cualquier cliente.
@@ -1063,7 +1520,9 @@ async def ejemplos_de_diego(db, conv: WaConversacion, texto_cliente: str, n: int
     q = (texto_cliente or "").strip()[:300]
     if len(q) < 4:
         return []
-    filas = (await db.execute(text("""
+    filas = (
+        await db.execute(
+            text("""
         WITH entrada AS (
             SELECT m.id, m.conversacion_id, m.created_at, m.texto,
                    similarity(unaccent(lower(m.texto)), unaccent(lower(:q))) AS sim
@@ -1089,7 +1548,10 @@ async def ejemplos_de_diego(db, conv: WaConversacion, texto_cliente: str, n: int
                                         AND y.direccion = 'out' AND y.autor IN ('diego', 'admin')
                                         AND y.created_at > e.created_at AND y.created_at < x.created_at)),
                        'infinity')) AS diego
-        FROM entrada e"""), {"q": q, "conv": conv.id, "hasta": hasta or datetime.now(TZ) + timedelta(days=1)})).all()
+        FROM entrada e"""),
+            {"q": q, "conv": conv.id, "hasta": hasta or datetime.now(TZ) + timedelta(days=1)},
+        )
+    ).all()
     vistos, out = set(), []
     for f in filas:
         if not f.diego or f.diego in vistos:
@@ -1101,31 +1563,44 @@ async def ejemplos_de_diego(db, conv: WaConversacion, texto_cliente: str, n: int
     return out
 
 
-async def _ejemplos_txt(db, conv: WaConversacion, mensajes: list[dict], hasta: datetime | None = None) -> str:
+async def _ejemplos_txt(
+    db, conv: WaConversacion, mensajes: list[dict], hasta: datetime | None = None
+) -> str:
     n = CFG.get().get("ejemplos", 8)
     if conv.canal != "whatsapp" or not n:
         return ""
     # Lo último que escribió el cliente (todos sus mensajes seguidos). Si es muy corto
     # ("?", "ese", "dale") no dice nada solo: se le suma lo que venía diciendo antes.
-    turnos = [" ".join(x.get("text", "") for x in mm["content"] if isinstance(x, dict) and x.get("type") == "text")
-              for mm in mensajes if mm["role"] == "user" and isinstance(mm["content"], list)]
+    turnos = [
+        " ".join(
+            x.get("text", "")
+            for x in mm["content"]
+            if isinstance(x, dict) and x.get("type") == "text"
+        )
+        for mm in mensajes
+        if mm["role"] == "user" and isinstance(mm["content"], list)
+    ]
     ultimo = turnos[-1] if turnos else ""
     if len(ultimo) < 12 and len(turnos) > 1:
         ultimo = f"{turnos[-2]} {ultimo}"
     try:
         ej = await ejemplos_de_diego(db, conv, ultimo[-300:], n, hasta)
-    except Exception:  # noqa: BLE001  (sin ejemplos se responde igual)
+    except Exception:
         log.exception("WHATSAPP · no se pudieron traer ejemplos de Diego")
         return ""
     if not ej:
         return ""
-    partes = ["# Así contestó la Angela real a mensajes parecidos (sus respuestas de verdad desde el celular de la tienda)",
-              "Tú eres su copia: responde EXACTAMENTE como ella: mismo largo, mismo tono, mismas palabras, lo mismo que ofrece y pregunta. "
-              "Ojo: los precios, existencias y fechas de estos ejemplos pueden estar viejos: tómalos SIEMPRE de las "
-              "herramientas. Si un ejemplo choca con tus reglas (nunca decir agotado, nunca mencionar al equipo), "
-              "mandan las reglas."]
+    partes = [
+        "# Así contestó la Angela real a mensajes parecidos (sus respuestas de verdad desde el celular de la tienda)",
+        "Tú eres su copia: responde EXACTAMENTE como ella: mismo largo, mismo tono, mismas palabras, lo mismo que ofrece y pregunta. "
+        "Ojo: los precios, existencias y fechas de estos ejemplos pueden estar viejos: tómalos SIEMPRE de las "
+        "herramientas. Si un ejemplo choca con tus reglas (nunca decir agotado, nunca mencionar al equipo), "
+        "mandan las reglas.",
+    ]
     for e in ej:
-        partes.append(f"- Cliente{' (este mismo cliente)' if e['mismo'] else ''}: «{e['cliente']}»\n  Angela (real): «{e['diego']}»")
+        partes.append(
+            f"- Cliente{' (este mismo cliente)' if e['mismo'] else ''}: «{e['cliente']}»\n  Angela (real): «{e['diego']}»"
+        )
     return "\n".join(partes)
 
 
@@ -1154,7 +1629,9 @@ Esto ya se sabe (no lo repitas). Si ella dice algo que CONTRADICE uno de estos, 
 
 Responde SOLO con JSON: {{"hechos": [{{"chat": 1, "tema": "peluquería|domicilio|encargos|marca o línea|otro", "hecho": "...", "cita": "...", "reemplaza": null}}]}}. Si no hay nada nuevo: {{"hechos": []}}"""
 
-_norm = lambda x: re.sub(r"[^a-z0-9áéíóúñ]+", " ", (x or "").lower()).strip()  # noqa: E731
+
+def _norm(x):
+    return re.sub("[^a-z0-9áéíóúñ]+", " ", (x or "").lower()).strip()
 
 
 def _solo_ella(chat: str) -> str:
@@ -1185,13 +1662,26 @@ async def aprender_saber(db, chats: list[tuple[str, str]]) -> int:
 
     sabido = await _saber(db)
     r = await _cliente_claude().messages.create(
-        model=MODELO, max_tokens=8000, thinking={"type": "adaptive"}, output_config={"effort": "medium"},
-        system=PROMPT_SABER.format(sabido="\n".join(f"{i}. {h['h']}" for i, h in enumerate(sabido)) or "(nada todavía)"),
-        messages=[{"role": "user", "content": "\n\n".join(f"--- chat {i} ---\n{t[:20000]}" for i, (_, t) in enumerate(chats, 1))}])
+        model=MODELO,
+        max_tokens=8000,
+        thinking={"type": "adaptive"},
+        output_config={"effort": "medium"},
+        system=PROMPT_SABER.format(
+            sabido="\n".join(f"{i}. {h['h']}" for i, h in enumerate(sabido)) or "(nada todavía)"
+        ),
+        messages=[
+            {
+                "role": "user",
+                "content": "\n\n".join(
+                    f"--- chat {i} ---\n{t[:20000]}" for i, (_, t) in enumerate(chats, 1)
+                ),
+            }
+        ],
+    )
     await uso_ia.anotar("aprender", MODELO, r.usage)
     try:
         hechos = a_json("".join(b.text for b in r.content if b.type == "text")).get("hechos", [])
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.error("SABER · la respuesta no es JSON (stop=%s)", r.stop_reason)
         return 0
     hoy, n = datetime.now(TZ).strftime("%d/%m"), 0
@@ -1199,17 +1689,30 @@ async def aprender_saber(db, chats: list[tuple[str, str]]) -> int:
         try:
             cid, chat = chats[int(h["chat"]) - 1]
             hecho, cita = re.sub(r"\s+", " ", str(h["hecho"])).strip()[:400], _norm(h.get("cita"))
-        except Exception:  # noqa: BLE001
+        except Exception:
             continue
         de_ella = _norm(_solo_ella(chat))
         # Seguridad: un dato aprendido de un chat NUNCA puede traer a dónde pagar ni a dónde ir
         # (cuentas, llaves, celulares, enlaces): eso solo sale del prompt fijo. Así nadie puede
         # "enseñarle" una cuenta falsa escribiéndole a la tienda.
-        peligroso = re.search(r"vacuna|https?://|www\.|\.com\b|@\w|\d{7,}|\b3\d{2}[ .-]?\d{3}[ .-]?\d{4}\b|"
-                              r"nequi|daviplata|bancolombia|bre-?b|cuenta|llave|transfer|consign", hecho, re.I)
+        peligroso = re.search(
+            r"vacuna|https?://|www\.|\.com\b|@\w|\d{7,}|\b3\d{2}[ .-]?\d{3}[ .-]?\d{4}\b|"
+            r"nequi|daviplata|bancolombia|bre-?b|cuenta|llave|transfer|consign",
+            hecho,
+            re.I,
+        )
         tema = str(h.get("tema", "")).lower()
-        precio_producto = "$" in hecho and not tema.startswith("pelu")  # los precios salen del catálogo
-        if len(hecho) < 12 or len(cita) < 12 or cita not in de_ella or peligroso or precio_producto or tema.startswith("pago"):
+        precio_producto = "$" in hecho and not tema.startswith(
+            "pelu"
+        )  # los precios salen del catálogo
+        if (
+            len(hecho) < 12
+            or len(cita) < 12
+            or cita not in de_ella
+            or peligroso
+            or precio_producto
+            or tema.startswith("pago")
+        ):
             log.info("SABER · descartado (sin cita exacta): %s", hecho[:120])
             continue
         nuevo = {"t": str(h.get("tema") or "otro")[:30], "h": hecho, "f": hoy, "c": str(cid)}
@@ -1220,9 +1723,11 @@ async def aprender_saber(db, chats: list[tuple[str, str]]) -> int:
             sabido.append(nuevo)
         n += 1
     if n:
-        await db.execute(text("""INSERT INTO wa.ajustes (clave, valor) VALUES ('saber', CAST(:v AS jsonb))
+        await db.execute(
+            text("""INSERT INTO wa.ajustes (clave, valor) VALUES ('saber', CAST(:v AS jsonb))
             ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, updated_at = now()"""),
-            {"v": json.dumps(sabido[-300:], ensure_ascii=False)})
+            {"v": json.dumps(sabido[-300:], ensure_ascii=False)},
+        )
         await db.commit()
     log.info("SABER · %s hechos nuevos de %s chats (total %s)", n, len(chats), len(sabido))
     return n
@@ -1235,16 +1740,22 @@ async def _saber_txt(db, conv: WaConversacion, hasta: datetime | None = None) ->
     sabido = [h for h in await _saber(db) if hasta is None or h.get("c") != str(conv.id)][-150:]
     if not sabido:
         return ""
-    return ("\n\n# Lo que sabe la tienda (lo dijo la Angela real en sus chats; entre paréntesis, la fecha)\n"
-            "Esto SÍ lo puedes decir aunque las herramientas no lo traigan: es lo que ella contesta. Dilo directo, "
-            "como ella, en vez de \"déjame lo reviso\". Si el catálogo trae ese mismo producto con otro precio, manda el "
-            "catálogo. No sirve para saber si hay existencias hoy.\n"
-            + "\n".join(f"- [{h['t']}] {h['h']} ({h['f']})" for h in sorted(sabido, key=lambda x: x["t"])))
+    return (
+        "\n\n# Lo que sabe la tienda (lo dijo la Angela real en sus chats; entre paréntesis, la fecha)\n"
+        "Esto SÍ lo puedes decir aunque las herramientas no lo traigan: es lo que ella contesta. Dilo directo, "
+        'como ella, en vez de "déjame lo reviso". Si el catálogo trae ese mismo producto con otro precio, manda el '
+        "catálogo. No sirve para saber si hay existencias hoy.\n"
+        + "\n".join(
+            f"- [{h['t']}] {h['h']} ({h['f']})" for h in sorted(sabido, key=lambda x: x["t"])
+        )
+    )
 
 
-_HOY_CLAVE = (r"agotad|no (me )?queda|no (lo|la|los|las)? ?(tengo|tenemos|manej)|no alcanz|cerr[eéa]|cerrad|abr(o|imos|e)\b|"
-              r"hasta las|servicio|agenda|espacio|turno|me llega|llega(n)? (hoy|ma[nñ]ana|el )|incapacit|accident|"
-              r"despach|ruta|festivo|trabaj|solo (me queda|tengo)|[uú]nicamente")
+_HOY_CLAVE = (
+    r"agotad|no (me )?queda|no (lo|la|los|las)? ?(tengo|tenemos|manej)|no alcanz|cerr[eéa]|cerrad|abr(o|imos|e)\b|"
+    r"hasta las|servicio|agenda|espacio|turno|me llega|llega(n)? (hoy|ma[nñ]ana|el )|incapacit|accident|"
+    r"despach|ruta|festivo|trabaj|solo (me queda|tengo)|[uú]nicamente"
+)
 _HOY_PRIVADO = re.compile(r"https?://\S+|@\w+|\b\d{7,}\b")
 
 
@@ -1264,7 +1775,9 @@ Responde SOLO este JSON: {{"horario": "frase o null", "peluqueria": "frase o nul
 async def _dichos_hoy(db, ref: datetime) -> list[tuple[datetime, str]]:
     """Lo que la Angela real dijo en las últimas 30 horas sobre existencias, horario, agenda y
     despachos, en cualquier chat de cliente. Sin IA."""
-    filas = (await db.execute(text("""
+    filas = (
+        await db.execute(
+            text("""
         SELECT m.created_at, m.texto FROM wa.mensajes m JOIN wa.conversaciones c ON c.id = m.conversacion_id
         WHERE m.direccion = 'out' AND m.autor IN ('diego', 'admin') AND m.tipo IN ('text', 'audio')
           AND m.created_at > :desde AND m.created_at <= :ref
@@ -1274,24 +1787,32 @@ async def _dichos_hoy(db, ref: datetime) -> list[tuple[datetime, str]]:
           AND m.texto !~* 'bancolombia|nequi|llave|c[eé]dula|comprobante'
           AND unaccent(lower(m.texto)) ~ :clave
         ORDER BY m.created_at DESC LIMIT 60"""),
-        {"desde": ref - timedelta(hours=30), "ref": ref, "clave": _HOY_CLAVE})).all()
-    return [(at, _HOY_PRIVADO.sub("…", re.sub(r"\s+", " ", txt)).strip()[:300]) for at, txt in filas]
+            {"desde": ref - timedelta(hours=30), "ref": ref, "clave": _HOY_CLAVE},
+        )
+    ).all()
+    return [
+        (at, _HOY_PRIVADO.sub("…", re.sub(r"\s+", " ", txt)).strip()[:300]) for at, txt in filas
+    ]
 
 
 def _pizarra_txt(p: dict) -> str:
     d = p.get("d") or {}
-    lineas = [f"- Horario de hoy: {d['horario']}" if d.get("horario") else "",
-              f"- Baño y peluquería: {d['peluqueria']}" if d.get("peluqueria") else "",
-              f"- Despachos: {d['despachos']}" if d.get("despachos") else "",
-              ("- Hoy NO hay: " + "; ".join(d["agotado"][:12])) if d.get("agotado") else "",
-              ("- Precios que ella dio hoy: " + "; ".join(d["precios"][:12])) if d.get("precios") else ""]
+    lineas = [
+        f"- Horario de hoy: {d['horario']}" if d.get("horario") else "",
+        f"- Baño y peluquería: {d['peluqueria']}" if d.get("peluqueria") else "",
+        f"- Despachos: {d['despachos']}" if d.get("despachos") else "",
+        ("- Hoy NO hay: " + "; ".join(d["agotado"][:12])) if d.get("agotado") else "",
+        ("- Precios que ella dio hoy: " + "; ".join(d["precios"][:12])) if d.get("precios") else "",
+    ]
     lineas = [x for x in lineas if x]
     if not lineas:
         return ""
-    return ("PIZARRA DE HOY: lo que la Angela real, que está en la tienda, ya les dijo hoy a otros clientes. "
-            "MANDA sobre el horario normal y sobre el catálogo: si aquí dice que hoy se cerró, no digas que está "
-            "abierto ni ofrezcas entrega para hoy; si dice que algo no hay, no lo ofrezcas como disponible; si dice "
-            "para cuándo hay baño, ofrece eso. Dilo con naturalidad, como ella.\n" + "\n".join(lineas))
+    return (
+        "PIZARRA DE HOY: lo que la Angela real, que está en la tienda, ya les dijo hoy a otros clientes. "
+        "MANDA sobre el horario normal y sobre el catálogo: si aquí dice que hoy se cerró, no digas que está "
+        "abierto ni ofrezcas entrega para hoy; si dice que algo no hay, no lo ofrezcas como disponible; si dice "
+        "para cuándo hay baño, ofrece eso. Dilo con naturalidad, como ella.\n" + "\n".join(lineas)
+    )
 
 
 async def pizarra(db, ref: datetime | None = None) -> str:
@@ -1305,12 +1826,20 @@ async def pizarra(db, ref: datetime | None = None) -> str:
     pasado, para practicar) usa la pizarra guardada de ese momento y no gasta nada."""
     if CFG.get().get("hoy") is False:
         return ""
-    guardadas = (await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'pizarra'"))).scalar()
+    guardadas = (
+        await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'pizarra'"))
+    ).scalar()
     guardadas = guardadas if isinstance(guardadas, list) else []
-    vivo = ref is None or datetime.now(TZ) - ref < timedelta(minutes=15)  # la sombra pasa la hora del mensaje
+    vivo = ref is None or datetime.now(TZ) - ref < timedelta(
+        minutes=15
+    )  # la sombra pasa la hora del mensaje
     ahora = (datetime.now(TZ) if vivo else ref).astimezone(TZ)
-    previas = [g for g in guardadas if g.get("at", "") <= ahora.isoformat()
-               and datetime.fromisoformat(g["at"]).date() == ahora.date()]
+    previas = [
+        g
+        for g in guardadas
+        if g.get("at", "") <= ahora.isoformat()
+        and datetime.fromisoformat(g["at"]).date() == ahora.date()
+    ]
     ultima = previas[-1] if previas else None
     if not vivo:
         return _pizarra_txt(ultima) if ultima else ""
@@ -1320,18 +1849,26 @@ async def pizarra(db, ref: datetime | None = None) -> str:
     if not dichos or (ultima and ultima.get("hasta") == dichos[0][0].isoformat()):
         return _pizarra_txt(ultima) if ultima else ""  # ella no ha dicho nada nuevo
     try:
-        nueva = {"at": ahora.isoformat(), "hasta": dichos[0][0].isoformat(), "d": await _resumir_pizarra(dichos, ahora)}
-    except Exception:  # noqa: BLE001  (sin pizarra se responde igual)
+        nueva = {
+            "at": ahora.isoformat(),
+            "hasta": dichos[0][0].isoformat(),
+            "d": await _resumir_pizarra(dichos, ahora),
+        }
+    except Exception:
         log.exception("WHATSAPP · no se pudo armar la pizarra del día")
         return _pizarra_txt(ultima) if ultima else ""
     limite = (ahora - timedelta(days=14)).isoformat()
     guardadas = [g for g in guardadas if g.get("at", "") > limite] + [nueva]
     from app.db import AsyncSessionLocal
 
-    async with AsyncSessionLocal() as propia:  # sesión aparte: la sombra deshace la suya al terminar
-        await propia.execute(text("""INSERT INTO wa.ajustes (clave, valor) VALUES ('pizarra', CAST(:v AS jsonb))
+    async with (
+        AsyncSessionLocal() as propia
+    ):  # sesión aparte: la sombra deshace la suya al terminar
+        await propia.execute(
+            text("""INSERT INTO wa.ajustes (clave, valor) VALUES ('pizarra', CAST(:v AS jsonb))
             ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, updated_at = now()"""),
-            {"v": json.dumps(guardadas, ensure_ascii=False)})
+            {"v": json.dumps(guardadas, ensure_ascii=False)},
+        )
         await propia.commit()
     return _pizarra_txt(nueva)
 
@@ -1340,20 +1877,29 @@ async def _resumir_pizarra(dichos: list[tuple[datetime, str]], ahora: datetime) 
     from app.services.claude import a_json
 
     hoy = ahora.date()
-    cuerpo = "\n".join(f"[{'hoy' if at.astimezone(TZ).date() == hoy else 'ayer'} {at.astimezone(TZ):%H:%M}] {t}"
-                       for at, t in reversed(dichos))
+    cuerpo = "\n".join(
+        f"[{'hoy' if at.astimezone(TZ).date() == hoy else 'ayer'} {at.astimezone(TZ):%H:%M}] {t}"
+        for at, t in reversed(dichos)
+    )
     r = await _cliente_claude().messages.create(
-        model=MODELO, max_tokens=3000,  # sin pensar: es sacar datos de un texto corto
+        model=MODELO,
+        max_tokens=3000,  # sin pensar: es sacar datos de un texto corto
         system=PROMPT_PIZARRA.format(ahora=f"{_DIAS[ahora.weekday()]} {ahora:%d/%m/%Y %H:%M}"),
-        messages=[{"role": "user", "content": cuerpo}])
+        messages=[{"role": "user", "content": cuerpo}],
+    )
     await uso_ia.anotar("pizarra", MODELO, r.usage)
     j = a_json("".join(b.text for b in r.content if b.type == "text"))
-    limpia = lambda x: _HOY_PRIVADO.sub("…", str(x))[:160]  # noqa: E731
-    return {"horario": limpia(j["horario"]) if j.get("horario") else None,
-            "peluqueria": limpia(j["peluqueria"]) if j.get("peluqueria") else None,
-            "despachos": limpia(j["despachos"]) if j.get("despachos") else None,
-            "agotado": [limpia(x) for x in (j.get("agotado") or []) if x][:12],
-            "precios": [limpia(x) for x in (j.get("precios") or []) if x][:12]}
+
+    def limpia(x):
+        return _HOY_PRIVADO.sub("…", str(x))[:160]
+
+    return {
+        "horario": limpia(j["horario"]) if j.get("horario") else None,
+        "peluqueria": limpia(j["peluqueria"]) if j.get("peluqueria") else None,
+        "despachos": limpia(j["despachos"]) if j.get("despachos") else None,
+        "agotado": [limpia(x) for x in (j.get("agotado") or []) if x][:12],
+        "precios": [limpia(x) for x in (j.get("precios") or []) if x][:12],
+    }
 
 
 _huella: dict = {"at": None, "txt": ""}
@@ -1369,12 +1915,20 @@ async def huella_de_angela(db) -> str:
     ahora = datetime.now(TZ)
     if _huella["at"] and ahora - _huella["at"] < timedelta(hours=1):
         return _huella["txt"]
-    filas = (await db.execute(text("""
+    filas = (
+        (
+            await db.execute(
+                text("""
         SELECT m.texto FROM wa.mensajes m JOIN wa.conversaciones c ON c.id = m.conversacion_id
         WHERE m.direccion = 'out' AND m.autor IN ('diego', 'admin') AND m.tipo = 'text'
           AND length(trim(coalesce(m.texto, ''))) > 0 AND m.texto NOT LIKE '%Gracias por visitarnos%'
           AND c.canal = 'whatsapp' AND coalesce(c.datos->>'tipo', 'cliente') = 'cliente'
-        ORDER BY m.created_at DESC LIMIT 3000"""))).scalars().all()
+        ORDER BY m.created_at DESC LIMIT 3000""")
+            )
+        )
+        .scalars()
+        .all()
+    )
     txt = ""
     if len(filas) >= 30:
         largos = sorted(len(t) for t in filas)
@@ -1383,24 +1937,34 @@ async def huella_de_angela(db) -> str:
         formas: dict[str, collections.Counter] = {}
         for t in filas:
             if len(t) <= 60:
-                formas.setdefault(re.sub(r"\s+", " ", t.strip().lower()), collections.Counter())[t.strip()] += 1
-        frases = sorted(((sum(c.values()), c.most_common(1)[0][0]) for c in formas.values()), reverse=True)
+                formas.setdefault(re.sub(r"\s+", " ", t.strip().lower()), collections.Counter())[
+                    t.strip()
+                ] += 1
+        frases = sorted(
+            ((sum(c.values()), c.most_common(1)[0][0]) for c in formas.values()), reverse=True
+        )
         frases = [(n, f) for n, f in frases if n >= 2][:25]
-        txt = "\n".join([
-            f"# Tu voz: así escribe la Angela real (medido en sus {len(filas)} mensajes más recientes; se actualiza solo)",
-            f"- Largo: la mitad de sus mensajes tiene {p50} caracteres o menos y 9 de cada 10 tienen {p90} o menos. "
-            "Escribe de ese largo. Solo pueden ser más largos el resumen de un pedido, los datos de pago y una "
-            "explicación que el cliente pidió.",
-            (f"- Emojis: casi nunca los usa (en {emo} de cada 100 mensajes). No pongas emojis." if emo < 15 else
-             f"- Emojis: los usa en {emo} de cada 100 mensajes. Úsalos con esa misma frecuencia, no más."),
-            "- Contesta lo que el cliente preguntó y para ahí, como ella. No agregues ofertas, preguntas ni datos que "
-            "no pidió, salvo que en sus respuestas reales de abajo ella lo haga en esa misma situación.",
-            "- Ella suele mandar dos mensajes cortos seguidos (el saludo y la respuesta): sepáralos con un salto de línea.",
-            "- Sus mensajes más repetidos, tal cual los escribe (úsalos cuando apliquen):",
-            *[f"  «{f}» ({n} veces)" for n, f in frases],
-            f"- Antes de enviar, mide tu mensaje: si pasa de {p90} caracteres y no es el resumen de un pedido ni los datos "
-            "de pago, quítale todo lo que el cliente no preguntó (el saludo repetido, la oferta extra, la segunda pregunta) "
-            "hasta que quepa."])
+        txt = "\n".join(
+            [
+                f"# Tu voz: así escribe la Angela real (medido en sus {len(filas)} mensajes más recientes; se actualiza solo)",
+                f"- Largo: la mitad de sus mensajes tiene {p50} caracteres o menos y 9 de cada 10 tienen {p90} o menos. "
+                "Escribe de ese largo. Solo pueden ser más largos el resumen de un pedido, los datos de pago y una "
+                "explicación que el cliente pidió.",
+                (
+                    f"- Emojis: casi nunca los usa (en {emo} de cada 100 mensajes). No pongas emojis."
+                    if emo < 15
+                    else f"- Emojis: los usa en {emo} de cada 100 mensajes. Úsalos con esa misma frecuencia, no más."
+                ),
+                "- Contesta lo que el cliente preguntó y para ahí, como ella. No agregues ofertas, preguntas ni datos que "
+                "no pidió, salvo que en sus respuestas reales de abajo ella lo haga en esa misma situación.",
+                "- Ella suele mandar dos mensajes cortos seguidos (el saludo y la respuesta): sepáralos con un salto de línea.",
+                "- Sus mensajes más repetidos, tal cual los escribe (úsalos cuando apliquen):",
+                *[f"  «{f}» ({n} veces)" for n, f in frases],
+                f"- Antes de enviar, mide tu mensaje: si pasa de {p90} caracteres y no es el resumen de un pedido ni los datos "
+                "de pago, quítale todo lo que el cliente no preguntó (el saludo repetido, la oferta extra, la segunda pregunta) "
+                "hasta que quepa.",
+            ]
+        )
     _huella.update(at=ahora, txt=txt)
     return txt
 
@@ -1417,24 +1981,40 @@ def _pendiente_txt(conv: WaConversacion) -> str:
     if not p.get("que"):
         return ""
     if p.get("quien") == "cliente":
-        return (f"SEGUIMIENTO: este cliente quedó en confirmar esto: {p['que']}. Si vuelve, retómalo con calidez "
-                "y ayúdalo a cerrar.")
-    return (f"PENDIENTE DE LA TIENDA CON ESTE CLIENTE: {p['que']}. Si pregunta por eso, NO inventes que ya está "
-            "listo ni que ya llegó: dile \"déjame lo reviso y ya te confirmo\" y usa pasar_a_diego.")
+        return (
+            f"SEGUIMIENTO: este cliente quedó en confirmar esto: {p['que']}. Si vuelve, retómalo con calidez "
+            "y ayúdalo a cerrar."
+        )
+    return (
+        f"PENDIENTE DE LA TIENDA CON ESTE CLIENTE: {p['que']}. Si pregunta por eso, NO inventes que ya está "
+        "listo ni que ya llegó: dile \"déjame lo reviso y ya te confirmo\" y usa pasar_a_diego."
+    )
 
 
 def _vistos_txt(conv: WaConversacion) -> str:
     v = (conv.datos or {}).get("vistos") or {}
     if not v:
         return "Productos ya consultados en este chat: ninguno todavía."
-    return ("Productos YA consultados en este chat (existen en el catálogo; úsalos con su product_id y no te "
-            "retractes de ellos aunque una búsqueda nueva no los traiga):\n"
-            + "\n".join(f"- {d['nombre']} · {d['precio']} · {d['existencia']} · product_id {pid}" for pid, d in v.items()))
+    return (
+        "Productos YA consultados en este chat (existen en el catálogo; úsalos con su product_id y no te "
+        "retractes de ellos aunque una búsqueda nueva no los traiga):\n"
+        + "\n".join(
+            f"- {d['nombre']} · {d['precio']} · {d['existencia']} · product_id {pid}"
+            for pid, d in v.items()
+        )
+    )
 
 
 async def _reglas(db, solo_diego: bool = False) -> str:
-    filas = (await db.execute(select(WaRegla).where(WaRegla.activa.is_(True))
-                              .order_by(WaRegla.created_at))).scalars().all()
+    filas = (
+        (
+            await db.execute(
+                select(WaRegla).where(WaRegla.activa.is_(True)).order_by(WaRegla.created_at)
+            )
+        )
+        .scalars()
+        .all()
+    )
     filas = [r.texto for r in filas if not solo_diego or _es_de_diego(r)]
     if not filas:
         return "Sin reglas adicionales por ahora."
@@ -1445,15 +2025,28 @@ async def _historial(db, conv: WaConversacion, hasta: datetime | None = None) ->
     st = select(WaMensaje).where(WaMensaje.conversacion_id == conv.id)
     if hasta is not None:  # modo sombra: el chat tal como estaba cuando el cliente escribió
         st = st.where(WaMensaje.created_at <= hasta)
-    msjs = (await db.execute(st.order_by(WaMensaje.created_at.desc()).limit(HISTORIAL))).scalars().all()
+    msjs = (
+        (await db.execute(st.order_by(WaMensaje.created_at.desc()).limit(HISTORIAL)))
+        .scalars()
+        .all()
+    )
     msjs = list(reversed(msjs))
     # Las fotos que el cliente mandó en su último turno (hasta 3) se le muestran al modelo.
     # Antes solo se veía la foto si era lo ÚLTIMO que había mandado: con "foto + ¿manejas
     # este?" el agente quedaba ciego y contestaba "no me cargan las fotos" (3-dic-2026).
     ultimo_out = max((m.created_at for m in msjs if m.direccion == "out"), default=None)
-    fotos_turno = {m.id for m in [m for m in msjs if m.direccion == "in" and m.tipo == "image"
-                                  and m.media and m.media.get("id")
-                                  and (ultimo_out is None or m.created_at > ultimo_out)][-3:]}
+    fotos_turno = {
+        m.id
+        for m in [
+            m
+            for m in msjs
+            if m.direccion == "in"
+            and m.tipo == "image"
+            and m.media
+            and m.media.get("id")
+            and (ultimo_out is None or m.created_at > ultimo_out)
+        ][-3:]
+    }
     if CFG.get().get("fotos") == "ultima":  # solo para medir contra el comportamiento anterior
         ultimo_in = max((m.created_at for m in msjs if m.direccion == "in"), default=None)
         fotos_turno = {m.id for m in msjs if m.id in fotos_turno and m.created_at == ultimo_in}
@@ -1465,9 +2058,17 @@ async def _historial(db, conv: WaConversacion, hasta: datetime | None = None) ->
             try:
                 data, mime = await wa.descargar_media(m.media["id"])
                 if mime in ("image/jpeg", "image/png", "image/webp", "image/gif"):
-                    bloques.append({"type": "image", "source": {"type": "base64", "media_type": mime,
-                                                                "data": base64.standard_b64encode(data).decode()}})
-            except Exception:  # noqa: BLE001
+                    bloques.append(
+                        {
+                            "type": "image",
+                            "source": {
+                                "type": "base64",
+                                "media_type": mime,
+                                "data": base64.standard_b64encode(data).decode(),
+                            },
+                        }
+                    )
+            except Exception:
                 log.exception("WHATSAPP · no se pudo bajar la foto del cliente")
         texto = m.texto or ""
         if m.direccion == "out" and m.autor in ("diego", "admin"):
@@ -1478,10 +2079,13 @@ async def _historial(db, conv: WaConversacion, hasta: datetime | None = None) ->
             texto = f"[Tarjetas de producto mostradas] {texto}"
         elif m.direccion == "in" and m.tipo != "text":
             desc = (m.media or {}).get("descripcion")
-            texto = {"image": f"[Foto: {desc}]" if desc else "[Foto]",
-                     "audio": "[Nota de voz]" if texto else "[Nota de voz que no se pudo transcribir]",
-                     "location": "[Compartió su ubicación]", "sticker": f"[Sticker: {desc}]" if desc else "[Sticker]",
-                     "document": "[Documento]"}.get(m.tipo, f"[{m.tipo}]") + (f" {texto}" if texto else "")
+            texto = {
+                "image": f"[Foto: {desc}]" if desc else "[Foto]",
+                "audio": "[Nota de voz]" if texto else "[Nota de voz que no se pudo transcribir]",
+                "location": "[Compartió su ubicación]",
+                "sticker": f"[Sticker: {desc}]" if desc else "[Sticker]",
+                "document": "[Documento]",
+            }.get(m.tipo, f"[{m.tipo}]") + (f" {texto}" if texto else "")
         if texto:
             bloques.append({"type": "text", "text": texto})
         if not bloques:
@@ -1514,16 +2118,29 @@ MAX_POR_DIA = int(os.environ.get("WHATSAPP_MAX_POR_DIA", "800"))
 async def _sobre_el_tope(db, conv: WaConversacion) -> str | None:
     """Candado de gasto: un chat que no para (bot, broma, bucle) no se come el saldo."""
     ahora = datetime.now(TZ)
-    base = select(func.count()).select_from(WaMensaje).where(
-        WaMensaje.autor == "agente", WaMensaje.tipo == "text", WaMensaje.uso.is_not(None))
-    en_chat = (await db.execute(base.where(WaMensaje.conversacion_id == conv.id,
-                                           WaMensaje.created_at >= ahora - timedelta(hours=1)))).scalar_one()
+    base = (
+        select(func.count())
+        .select_from(WaMensaje)
+        .where(WaMensaje.autor == "agente", WaMensaje.tipo == "text", WaMensaje.uso.is_not(None))
+    )
+    en_chat = (
+        await db.execute(
+            base.where(
+                WaMensaje.conversacion_id == conv.id,
+                WaMensaje.created_at >= ahora - timedelta(hours=1),
+            )
+        )
+    ).scalar_one()
     if en_chat >= MAX_POR_CHAT_HORA:
         return f"Este chat ya llevó {en_chat} respuestas del agente en la última hora."
     hoy = ahora.replace(hour=0, minute=0, second=0, microsecond=0)
-    total = (await db.execute(base.where(WaMensaje.created_at >= hoy,
-                                         ~WaConversacion.telefono.startswith("sim"))
-                              .join(WaConversacion, WaConversacion.id == WaMensaje.conversacion_id))).scalar_one()
+    total = (
+        await db.execute(
+            base.where(
+                WaMensaje.created_at >= hoy, ~WaConversacion.telefono.startswith("sim")
+            ).join(WaConversacion, WaConversacion.id == WaMensaje.conversacion_id)
+        )
+    ).scalar_one()
     if total >= MAX_POR_DIA:
         return f"El agente llegó al tope de {MAX_POR_DIA} respuestas de hoy."
     return None
@@ -1540,15 +2157,20 @@ BILLETES = {20_000, 50_000, 100_000, 200_000}
 
 def _a_pesos(crudo: str, es_mil: bool) -> int:
     n = int(re.sub(r"\D", "", crudo))
-    return n * 1000 if es_mil and n < 1000 else n  # "15 mil" = 15.000; "75.000 mil" (así escribe Diego) = 75.000
+    return (
+        n * 1000 if es_mil and n < 1000 else n
+    )  # "15 mil" = 15.000; "75.000 mil" (así escribe Diego) = 75.000
 
 
 def montos(texto: str) -> set[int]:
     return {n for n, _ in _montos_con_contexto(texto)}
 
 
-_ES_CUENTA = re.compile(r"total|en total|ser[ií]an|son |suma|con (el )?domi|domicilio|devuelta|vueltas|cambio|"
-                        r"\bx\s?\d|\d\s?x\b|cada uno|unidades|bultos", re.I)
+_ES_CUENTA = re.compile(
+    r"total|en total|ser[ií]an|son |suma|con (el )?domi|domicilio|devuelta|vueltas|cambio|"
+    r"\bx\s?\d|\d\s?x\b|cada uno|unidades|bultos",
+    re.I,
+)
 
 
 def _montos_con_contexto(texto: str) -> list[tuple[int, str]]:
@@ -1557,7 +2179,7 @@ def _montos_con_contexto(texto: str) -> list[tuple[int, str]]:
         n = _a_pesos(m.group(1), False) if m.group(1) else _a_pesos(m.group(2), True)
         if n >= 500:
             linea_ini = texto.rfind("\n", 0, m.start()) + 1
-            out.append((n, texto[max(linea_ini, m.start() - 60):m.end() + 20]))
+            out.append((n, texto[max(linea_ini, m.start() - 60) : m.end() + 20]))
     return out
 
 
@@ -1584,7 +2206,9 @@ def montos_sin_respaldo(respuesta: str, fuentes: list[str]) -> list[int]:
             continue
         # Una cifra que no está tal cual en los datos solo vale si es una CUENTA dicha como
         # cuenta (total, con domicilio, devuelta…). Un "te lo dejo en…" o un descuento, no.
-        if not _ES_CUENTA.search(cerca) or re.search(r"descuent|te lo dejo|rebaj|promo", cerca, re.I):
+        if not _ES_CUENTA.search(cerca) or re.search(
+            r"descuent|te lo dejo|rebaj|promo", cerca, re.I
+        ):
             sueltos.append(x)
             continue
         # un total: hasta 4 productos distintos, hasta 6 unidades de cada uno (+ domicilio)
@@ -1643,7 +2267,9 @@ def _productos_de(fuentes: list[str]) -> list[tuple[str, int]]:
             if isinstance(j.get(k), list):
                 items += [x for x in j[k] if isinstance(x, dict)]
         for x in items:
-            precio = montos(str(x.get("precio") or "")) or ({int(x["precio"])} if isinstance(x.get("precio"), (int, float)) else set())
+            precio = montos(str(x.get("precio") or "")) or (
+                {int(x["precio"])} if isinstance(x.get("precio"), int | float) else set()
+            )
             if x.get("nombre") and precio:
                 out.append((x["nombre"], next(iter(precio))))
     return out
@@ -1664,8 +2290,15 @@ def presentaciones_cruzadas(respuesta: str, fuentes: list[str]) -> list[str]:
                 malos.append(f"{linea.strip()[:120]} (con ese precio solo está: {cand[0]})")
                 continue
             low = linea.lower()
-            if ("gato" in low and "perro" not in low and all("perro" in n.lower() and "gato" not in n.lower() for n in cand)) or \
-               ("perro" in low and "gato" not in low and all("gato" in n.lower() and "perro" not in n.lower() for n in cand)):
+            if (
+                "gato" in low
+                and "perro" not in low
+                and all("perro" in n.lower() and "gato" not in n.lower() for n in cand)
+            ) or (
+                "perro" in low
+                and "gato" not in low
+                and all("gato" in n.lower() and "perro" not in n.lower() for n in cand)
+            ):
                 malos.append(f"{linea.strip()[:120]} (ese precio es de: {cand[0]}, otra especie)")
     return malos
 
@@ -1678,22 +2311,35 @@ def _pedido_reciente(conv: WaConversacion) -> bool:
         return False
 
 
-_DICE_PEDIDO_HECHO = re.compile(r"(ya )?qued[oó] (tu|el) pedido|pedido qued[oó] anotado|qued[oó] anotado|pedido (qued[oó] )?(creado|registrado|confirmado|listo)|"
-                                r"ya (registr|cre)[eé] (tu|el) pedido", re.I)
-_DICE_CITA_HECHA = re.compile(r"(ya )?qued[oó] (agendad|apartad|reservad)|cita (qued[oó] )?(agendada|apartada|reservada|confirmada)", re.I)
-_PROMETE_EQUIPO = re.compile(r"(ya )?(le |te )?pas[eé] (tu|la|el|esto)|el equipo te (confirma|escribe|responde|contacta)|"
-                             r"te confirmamos|lo consulto con el equipo|le consulto al equipo|"
-                             r"(ya )?te confirmo|d[eé]jame (te |lo )?(confirm|revis)|te escribo apenas|te aviso apenas", re.I)
+_DICE_PEDIDO_HECHO = re.compile(
+    r"(ya )?qued[oó] (tu|el) pedido|pedido qued[oó] anotado|qued[oó] anotado|pedido (qued[oó] )?(creado|registrado|confirmado|listo)|"
+    r"ya (registr|cre)[eé] (tu|el) pedido",
+    re.I,
+)
+_DICE_CITA_HECHA = re.compile(
+    r"(ya )?qued[oó] (agendad|apartad|reservad)|cita (qued[oó] )?(agendada|apartada|reservada|confirmada)",
+    re.I,
+)
+_PROMETE_EQUIPO = re.compile(
+    r"(ya )?(le |te )?pas[eé] (tu|la|el|esto)|el equipo te (confirma|escribe|responde|contacta)|"
+    r"te confirmamos|lo consulto con el equipo|le consulto al equipo|"
+    r"(ya )?te confirmo|d[eé]jame (te |lo )?(confirm|revis)|te escribo apenas|te aviso apenas",
+    re.I,
+)
 # Lo que delata que escribe un programa (Diego: "que los clientes ojalá nunca detecten que les escribe un agente").
-_SUENA_A_AGENTE = re.compile(r"\bel equipo\b|nuestro equipo|mis compa[ñn]er|le pregunto (a|al)\b|le consulto|consult(o|ar[ée]?) con|"
-                             r"pas[eé]? (tu|la|el) (conversaci|chat|consulta|caso)|le pas[eé] (tu|la|el)|el sistema\b|"
-                             r"no tengo acceso|como (ia|inteligencia artificial|modelo)|\b(con|a) diego\b|\bdiego (te|le|lo)\b|"
-                             r"le ped[ií] a (la tienda|alguien)|dej[eé] tu (consulta|caso|solicitud)|tu caso\b|tu solicitud|"
-                             r"qued[oó] anotad[oa] tu (caso|consulta|solicitud)|\bticket\b|\bescal", re.I)
+_SUENA_A_AGENTE = re.compile(
+    r"\bel equipo\b|nuestro equipo|mis compa[ñn]er|le pregunto (a|al)\b|le consulto|consult(o|ar[ée]?) con|"
+    r"pas[eé]? (tu|la|el) (conversaci|chat|consulta|caso)|le pas[eé] (tu|la|el)|el sistema\b|"
+    r"no tengo acceso|como (ia|inteligencia artificial|modelo)|\b(con|a) diego\b|\bdiego (te|le|lo)\b|"
+    r"le ped[ií] a (la tienda|alguien)|dej[eé] tu (consulta|caso|solicitud)|tu caso\b|tu solicitud|"
+    r"qued[oó] anotad[oa] tu (caso|consulta|solicitud)|\bticket\b|\bescal",
+    re.I,
+)
 
 
-async def responder(db, conv: WaConversacion, enviar: bool, sombra: bool = False,
-                    hasta: datetime | None = None) -> WaMensaje | None:
+async def responder(
+    db, conv: WaConversacion, enviar: bool, sombra: bool = False, hasta: datetime | None = None
+) -> WaMensaje | None:
     """Corre el agente sobre el chat y devuelve el mensaje que contestó (ya guardado).
     Con sombra=True no guarda ni envía nada: devuelve el borrador (sin guardar) y deshace
     cualquier cambio que hayan hecho las herramientas."""
@@ -1703,7 +2349,9 @@ async def responder(db, conv: WaConversacion, enviar: bool, sombra: bool = False
         enviar = False
     if enviar and (motivo := await _sobre_el_tope(db, conv)):
         if not conv.necesita_humano:
-            await t_pasar_a_diego(Turno(db, conv, enviar), f"{motivo} El agente se detuvo en este chat: atiéndelo tú.")
+            await t_pasar_a_diego(
+                Turno(db, conv, enviar), f"{motivo} El agente se detuvo en este chat: atiéndelo tú."
+            )
             await db.commit()
         log.warning("WHATSAPP · tope: %s (%s)", motivo, conv.telefono)
         return None
@@ -1715,39 +2363,84 @@ async def responder(db, conv: WaConversacion, enviar: bool, sombra: bool = False
     cfg = CFG.get()
     sistema = [
         {"type": "text", "text": _prompt_web() if web else cfg.get("prompt") or PROMPT},
-        {"type": "text", "text": "# Lo que Diego te ha enseñado (cúmplelo)\n" + await _reglas(db, cfg.get("reglas") == "diego")
-         + await _saber_txt(db, conv, hasta), "cache_control": {"type": "ephemeral"}},
-        {"type": "text", "text": "\n\n".join([
-            await _momento(db, hasta), "" if web else await pizarra(db, hasta), await _ficha_cliente(db, conv),
-            "Datos de este chat: " + json.dumps({k: v for k, v in (conv.datos or {}).items()
-                                                 if k in ("ubicacion", "ultimo_pedido_id", "celular")}, ensure_ascii=False),
-            _vistos_txt(conv), _pendiente_txt(conv), await _jerga_txt(db, conv),
-            "" if web or cfg.get("huella") is False else await huella_de_angela(db),
-            await _ejemplos_txt(db, conv, mensajes, hasta)])},
+        {
+            "type": "text",
+            "text": "# Lo que Diego te ha enseñado (cúmplelo)\n"
+            + await _reglas(db, cfg.get("reglas") == "diego")
+            + await _saber_txt(db, conv, hasta),
+            "cache_control": {"type": "ephemeral"},
+        },
+        {
+            "type": "text",
+            "text": "\n\n".join(
+                [
+                    await _momento(db, hasta),
+                    "" if web else await pizarra(db, hasta),
+                    await _ficha_cliente(db, conv),
+                    "Datos de este chat: "
+                    + json.dumps(
+                        {
+                            k: v
+                            for k, v in (conv.datos or {}).items()
+                            if k in ("ubicacion", "ultimo_pedido_id", "celular")
+                        },
+                        ensure_ascii=False,
+                    ),
+                    _vistos_txt(conv),
+                    _pendiente_txt(conv),
+                    await _jerga_txt(db, conv),
+                    "" if web or cfg.get("huella") is False else await huella_de_angela(db),
+                    await _ejemplos_txt(db, conv, mensajes, hasta),
+                ]
+            ),
+        },
     ]
     t = Turno(db, conv, enviar, sombra)
     cliente = _cliente_claude()
-    uso = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "vueltas": 0, "herramientas": [], "trazas": []}
+    uso = {
+        "input": 0,
+        "output": 0,
+        "cache_read": 0,
+        "cache_write": 0,
+        "vueltas": 0,
+        "herramientas": [],
+        "trazas": [],
+    }
     respuesta_txt = ""
     vistas: set[str] = set()
     # Guardia de cifras: todo lo que el agente responda se coteja con lo que sí sabe.
     fuentes = [b["text"] for b in sistema] + [
-        x.get("text", "") for mm in mensajes for x in (mm["content"] if isinstance(mm["content"], list) else [])
-        if isinstance(x, dict)]
+        x.get("text", "")
+        for mm in mensajes
+        for x in (mm["content"] if isinstance(mm["content"], list) else [])
+        if isinstance(x, dict)
+    ]
     reintento_guardia = False
     for _ in range(MAX_VUELTAS + 1):
         try:
             r = await cliente.messages.create(
-                model=cfg.get("modelo") or MODELO, max_tokens=4000, system=sistema,
-                tools=_herramientas_web() if web else HERRAMIENTAS, messages=mensajes,
-                thinking={"type": "adaptive"}, output_config={"effort": cfg.get("esfuerzo") or ESFUERZO},
+                model=cfg.get("modelo") or MODELO,
+                max_tokens=4000,
+                system=sistema,
+                tools=_herramientas_web() if web else HERRAMIENTAS,
+                messages=mensajes,
+                thinking={"type": "adaptive"},
+                output_config={"effort": cfg.get("esfuerzo") or ESFUERZO},
             )
         except anthropic.APIStatusError as exc:
             log.error("WHATSAPP · Claude %s: %s", exc.status_code, exc.message)
             raise
         uso["vueltas"] += 1
-        await uso_ia.anotar("sombra" if sombra else "simulador" if conv.telefono.startswith("sim") else ("don_bigotes" if web else "agente"),
-                            cfg.get("modelo") or MODELO, r.usage, conv.id)
+        await uso_ia.anotar(
+            "sombra"
+            if sombra
+            else "simulador"
+            if conv.telefono.startswith("sim")
+            else ("don_bigotes" if web else "agente"),
+            cfg.get("modelo") or MODELO,
+            r.usage,
+            conv.id,
+        )
         uso["input"] += r.usage.input_tokens
         uso["output"] += r.usage.output_tokens
         uso["cache_read"] += r.usage.cache_read_input_tokens or 0
@@ -1762,39 +2455,82 @@ async def responder(db, conv: WaConversacion, enviar: bool, sombra: bool = False
             sueltos = montos_sin_respaldo(respuesta_txt, fuentes)
             cruzados = presentaciones_cruzadas(respuesta_txt, fuentes)
             # Decir que el pedido o la cita quedaron hechos sin haberlos creado es prometer lo que no existe.
-            if _DICE_PEDIDO_HECHO.search(respuesta_txt) and "crear_pedido" not in uso["herramientas"] \
-                    and "pasar_a_diego" not in uso["herramientas"] \
-                    and not _pedido_reciente(conv):
-                cruzados.append("dice que el pedido quedó hecho, pero NO llamaste crear_pedido: el pedido no existe")
+            if (
+                _DICE_PEDIDO_HECHO.search(respuesta_txt)
+                and "crear_pedido" not in uso["herramientas"]
+                and "pasar_a_diego" not in uso["herramientas"]
+                and not _pedido_reciente(conv)
+            ):
+                cruzados.append(
+                    "dice que el pedido quedó hecho, pero NO llamaste crear_pedido: el pedido no existe"
+                )
             if not web and (m_ag := _SUENA_A_AGENTE.search(respuesta_txt)):
-                cruzados.append(f"dice «{m_ag.group(0)}», y eso delata que no le escribe una persona: habla en primera "
-                                "persona («déjame lo reviso y ya te confirmo») sin mencionar a nadie más")
-            if _DICE_CITA_HECHA.search(respuesta_txt) and "agendar_peluqueria" not in uso["herramientas"]:
-                cruzados.append("dice que la cita quedó agendada, pero NO llamaste agendar_peluqueria: la cita no existe")
+                cruzados.append(
+                    f"dice «{m_ag.group(0)}», y eso delata que no le escribe una persona: habla en primera "
+                    "persona («déjame lo reviso y ya te confirmo») sin mencionar a nadie más"
+                )
+            if (
+                _DICE_CITA_HECHA.search(respuesta_txt)
+                and "agendar_peluqueria" not in uso["herramientas"]
+            ):
+                cruzados.append(
+                    "dice que la cita quedó agendada, pero NO llamaste agendar_peluqueria: la cita no existe"
+                )
             if (sueltos or cruzados) and not reintento_guardia:
                 reintento_guardia = True
-                uso["trazas"].append({"h": "guardia_cifras", "in": {"respuesta": respuesta_txt[:1500]},
-                                      "out": f"sin respaldo: {sueltos} · cruzados: {cruzados}"})
+                uso["trazas"].append(
+                    {
+                        "h": "guardia_cifras",
+                        "in": {"respuesta": respuesta_txt[:1500]},
+                        "out": f"sin respaldo: {sueltos} · cruzados: {cruzados}",
+                    }
+                )
                 problemas = []
                 if sueltos:
-                    problemas.append("menciona " + ", ".join(_pesos(x) for x in sueltos)
-                                     + ", y esa cifra no aparece en ningún dato de las herramientas, de la ficha ni del chat")
+                    problemas.append(
+                        "menciona "
+                        + ", ".join(_pesos(x) for x in sueltos)
+                        + ", y esa cifra no aparece en ningún dato de las herramientas, de la ficha ni del chat"
+                    )
                 if cruzados:
                     problemas.append("tiene esto que no es cierto: " + "; ".join(cruzados))
-                mensajes.append({"role": "user", "content": [{"type": "text", "text": (
-                    "[VERIFICACIÓN AUTOMÁTICA, el cliente no ve esto] Tu respuesta " + " y ".join(problemas) + ". "
-                    "No inventes. Reescribe la respuesta usando solo valores que salieron de las herramientas, con el "
-                    "nombre EXACTO del producto como lo dio la herramienta (consulta otra vez si hace falta). Si no tienes "
-                    "el dato, dile al cliente \"déjame lo reviso y ya te confirmo\" y usa pasar_a_diego.")}]})
+                mensajes.append(
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": (
+                                    "[VERIFICACIÓN AUTOMÁTICA, el cliente no ve esto] Tu respuesta "
+                                    + " y ".join(problemas)
+                                    + ". "
+                                    "No inventes. Reescribe la respuesta usando solo valores que salieron de las herramientas, con el "
+                                    "nombre EXACTO del producto como lo dio la herramienta (consulta otra vez si hace falta). Si no tienes "
+                                    'el dato, dile al cliente "déjame lo reviso y ya te confirmo" y usa pasar_a_diego.'
+                                ),
+                            }
+                        ],
+                    }
+                )
                 respuesta_txt = ""
                 continue
             if cruzados and not sueltos:
                 sueltos = sorted({x for c in cruzados for x in montos(c.split(" (")[0])}) or [0]
             if sueltos:
-                uso["trazas"].append({"h": "guardia_cifras", "in": {"respuesta": respuesta_txt[:1500]}, "out": f"BLOQUEADA: {sueltos}"})
+                uso["trazas"].append(
+                    {
+                        "h": "guardia_cifras",
+                        "in": {"respuesta": respuesta_txt[:1500]},
+                        "out": f"BLOQUEADA: {sueltos}",
+                    }
+                )
                 if not conv.necesita_humano:
-                    await t_pasar_a_diego(t, "El agente iba a decir algo que no está en el sistema ("
-                                          + "; ".join([_pesos(x) for x in sueltos if x] + cruzados)[:400] + "). Se frenó: confírmale tú.")
+                    await t_pasar_a_diego(
+                        t,
+                        "El agente iba a decir algo que no está en el sistema ("
+                        + "; ".join([_pesos(x) for x in sueltos if x] + cruzados)[:400]
+                        + "). Se frenó: confírmale tú.",
+                    )
                 respuesta_txt = "Déjame lo reviso bien y ya te confirmo 💛"
             break
         resultados = []
@@ -1803,47 +2539,87 @@ async def responder(db, conv: WaConversacion, enviar: bool, sombra: bool = False
             fn = EJECUTAR.get(b.name)
             firma = b.name + json.dumps(b.input or {}, sort_keys=True, ensure_ascii=False)
             if firma in vistas:
-                resultados.append({"type": "tool_result", "tool_use_id": b.id, "is_error": True,
-                                   "content": "Ya hiciste exactamente esto en este turno y tienes el resultado arriba. "
-                                              "No lo repitas: responde al cliente con lo que tienes, o usa pasar_a_diego."})
+                resultados.append(
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": b.id,
+                        "is_error": True,
+                        "content": "Ya hiciste exactamente esto en este turno y tienes el resultado arriba. "
+                        "No lo repitas: responde al cliente con lo que tienes, o usa pasar_a_diego.",
+                    }
+                )
                 continue
             vistas.add(firma)
             try:
-                salida = await fn(t, **(b.input or {})) if fn else {"error": "herramienta desconocida"}
+                salida = (
+                    await fn(t, **(b.input or {})) if fn else {"error": "herramienta desconocida"}
+                )
                 contenido = json.dumps(salida, ensure_ascii=False, default=str)
                 fuentes.append(contenido)
-                resultados.append({"type": "tool_result", "tool_use_id": b.id, "content": contenido})
+                resultados.append(
+                    {"type": "tool_result", "tool_use_id": b.id, "content": contenido}
+                )
                 uso["trazas"].append({"h": b.name, "in": b.input, "out": contenido[:6000]})
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 log.exception("WHATSAPP · falló la herramienta %s", b.name)
                 await db.rollback()
-                resultados.append({"type": "tool_result", "tool_use_id": b.id, "is_error": True,
-                                   "content": f"Falló: {exc}. Si no puedes seguir, usa pasar_a_diego."})
+                resultados.append(
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": b.id,
+                        "is_error": True,
+                        "content": f"Falló: {exc}. Si no puedes seguir, usa pasar_a_diego.",
+                    }
+                )
         mensajes.append({"role": "user", "content": resultados})
 
     if not respuesta_txt:
         # Sin respuesta (se agotaron las vueltas o un rechazo): nunca dejar al cliente en visto.
         if not conv.necesita_humano:
-            await t_pasar_a_diego(t, "El agente no logró armar una respuesta para este chat. Míralo.")
+            await t_pasar_a_diego(
+                t, "El agente no logró armar una respuesta para este chat. Míralo."
+            )
         respuesta_txt = "Dame un momento y ya te confirmo 💛"
 
     # Prometió que el equipo le confirma pero no lo pasó: el cliente quedaría esperando a
     # nadie. Se pasa solo, con lo que el agente dijo.
-    ya_avisa = {"pasar_a_diego", "crear_pedido", "agendar_peluqueria"} & set(uso["herramientas"])  # esas ya avisan al admin
+    ya_avisa = {"pasar_a_diego", "crear_pedido", "agendar_peluqueria"} & set(
+        uso["herramientas"]
+    )  # esas ya avisan al admin
     if _PROMETE_EQUIPO.search(respuesta_txt) and not ya_avisa and not conv.necesita_humano:
-        ultimo_cliente = next((x.get("text", "") for mm in reversed(mensajes) if mm["role"] == "user"
-                               for x in (mm["content"] if isinstance(mm["content"], list) else [])
-                               if isinstance(x, dict) and x.get("type") == "text" and not x.get("text", "").startswith("[VERIFICACIÓN")), "")
-        await t_pasar_a_diego(t, f"El agente le dijo al cliente que ya le confirma. Cliente: «{ultimo_cliente[:200]}»")
-        uso["trazas"].append({"h": "guardia_promesa", "in": {}, "out": "pasado al equipo automáticamente"})
+        ultimo_cliente = next(
+            (
+                x.get("text", "")
+                for mm in reversed(mensajes)
+                if mm["role"] == "user"
+                for x in (mm["content"] if isinstance(mm["content"], list) else [])
+                if isinstance(x, dict)
+                and x.get("type") == "text"
+                and not x.get("text", "").startswith("[VERIFICACIÓN")
+            ),
+            "",
+        )
+        await t_pasar_a_diego(
+            t, f"El agente le dijo al cliente que ya le confirma. Cliente: «{ultimo_cliente[:200]}»"
+        )
+        uso["trazas"].append(
+            {"h": "guardia_promesa", "in": {}, "out": "pasado al equipo automáticamente"}
+        )
 
     if sombra:
         uso["fotos"] = t.fotos_enviadas
         uso["paso_a_diego"] = t.paso_a_diego
         conv_id = conv.id  # tras el rollback el objeto queda expirado: se lee antes
         await db.rollback()  # lo que las herramientas tocaron (productos vistos, etc.) no queda
-        return WaMensaje(conversacion_id=conv_id, direccion="out", autor="agente", tipo="text",
-                         texto=respuesta_txt, estado="sombra", uso=uso)
+        return WaMensaje(
+            conversacion_id=conv_id,
+            direccion="out",
+            autor="agente",
+            tipo="text",
+            texto=respuesta_txt,
+            estado="sombra",
+            uso=uso,
+        )
 
     estado, wa_id, error = "retenido", None, None
     if enviar and web:
@@ -1852,11 +2628,20 @@ async def responder(db, conv: WaConversacion, enviar: bool, sombra: bool = False
         try:
             wa_id = await wa.enviar_texto(conv.telefono, respuesta_txt)
             estado = "enviado"
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             estado, error = "fallido", str(exc)[:500]
             log.exception("WHATSAPP · no salió la respuesta a %s", conv.telefono)
-    m = WaMensaje(conversacion_id=conv.id, wa_id=wa_id, direccion="out", autor="agente", tipo="text",
-                  texto=respuesta_txt, estado=estado, error=error, uso=uso)
+    m = WaMensaje(
+        conversacion_id=conv.id,
+        wa_id=wa_id,
+        direccion="out",
+        autor="agente",
+        tipo="text",
+        texto=respuesta_txt,
+        estado=estado,
+        error=error,
+        uso=uso,
+    )
     db.add(m)
     conv.ultimo_mensaje_at = datetime.now(TZ)
     await db.commit()
@@ -1877,21 +2662,38 @@ async def transcribir(db, m: WaMensaje) -> None:
     try:
         audio, _ = await wa.descargar_media(m.media["id"])
         proc = await asyncio.create_subprocess_exec(
-            "ffmpeg", "-loglevel", "error", "-i", "pipe:0", "-ar", "16000", "-ac", "1", "-f", "wav", "pipe:1",
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            "ffmpeg",
+            "-loglevel",
+            "error",
+            "-i",
+            "pipe:0",
+            "-ar",
+            "16000",
+            "-ac",
+            "1",
+            "-f",
+            "wav",
+            "pipe:1",
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
         wav, err = await asyncio.wait_for(proc.communicate(audio), timeout=60)
         if proc.returncode != 0:
             raise RuntimeError(err.decode()[:200])
         async with httpx.AsyncClient(timeout=120) as c:
-            r = await c.post(WHISPER_URL, files={"file": ("audio.wav", wav, "audio/wav")},
-                             data={"response_format": "json", "language": "es"})
+            r = await c.post(
+                WHISPER_URL,
+                files={"file": ("audio.wav", wav, "audio/wav")},
+                data={"response_format": "json", "language": "es"},
+            )
             r.raise_for_status()
         texto = (r.json().get("text") or "").strip()
         if texto:
             m.texto = texto[:4000]
             m.media = {**m.media, "transcrito": True}
             await db.commit()
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.exception("WHATSAPP · no se pudo transcribir la nota de voz %s", m.id)
 
 
@@ -1899,14 +2701,22 @@ async def atender(conv_id: uuid.UUID, mensaje_id: uuid.UUID) -> None:
     """Se lanza por cada mensaje que entra. Espera, y solo el ÚLTIMO mensaje contesta."""
     await asyncio.sleep(ESPERA_SEGUNDOS)
     async with AsyncSessionLocal() as db:
-        ultimo = (await db.execute(
-            select(WaMensaje.id).where(WaMensaje.conversacion_id == conv_id, WaMensaje.direccion == "in")
-            .order_by(WaMensaje.created_at.desc()).limit(1))).scalar_one_or_none()
+        ultimo = (
+            await db.execute(
+                select(WaMensaje.id)
+                .where(WaMensaje.conversacion_id == conv_id, WaMensaje.direccion == "in")
+                .order_by(WaMensaje.created_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
         if ultimo != mensaje_id:
             return  # llegó otro mensaje después: ese contesta
         # Un solo turno por chat a la vez, aunque haya 4 workers.
-        lock = (await db.execute(text("SELECT pg_try_advisory_xact_lock(hashtext(:k))"),
-                                 {"k": f"wa:{conv_id}"})).scalar()
+        lock = (
+            await db.execute(
+                text("SELECT pg_try_advisory_xact_lock(hashtext(:k))"), {"k": f"wa:{conv_id}"}
+            )
+        ).scalar()
         if not lock:
             return
         conv = await db.get(WaConversacion, conv_id)
@@ -1916,28 +2726,48 @@ async def atender(conv_id: uuid.UUID, mensaje_id: uuid.UUID) -> None:
         ahora = datetime.now(TZ)
         if conv.modo == "humano" or (conv.pausado_hasta and conv.pausado_hasta > ahora):
             return
-        if (conv.datos or {}).get("tipo", "cliente") != "cliente" or (conv.datos or {}).get("parece_proveedor"):
+        if (conv.datos or {}).get("tipo", "cliente") != "cliente" or (conv.datos or {}).get(
+            "parece_proveedor"
+        ):
             return  # proveedor, equipo o personal: eso lo maneja Diego
         try:
             # Las notas de voz de este turno se transcriben antes de pensar la respuesta.
-            for audio in (await db.execute(select(WaMensaje).where(
-                    WaMensaje.conversacion_id == conv_id, WaMensaje.tipo == "audio",
-                    WaMensaje.texto.is_(None)).order_by(WaMensaje.created_at.desc()).limit(3))).scalars().all():
+            for audio in (
+                (
+                    await db.execute(
+                        select(WaMensaje)
+                        .where(
+                            WaMensaje.conversacion_id == conv_id,
+                            WaMensaje.tipo == "audio",
+                            WaMensaje.texto.is_(None),
+                        )
+                        .order_by(WaMensaje.created_at.desc())
+                        .limit(3)
+                    )
+                )
+                .scalars()
+                .all()
+            ):
                 await transcribir(db, audio)
             entrante = await db.get(WaMensaje, mensaje_id)
             if entrante and entrante.wa_id:
                 await wa.marcar_leido(entrante.wa_id)
             await responder(db, conv, enviar=True)
-        except Exception:  # noqa: BLE001
+        except Exception:
             log.exception("WHATSAPP · el agente falló en %s", conv.telefono)
             await db.rollback()
             conv = await db.get(WaConversacion, conv_id)
             from app.api.v1.portal_notifications import notify_admins
+
             conv.necesita_humano = True
             conv.motivo_humano = "El agente tuvo un error técnico y no contestó. Responde tú."
-            await notify_admins(db, notif_type="whatsapp_handoff",
-                                title=f"⚠️ WhatsApp sin responder: {conv.nombre_perfil or conv.telefono}",
-                                body=conv.motivo_humano, data={"conversacion_id": str(conv.id)})
+            await notify_admins(
+                db,
+                notif_type="whatsapp_handoff",
+                title=f"⚠️ WhatsApp sin responder: {conv.nombre_perfil or conv.telefono}",
+                body=conv.motivo_humano,
+                data={"conversacion_id": str(conv.id)},
+            )
             await db.commit()
 
 
@@ -1976,30 +2806,54 @@ Responde SOLO con JSON: {"reglas": ["...", "..."]}"""
 async def aprender(db, texto: str, creada_por: str) -> list[str]:
     """Propone reglas a partir de conversaciones. Las guarda PAUSADAS (Diego las aprueba)."""
     actuales = await _reglas(db)
-    propuestas = (await db.execute(select(WaRegla.texto).where(WaRegla.activa.is_(False)))).scalars().all()
+    propuestas = (
+        (await db.execute(select(WaRegla.texto).where(WaRegla.activa.is_(False)))).scalars().all()
+    )
     if propuestas:
-        actuales += "\n\nPropuestas que ya están esperando aprobación (no las repitas):\n" + "\n".join(f"- {x}" for x in propuestas)
+        actuales += (
+            "\n\nPropuestas que ya están esperando aprobación (no las repitas):\n"
+            + "\n".join(f"- {x}" for x in propuestas)
+        )
     cliente = _cliente_claude()
     r = await cliente.messages.create(
-        model=MODELO, max_tokens=8000, thinking={"type": "adaptive"}, output_config={"effort": "high"},
+        model=MODELO,
+        max_tokens=8000,
+        thinking={"type": "adaptive"},
+        output_config={"effort": "high"},
         system=PROMPT_APRENDER,
-        messages=[{"role": "user", "content": f"Reglas actuales:\n{actuales}\n\nConversaciones:\n{texto[:300000]}"}],
+        messages=[
+            {
+                "role": "user",
+                "content": f"Reglas actuales:\n{actuales}\n\nConversaciones:\n{texto[:300000]}",
+            }
+        ],
     )
     await uso_ia.anotar("aprender", MODELO, r.usage)
     crudo = "".join(b.text for b in r.content if b.type == "text")
     from app.services.claude import a_json
 
     try:
-        reglas = [x.strip() for x in a_json(crudo).get("reglas", []) if isinstance(x, str) and len(x.strip()) > 8][:15]
-    except Exception:  # noqa: BLE001
+        reglas = [
+            x.strip()
+            for x in a_json(crudo).get("reglas", [])
+            if isinstance(x, str) and len(x.strip()) > 8
+        ][:15]
+    except Exception:
         log.error("APRENDER · respuesta no es JSON: %s", crudo[:300])
         return []
     activas = 0
     for t in reglas:
         ok, motivo = await validar_regla(db, t)
         activas += ok
-        db.add(WaRegla(texto=t[:1000], activa=ok,
-                       creada_por=(f"{creada_por} · aprendida sola" if ok else f"{creada_por} · frenada: {motivo}")[:160]))
+        db.add(
+            WaRegla(
+                texto=t[:1000],
+                activa=ok,
+                creada_por=(
+                    f"{creada_por} · aprendida sola" if ok else f"{creada_por} · frenada: {motivo}"
+                )[:160],
+            )
+        )
     await db.commit()
     log.info("APRENDER · %s reglas, %s activadas solas · uso %s", len(reglas), activas, r.usage)
     return reglas
@@ -2009,7 +2863,9 @@ async def aprender(db, texto: str, creada_por: str) -> list[str]:
 _REGLA_PROHIBIDA = re.compile(
     r"\$\s?\d|\d{1,3}\.\d{3}\b|\d+\s*mil\b|hoy no hay|no hay (stock|existencia)|solo queda|qued[ao]n? \d|"
     r"llega (hoy|mañana|el)|hora estimada|en \d+ (min|hora)|di(le|ga)? que (está|esta) agotad|\bel equipo\b|"
-    r"consult(a|e|ar) (con|al) equipo|descuento de \d|\d+ ?%", re.I)
+    r"consult(a|e|ar) (con|al) equipo|descuento de \d|\d+ ?%",
+    re.I,
+)
 
 PROMPT_VALIDAR = """Eres el control de calidad del entrenamiento de Angela, quien atiende el WhatsApp de una tienda de mascotas. Te llega UNA regla que el agente aprendió leyendo cómo responde Diego (el dueño). Decide si se puede activar sola.
 
@@ -2043,20 +2899,38 @@ Responde SOLO con JSON: {{"reglas": ["...", "..."]}}"""
 
 
 async def _reglas_de_diego(db) -> str:
-    filas = (await db.execute(select(WaRegla).where(WaRegla.activa.is_(True)).order_by(WaRegla.created_at))).scalars().all()
+    filas = (
+        (
+            await db.execute(
+                select(WaRegla).where(WaRegla.activa.is_(True)).order_by(WaRegla.created_at)
+            )
+        )
+        .scalars()
+        .all()
+    )
     return "\n".join(f"- {r.texto}" for r in filas if _es_de_diego(r)) or "(ninguna)"
 
 
 def _es_de_diego(r: WaRegla) -> bool:
     """Lo que escribió Diego (a mano, corrigiendo o en la sombra) nunca se fusiona ni se toca."""
     cp = (r.creada_por or "").lower()
-    return not any(k in cp for k in ("aprendida sola", "esponja", "aprendizaje", "fusión de reglas"))
+    return not any(
+        k in cp for k in ("aprendida sola", "esponja", "aprendizaje", "fusión de reglas")
+    )
 
 
 async def consolidar_reglas(db, minimo: int = 150) -> int:
     """Cuando las reglas APRENDIDAS SOLAS pasan de `minimo`, se fusionan (una vez al día).
     Las de Diego no se tocan. Las originales quedan como "fusionada" (se pueden reactivar)."""
-    activas = (await db.execute(select(WaRegla).where(WaRegla.activa.is_(True)).order_by(WaRegla.created_at))).scalars().all()
+    activas = (
+        (
+            await db.execute(
+                select(WaRegla).where(WaRegla.activa.is_(True)).order_by(WaRegla.created_at)
+            )
+        )
+        .scalars()
+        .all()
+    )
     diego = [r for r in activas if _es_de_diego(r)]
     solas = [r for r in activas if not _es_de_diego(r)]
     if len(solas) <= minimo:
@@ -2064,14 +2938,25 @@ async def consolidar_reglas(db, minimo: int = 150) -> int:
     from app.services.claude import a_json
 
     r = await _cliente_claude().messages.create(
-        model=MODELO, max_tokens=24000, thinking={"type": "adaptive"}, output_config={"effort": "medium"},
-        system=PROMPT_CONSOLIDAR.format(diego="\n".join(f"- {x.texto}" for x in diego) or "(ninguna)"),
-        messages=[{"role": "user", "content": "\n".join(f"- {x.texto}" for x in solas)}])
+        model=MODELO,
+        max_tokens=24000,
+        thinking={"type": "adaptive"},
+        output_config={"effort": "medium"},
+        system=PROMPT_CONSOLIDAR.format(
+            diego="\n".join(f"- {x.texto}" for x in diego) or "(ninguna)"
+        ),
+        messages=[{"role": "user", "content": "\n".join(f"- {x.texto}" for x in solas)}],
+    )
     await uso_ia.anotar("aprender", MODELO, r.usage)
     try:
-        nuevas = [x.strip() for x in a_json("".join(b.text for b in r.content if b.type == "text")).get("reglas", [])
-                  if isinstance(x, str) and len(x.strip()) > 8 and not _REGLA_PROHIBIDA.search(x)]
-    except Exception:  # noqa: BLE001  (respuesta cortada o vacía: no se toca nada)
+        nuevas = [
+            x.strip()
+            for x in a_json("".join(b.text for b in r.content if b.type == "text")).get(
+                "reglas", []
+            )
+            if isinstance(x, str) and len(x.strip()) > 8 and not _REGLA_PROHIBIDA.search(x)
+        ]
+    except Exception:
         log.error("APRENDER · la fusión no devolvió JSON (stop=%s): no se aplica", r.stop_reason)
         return 0
     if len(nuevas) < 5:
@@ -2085,10 +2970,24 @@ async def consolidar_reglas(db, minimo: int = 150) -> int:
     for t in nuevas[:30]:
         ok, motivo = await validar_regla(db, t)  # cada regla fusionada vuelve a pasar el filtro
         buenas += ok
-        db.add(WaRegla(texto=t[:1000], activa=ok,
-                       creada_por=(f"fusión de reglas {hoy} · aprendida sola" if ok else f"fusión {hoy} · frenada: {motivo}")[:160]))
+        db.add(
+            WaRegla(
+                texto=t[:1000],
+                activa=ok,
+                creada_por=(
+                    f"fusión de reglas {hoy} · aprendida sola"
+                    if ok
+                    else f"fusión {hoy} · frenada: {motivo}"
+                )[:160],
+            )
+        )
     await db.commit()
-    log.info("APRENDER · %s reglas aprendidas fusionadas en %s (%s activas)", len(solas), len(nuevas), buenas)
+    log.info(
+        "APRENDER · %s reglas aprendidas fusionadas en %s (%s activas)",
+        len(solas),
+        len(nuevas),
+        buenas,
+    )
     return buenas
 
 
@@ -2097,15 +2996,26 @@ async def nota_a_regla(db, nota: str, borrador: str = "") -> str:
     una regla clara para Angela, sin cambiarle el sentido."""
     try:
         r = await _cliente_claude().messages.create(
-            model=MODELO, max_tokens=1500, thinking={"type": "adaptive"}, output_config={"effort": "low"},
-            system=("Convierte la corrección que Diego (dueño de una tienda de mascotas) escribió rápido sobre una respuesta "
-                    "de Angela (quien atiende su WhatsApp) en UNA regla clara, en segunda persona, para Angela. No cambies el "
-                    "sentido, no agregues nada, corrige la ortografía. Sin precios. Responde solo con la regla."),
-            messages=[{"role": "user", "content": f"Lo que Angela iba a decir: {borrador[:800]}\n\nCorrección de Diego: {nota}"}])
+            model=MODELO,
+            max_tokens=1500,
+            thinking={"type": "adaptive"},
+            output_config={"effort": "low"},
+            system=(
+                "Convierte la corrección que Diego (dueño de una tienda de mascotas) escribió rápido sobre una respuesta "
+                "de Angela (quien atiende su WhatsApp) en UNA regla clara, en segunda persona, para Angela. No cambies el "
+                "sentido, no agregues nada, corrige la ortografía. Sin precios. Responde solo con la regla."
+            ),
+            messages=[
+                {
+                    "role": "user",
+                    "content": f"Lo que Angela iba a decir: {borrador[:800]}\n\nCorrección de Diego: {nota}",
+                }
+            ],
+        )
         await uso_ia.anotar("aprender", MODELO, r.usage)
         t = "".join(b.text for b in r.content if b.type == "text").strip().strip('"')
         return t if len(t) > 8 else nota.strip()
-    except Exception:  # noqa: BLE001
+    except Exception:
         return nota.strip()
 
 
@@ -2117,13 +3027,17 @@ async def validar_regla(db, regla: str) -> tuple[bool, str]:
 
     try:
         r = await _cliente_claude().messages.create(
-            model=MODELO, max_tokens=2000, thinking={"type": "adaptive"}, output_config={"effort": "low"},
+            model=MODELO,
+            max_tokens=2000,
+            thinking={"type": "adaptive"},
+            output_config={"effort": "low"},
             system=PROMPT_VALIDAR.format(activas=await _reglas_de_diego(db)),
-            messages=[{"role": "user", "content": regla}])
+            messages=[{"role": "user", "content": regla}],
+        )
         await uso_ia.anotar("validar_regla", MODELO, r.usage)
         j = a_json("".join(b.text for b in r.content if b.type == "text"))
         return bool(j.get("activar")), (j.get("motivo") or "")[:80]
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.exception("APRENDER · no se pudo validar una regla")
         return False, "no se pudo validar"
 
@@ -2131,17 +3045,37 @@ async def validar_regla(db, regla: str) -> tuple[bool, str]:
 async def texto_de_la_bandeja(db, dias: int = 7) -> str:
     """Los chats de WhatsApp de los últimos días donde Diego contestó (celular o admin)."""
     desde = datetime.now(TZ) - timedelta(days=dias)
-    ids = (await db.execute(select(WaMensaje.conversacion_id).where(
-        WaMensaje.autor.in_(("diego", "admin")), WaMensaje.created_at >= desde).distinct())).scalars().all()
+    ids = (
+        (
+            await db.execute(
+                select(WaMensaje.conversacion_id)
+                .where(WaMensaje.autor.in_(("diego", "admin")), WaMensaje.created_at >= desde)
+                .distinct()
+            )
+        )
+        .scalars()
+        .all()
+    )
     partes = []
     for cid in ids:
         conv = await db.get(WaConversacion, cid)
         if conv is None or (conv.datos or {}).get("tipo", "cliente") != "cliente":
             continue  # proveedores y equipo no enseñan a vender
-        msjs = (await db.execute(select(WaMensaje).where(
-            WaMensaje.conversacion_id == cid, WaMensaje.created_at >= desde)
-            .order_by(WaMensaje.created_at))).scalars().all()
-        lineas = [f"{'CLIENTE' if m.direccion == 'in' else ('ANGELA REAL' if m.autor in ('diego', 'admin') else 'AGENTE')}: "
-                  f"{m.texto or '[' + m.tipo + ']'}" for m in msjs]
+        msjs = (
+            (
+                await db.execute(
+                    select(WaMensaje)
+                    .where(WaMensaje.conversacion_id == cid, WaMensaje.created_at >= desde)
+                    .order_by(WaMensaje.created_at)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        lineas = [
+            f"{'CLIENTE' if m.direccion == 'in' else ('ANGELA REAL' if m.autor in ('diego', 'admin') else 'AGENTE')}: "
+            f"{m.texto or '[' + m.tipo + ']'}"
+            for m in msjs
+        ]
         partes.append("--- chat ---\n" + "\n".join(lineas))
     return "\n\n".join(partes)

@@ -10,8 +10,18 @@ import re
 _UNIDADES = re.compile(
     r"(\d+(?:[.,]\d+)?)\s*(kg|kilos?|k|g|gr|grs|gramos|ml|l|lt|litros?|lb|lbs)(?![a-záéíóúñ])", re.I
 )
-_NORMALIZA = {"kilo": "kg", "kilos": "kg", "k": "kg", "gr": "g", "grs": "g", "gramos": "g",
-              "lt": "l", "litro": "l", "litros": "l", "lbs": "lb"}
+_NORMALIZA = {
+    "kilo": "kg",
+    "kilos": "kg",
+    "k": "kg",
+    "gr": "g",
+    "grs": "g",
+    "gramos": "g",
+    "lt": "l",
+    "litro": "l",
+    "litros": "l",
+    "lbs": "lb",
+}
 _A_KG = {"kg": 1.0, "g": 0.001, "lb": 0.453592}
 _A_L = {"l": 1.0, "ml": 0.001}
 
@@ -45,7 +55,7 @@ def contenido(texto: str) -> tuple[float, str] | None:
 def linea(nombre: str) -> str:
     """Nombre sin la medida: 'Agility Gold Gatos 3k' y '... 7K' son la misma línea."""
     m = _ultima(nombre)
-    base = (nombre[: m.start()] + nombre[m.end():]) if m else nombre
+    base = (nombre[: m.start()] + nombre[m.end() :]) if m else nombre
     return re.sub(r"[\s*x×,-]+$", "", re.sub(r"\s+", " ", base)).strip().lower()
 
 

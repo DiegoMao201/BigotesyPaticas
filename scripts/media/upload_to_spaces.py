@@ -9,6 +9,7 @@ Uso:
 Requiere ENV vars (mismas que la API):
     S3_ENDPOINT_URL, S3_REGION, S3_BUCKET, S3_PREFIX, S3_ACCESS_KEY, S3_SECRET_KEY
 """
+
 from __future__ import annotations
 
 import argparse
@@ -50,8 +51,12 @@ def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--src", required=True, type=Path)
     p.add_argument("--dry-run", action="store_true")
-    p.add_argument("--public", action="store_true", default=True,
-                   help="Marca objetos como public-read (default true)")
+    p.add_argument(
+        "--public",
+        action="store_true",
+        default=True,
+        help="Marca objetos como public-read (default true)",
+    )
     args = p.parse_args()
 
     if not args.src.exists():

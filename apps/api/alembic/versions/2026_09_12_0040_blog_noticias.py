@@ -8,6 +8,7 @@ es de dónde salió la noticia y el video vertical que ya armamos para las redes
 La fuente NO es decorativa: es lo que separa informar de desinformar, que es la
 regla que puso Diego para todo el motor de noticias.
 """
+
 from alembic import op
 
 revision = "0040_blog_noticias"

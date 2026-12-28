@@ -70,7 +70,7 @@ async def get_portal_customer(
     customer = (
         await db.execute(
             select(Customer).where(
-                and_(Customer.id == session.customer_id, Customer.deleted_at == None)  # noqa: E711
+                and_(Customer.id == session.customer_id, Customer.deleted_at == None)
             )
         )
     ).scalar_one_or_none()
@@ -145,9 +145,7 @@ async def signup(payload: SignupRequest, response: Response, db: DBSession) -> L
 
     existing = (
         await db.execute(
-            select(Customer).where(
-                and_(Customer.document_id == doc, Customer.deleted_at == None)  # noqa: E711
-            )
+            select(Customer).where(and_(Customer.document_id == doc, Customer.deleted_at == None))
         )
     ).scalar_one_or_none()
 
@@ -257,7 +255,13 @@ async def login(
 ) -> dict | LoginResponse:
     """Cédula + teléfono. Desde el 8-nov-2026, en un celular nuevo se pide además un
     código al correo (ver portal_codigo.py); en uno de confianza entra directo."""
-    from app.api.v1.portal_codigo import bloqueo_cedula, frenar_ip, paso_seguro, sumar_fallo, telefono_no_coincide
+    from app.api.v1.portal_codigo import (
+        bloqueo_cedula,
+        frenar_ip,
+        paso_seguro,
+        sumar_fallo,
+        telefono_no_coincide,
+    )
 
     frenar_ip(request)
     doc = payload.document_id.strip()
@@ -266,9 +270,7 @@ async def login(
     # Buscar por cédula
     customer = (
         await db.execute(
-            select(Customer).where(
-                and_(Customer.document_id == doc, Customer.deleted_at == None)  # noqa: E711
-            )
+            select(Customer).where(and_(Customer.document_id == doc, Customer.deleted_at == None))
         )
     ).scalar_one_or_none()
 
@@ -620,7 +622,7 @@ async def _cerrar_cuenta(db, customer: Customer, origen: str) -> None:
                 "(Ley 1581 de 2012).</p>"
             ),
         )
-    except Exception:  # noqa: BLE001 — el aviso no debe impedir el cierre
+    except Exception:
         pass
 
 
@@ -643,9 +645,13 @@ async def public_delete_request(payload: PublicDeleteRequest, db: DBSession) -> 
     doc = payload.document_id.strip()
     customer = (
         await db.execute(
-            select(Customer).where(and_(Customer.document_id == doc, Customer.deleted_at == None))  # noqa: E711
+            select(Customer).where(and_(Customer.document_id == doc, Customer.deleted_at == None))
         )
     ).scalar_one_or_none()
-    if customer and _phones_match(customer.phone, payload.phone.strip()) and not (customer.extra or {}).get("eliminacion"):
+    if (
+        customer
+        and _phones_match(customer.phone, payload.phone.strip())
+        and not (customer.extra or {}).get("eliminacion")
+    ):
         await _cerrar_cuenta(db, customer, "la página web")
     return {"ok": True, "message": _MSG_ELIMINACION}

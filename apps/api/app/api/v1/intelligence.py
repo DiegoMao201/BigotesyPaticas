@@ -310,7 +310,9 @@ async def intelligence_overview(
             StockMovement.product_id.label("pid"),
             func.min(StockMovement.occurred_at).label("first_in"),
         )
-        .where(StockMovement.movement_type.in_(("PURCHASE", "ADJUSTMENT", "COUNT_ADJUST", "OPENING")))
+        .where(
+            StockMovement.movement_type.in_(("PURCHASE", "ADJUSTMENT", "COUNT_ADJUST", "OPENING"))
+        )
         .where(StockMovement.quantity_delta > 0)
         .group_by(StockMovement.product_id)
         .subquery()
@@ -339,8 +341,8 @@ async def intelligence_overview(
             .join(Stock, Stock.product_id == Product.id)
             .join(last_sale_sub, last_sale_sub.c.pid == Product.id, isouter=True)
             .join(first_in_sub, first_in_sub.c.pid == Product.id, isouter=True)
-            .where(Product.is_active == True)  # noqa: E712
-            .where(Product.deleted_at == None)  # noqa: E711
+            .where(Product.is_active == True)
+            .where(Product.deleted_at == None)
             .group_by(
                 Product.id,
                 Product.sku,
@@ -405,9 +407,7 @@ async def intelligence_overview(
     dead_stock = dead_stock[:100]
 
     customers_total = (
-        await db.execute(
-            select(func.count(Customer.id)).where(Customer.deleted_at == None)  # noqa: E711
-        )
+        await db.execute(select(func.count(Customer.id)).where(Customer.deleted_at == None))
     ).scalar_one()
 
     return IntelligenceOut(
@@ -500,8 +500,8 @@ async def frequently_bought(
         await db.execute(
             select(Product.id, Product.sku, Product.name, Product.price, Product.is_active)
             .where(Product.id.in_(cand_ids))
-            .where(Product.deleted_at == None)  # noqa: E711
-            .where(Product.is_active == True)  # noqa: E712
+            .where(Product.deleted_at == None)
+            .where(Product.is_active == True)
         )
     ).all()
 
@@ -563,7 +563,7 @@ async def _velocity_rows(db: DBSession, days: int) -> list[dict]:
                 SupplierSkuMap.created_at,
             )
             .join(Supplier, Supplier.id == SupplierSkuMap.supplier_id)
-            .where(Supplier.is_active == True)  # noqa: E712
+            .where(Supplier.is_active == True)
         )
     ).all()
     _min = datetime.min.replace(tzinfo=UTC)
@@ -587,8 +587,8 @@ async def _velocity_rows(db: DBSession, days: int) -> list[dict]:
                 func.coalesce(func.sum(Stock.quantity - Stock.reserved), 0).label("available"),
             )
             .join(Stock, Stock.product_id == Product.id, isouter=True)
-            .where(Product.is_active == True)  # noqa: E712
-            .where(Product.deleted_at == None)  # noqa: E711
+            .where(Product.is_active == True)
+            .where(Product.deleted_at == None)
             .group_by(Product.id, Product.sku, Product.name, Product.cost, Product.price)
         )
     ).all()
@@ -867,15 +867,7 @@ async def pet_care(
 ) -> PetCareOut:
     today = datetime.now(UTC).date()
 
-    rows = (
-        (
-            await db.execute(
-                select(Customer).where(Customer.deleted_at == None)  # noqa: E711
-            )
-        )
-        .scalars()
-        .all()
-    )
+    rows = (await db.execute(select(Customer).where(Customer.deleted_at == None))).scalars().all()
 
     birthdays: list[PetReminder] = []
     deworming: list[PetReminder] = []

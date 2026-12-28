@@ -162,7 +162,7 @@ def main() -> None:
                 continue
             print(
                 f"UPDATE catalog.products SET attributes = coalesce(attributes,'{{}}'::jsonb) || "
-                f"'{{\"peso_kg\": {kg}, \"peso_fuente\": \"{fuente}\"}}'::jsonb WHERE id = '{pid}';"
+                f'\'{{"peso_kg": {kg}, "peso_fuente": "{fuente}"}}\'::jsonb WHERE id = \'{pid}\';'
             )
         else:
             out.writerow([pid, sku, cat, nombre, precio, kg, fuente])

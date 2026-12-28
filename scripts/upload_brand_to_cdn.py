@@ -3,9 +3,8 @@ Sube todos los assets de marca a DO Spaces bajo bigotesypaticas/branding/
 """
 
 import mimetypes
-from pathlib import Path
-
 import os
+from pathlib import Path
 
 import boto3
 from botocore.client import Config

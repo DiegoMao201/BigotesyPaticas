@@ -15,12 +15,12 @@ import os
 import sys
 import time
 from datetime import datetime
+from pathlib import Path
 
 import httpx
 
-from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _claude import HAIKU, claude_post, hay_claude  # noqa: E402
+from _claude import HAIKU, claude_post, hay_claude
 
 # ─── Configuración ──────────────────────────────────────────────────────────
 MODEL = HAIKU  # 6-nov-2026: Claude Haiku 5.5 en Anthropic (antes Gemini por OpenRouter)

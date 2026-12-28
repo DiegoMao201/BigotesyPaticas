@@ -70,6 +70,7 @@ def _dias_habiles(desde: datetime, dias: int) -> datetime:
 # Liberar un pedido que el semáforo marcó
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 class LiberarPayload(BaseModel):
     #: Qué se hizo para verificar. Obligatorio: si no queda escrito que se llamó, en
     #: una disputa no hay forma de demostrar que se verificó.
@@ -119,17 +120,21 @@ async def pedidos_en_riesgo(db: DBSession) -> list[dict]:
     Es la lista contra la que se trabaja: si está vacía, no hay nada que decidir.
     """
     filas = (
-        await db.execute(
-            select(PortalOrder)
-            .where(
-                PortalOrder.risk_level.in_(("alto", "medio")),
-                PortalOrder.risk_cleared_at.is_(None),
-                PortalOrder.workflow_status.notin_(("delivered", "cancelled")),
+        (
+            await db.execute(
+                select(PortalOrder)
+                .where(
+                    PortalOrder.risk_level.in_(("alto", "medio")),
+                    PortalOrder.risk_cleared_at.is_(None),
+                    PortalOrder.workflow_status.notin_(("delivered", "cancelled")),
+                )
+                .order_by(PortalOrder.risk_score.desc(), PortalOrder.created_at.desc())
+                .limit(100)
             )
-            .order_by(PortalOrder.risk_score.desc(), PortalOrder.created_at.desc())
-            .limit(100)
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
 
     return [
         {
@@ -152,6 +157,7 @@ async def pedidos_en_riesgo(db: DBSession) -> list[dict]:
 # ─────────────────────────────────────────────────────────────────────────────
 # Contracargos
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 class ContracargoIn(BaseModel):
     order_reference: str | None = Field(default=None, max_length=60)
@@ -206,9 +212,12 @@ async def registrar_contracargo(payload: ContracargoIn, db: DBSession) -> dict:
             "documento": pedido.delivered_to_doc if pedido else None,
             "foto": pedido.delivery_evidence_url if pedido else None,
             "entregado_el": pedido.delivered_at.isoformat()
-            if pedido and pedido.delivered_at else None,
+            if pedido and pedido.delivered_at
+            else None,
             "verificado_por": pedido.risk_cleared_by if pedido else None,
-        } if pedido else None,
+        }
+        if pedido
+        else None,
     }
 
 
@@ -248,21 +257,31 @@ async def listar_contracargos(db: DBSession, dias: int = Query(default=180, ge=1
     """
     desde = datetime.now(UTC) - timedelta(days=dias)
     filas = (
-        await db.execute(
-            select(Chargeback).where(Chargeback.notified_at >= desde)
-            .order_by(Chargeback.notified_at.desc())
+        (
+            await db.execute(
+                select(Chargeback)
+                .where(Chargeback.notified_at >= desde)
+                .order_by(Chargeback.notified_at.desc())
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
 
     # El denominador son los pagos en línea del mismo periodo: el índice de fraude se
     # mide sobre lo que se cobró por ese canal, no sobre toda la tienda.
     pagados = int(
-        (await db.execute(
-            select(func.count()).select_from(PortalOrder).where(
-                PortalOrder.payment_status == "paid",
-                PortalOrder.paid_at >= desde,
+        (
+            await db.execute(
+                select(func.count())
+                .select_from(PortalOrder)
+                .where(
+                    PortalOrder.payment_status == "paid",
+                    PortalOrder.paid_at >= desde,
+                )
             )
-        )).scalar() or 0
+        ).scalar()
+        or 0
     )
     perdidos = [c for c in filas if c.outcome == "perdido"]
     indice = round(100.0 * len(filas) / pagados, 2) if pagados else 0.0

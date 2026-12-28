@@ -181,7 +181,9 @@ async def list_expenses(
 
     tot = (
         await db.execute(
-            text(f"SELECT count(*) AS n, coalesce(sum(monto), 0) AS total FROM finance.expenses WHERE {where}"),
+            text(
+                f"SELECT count(*) AS n, coalesce(sum(monto), 0) AS total FROM finance.expenses WHERE {where}"
+            ),
             params,
         )
     ).one()
@@ -1340,6 +1342,7 @@ async def daily_goal(
 
 
 # ────────────────── Punto de equilibrio ──────────────────────
+
 
 class PuntoEquilibrioOut(BaseModel):
     """Cuánto hay que vender para no perder plata, con los números reales."""

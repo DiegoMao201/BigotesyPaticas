@@ -38,6 +38,8 @@ try:
 except ModuleNotFoundError:
     import psycopg as psycopg2
 
+import contextlib
+
 import requests
 
 log = logging.getLogger(__name__)
@@ -560,10 +562,8 @@ def publicar_landing(conn, cur, story_id: str) -> None:
         log.info("Landing publicada: https://bigotesypaticas.com/noticias/%s", slug)
     except Exception as e:
         log.warning("no se pudo publicar la landing de %s: %s", story_id[:8], e)
-        try:
+        with contextlib.suppress(Exception):
             conn.rollback()
-        except Exception:
-            pass
 
 
 async def run():

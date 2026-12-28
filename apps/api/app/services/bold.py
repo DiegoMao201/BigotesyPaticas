@@ -204,8 +204,9 @@ async def consultar_voucher(referencia: str) -> dict:
     return {
         "estado": str(estado).upper(),
         # Bold lo llama `transaction_id` en el voucher, no `payment_id`.
-        "payment_id": (payload.get("transaction_id") or payload.get("payment_id")
-                       or payload.get("id")),
+        "payment_id": (
+            payload.get("transaction_id") or payload.get("payment_id") or payload.get("id")
+        ),
         "monto": payload.get("total") or payload.get("amount"),
         "http": 200,
         "crudo": payload,

@@ -6,6 +6,7 @@ String(100) y la API les manda el id del usuario como texto. PostgreSQL respond�
 NINGÚN proveedor nuevo se podía guardar, ni desde Proveedores ni desde la carga por
 XML (Diego, 27-sep-2026). Los valores uuid existentes se conservan como texto.
 """
+
 from alembic import op
 
 revision = "0042_suppliers_audit_texto"

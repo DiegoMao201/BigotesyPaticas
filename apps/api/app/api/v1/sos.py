@@ -323,7 +323,9 @@ async def report_sighting(
         raise HTTPException(status_code=409, detail="Este reporte ya no está activo")
     cm.exigir_puede_publicar(customer, payload.acepta_reglas)
     if await cm.me_bloqueo(db, event.reporter_customer_id, customer.id):
-        raise HTTPException(status_code=403, detail="No es posible enviar avistamientos a este reporte.")
+        raise HTTPException(
+            status_code=403, detail="No es posible enviar avistamientos a este reporte."
+        )
 
     sighting = SOSSighting(
         sos_event_id=sos_id,

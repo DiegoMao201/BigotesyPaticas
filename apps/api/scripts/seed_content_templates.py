@@ -14,7 +14,9 @@ import os
 import psycopg2
 
 DB_URL = (
-    os.environ["DATABASE_URL_SYNC"]  # sin valor por defecto: la clave nunca va en el repo (es público)
+    os.environ[
+        "DATABASE_URL_SYNC"
+    ]  # sin valor por defecto: la clave nunca va en el repo (es público)
     .replace("postgresql+psycopg://", "postgresql://")
     .replace("postgresql+asyncpg://", "postgresql://")
 )

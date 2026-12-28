@@ -80,9 +80,10 @@ def distancia_km(lat: float, lng: float) -> float:
     r = 6371.0
     dlat = math.radians(lat - LOCAL_LAT)
     dlng = math.radians(lng - LOCAL_LNG)
-    a = (math.sin(dlat / 2) ** 2
-         + math.cos(math.radians(LOCAL_LAT)) * math.cos(math.radians(lat))
-         * math.sin(dlng / 2) ** 2)
+    a = (
+        math.sin(dlat / 2) ** 2
+        + math.cos(math.radians(LOCAL_LAT)) * math.cos(math.radians(lat)) * math.sin(dlng / 2) ** 2
+    )
     return r * 2 * math.asin(math.sqrt(a))
 
 
@@ -103,9 +104,13 @@ class Verificacion:
 
     def dict(self) -> dict:
         return {
-            "cobrable": self.cobrable, "motivo": self.motivo, "km": self.km,
-            "municipio": self.municipio, "direccion": self.direccion_normalizada,
-            "precision": self.precision, "fuente": self.fuente,
+            "cobrable": self.cobrable,
+            "motivo": self.motivo,
+            "km": self.km,
+            "municipio": self.municipio,
+            "direccion": self.direccion_normalizada,
+            "precision": self.precision,
+            "fuente": self.fuente,
             "verificada_por_google": self.verificada_por_google,
         }
 
@@ -126,14 +131,16 @@ async def _geocodificar(direccion: str) -> dict | None:
         log.warning("COBERTURA · sin GBP_PLACES_API_KEY: no se puede verificar la dirección")
         return None
 
-    url = "https://maps.googleapis.com/maps/api/geocode/json?" + urlencode({
-        "address": direccion,
-        # Limita la búsqueda a Colombia: sin esto, "Calle 15" puede caer en España.
-        "components": "country:CO",
-        "region": "co",
-        "language": "es",
-        "key": key,
-    })
+    url = "https://maps.googleapis.com/maps/api/geocode/json?" + urlencode(
+        {
+            "address": direccion,
+            # Limita la búsqueda a Colombia: sin esto, "Calle 15" puede caer en España.
+            "components": "country:CO",
+            "region": "co",
+            "language": "es",
+            "key": key,
+        }
+    )
     try:
         async with httpx.AsyncClient(timeout=8) as cli:
             r = await cli.get(url)
@@ -142,8 +149,9 @@ async def _geocodificar(direccion: str) -> dict | None:
             return None
         datos = r.json() or {}
         if datos.get("status") != "OK" or not datos.get("results"):
-            log.info("COBERTURA · geocoding devolvió %s para %r",
-                     datos.get("status"), direccion[:60])
+            log.info(
+                "COBERTURA · geocoding devolvió %s para %r", datos.get("status"), direccion[:60]
+            )
             return None
         return datos["results"][0]
     except Exception:
@@ -159,9 +167,7 @@ def _municipio_de(resultado: dict) -> str | None:
     return None
 
 
-async def verificar(
-    direccion: str | None, lat: float | None, lng: float | None
-) -> Verificacion:
+async def verificar(direccion: str | None, lat: float | None, lng: float | None) -> Verificacion:
     """El veredicto sobre si a esta dirección se le puede cobrar por adelantado.
 
     El orden importa: primero se intenta verificar la dirección CON Google, porque es
@@ -190,33 +196,52 @@ async def verificar(
             km = distancia_km(glat, glng) if glat is not None and glng is not None else None
 
             v = Verificacion(
-                cobrable=False, km=round(km, 2) if km is not None else None,
-                municipio=municipio, direccion_normalizada=g.get("formatted_address"),
-                precision=precision, fuente="geocodificada", verificada_por_google=True,
+                cobrable=False,
+                km=round(km, 2) if km is not None else None,
+                municipio=municipio,
+                direccion_normalizada=g.get("formatted_address"),
+                precision=precision,
+                fuente="geocodificada",
+                verificada_por_google=True,
             )
 
             if precision in PRECISION_INSUFICIENTE:
                 # Google no encontró la dirección: devolvió "por ahí". Un domiciliario
                 # tampoco la encontraría.
-                v.motivo = ("No pudimos ubicar esa dirección con exactitud. Revísala o "
-                            "escríbenos por WhatsApp y la confirmamos contigo.")
+                v.motivo = (
+                    "No pudimos ubicar esa dirección con exactitud. Revísala o "
+                    "escríbenos por WhatsApp y la confirmamos contigo."
+                )
             elif municipio and _sin_tildes(municipio) not in MUNICIPIOS:
-                v.motivo = (f"Repartimos solo en Pereira y Dosquebradas, y esa dirección "
-                            f"está en {municipio}. Escríbenos por WhatsApp: coordinamos el "
-                            "envío y te decimos el costo antes de cobrarte.")
+                v.motivo = (
+                    f"Repartimos solo en Pereira y Dosquebradas, y esa dirección "
+                    f"está en {municipio}. Escríbenos por WhatsApp: coordinamos el "
+                    "envío y te decimos el costo antes de cobrarte."
+                )
             elif km is None or km > RADIO_MAX_KM:
-                v.motivo = (f"Tu dirección está a {km:.1f} km del local, fuera de nuestra "
-                            "zona de reparto. Escríbenos por WhatsApp: coordinamos el envío "
-                            "contigo y te decimos el costo antes de cobrarte."
-                            if km is not None else "No pudimos calcular la distancia.")
-            elif (lat is not None and lng is not None
-                  and distancia_km(lat, lng) is not None
-                  and abs(distancia_km(lat, lng) - km) > DISCREPANCIA_MAX_KM):
+                v.motivo = (
+                    f"Tu dirección está a {km:.1f} km del local, fuera de nuestra "
+                    "zona de reparto. Escríbenos por WhatsApp: coordinamos el envío "
+                    "contigo y te decimos el costo antes de cobrarte."
+                    if km is not None
+                    else "No pudimos calcular la distancia."
+                )
+            elif (
+                lat is not None
+                and lng is not None
+                and distancia_km(lat, lng) is not None
+                and abs(distancia_km(lat, lng) - km) > DISCREPANCIA_MAX_KM
+            ):
                 # La dirección escrita y el GPS no hablan del mismo sitio.
-                v.motivo = ("La dirección que escribiste y tu ubicación no coinciden. "
-                            "Escríbenos por WhatsApp y lo confirmamos.")
-                log.warning("COBERTURA · discrepancia: escrita %.1f km vs GPS %.1f km",
-                            km, distancia_km(lat, lng))
+                v.motivo = (
+                    "La dirección que escribiste y tu ubicación no coinciden. "
+                    "Escríbenos por WhatsApp y lo confirmamos."
+                )
+                log.warning(
+                    "COBERTURA · discrepancia: escrita %.1f km vs GPS %.1f km",
+                    km,
+                    distancia_km(lat, lng),
+                )
             else:
                 v.cobrable = True
 
@@ -227,16 +252,23 @@ async def verificar(
         km = round(distancia_km(lat, lng), 2)
         if km > RADIO_MAX_KM:
             return Verificacion(
-                cobrable=False, km=km, fuente="coordenadas",
-                motivo=(f"Tu ubicación está a {km:.1f} km del local, fuera de nuestra zona "
-                        "de reparto en Pereira y Dosquebradas. Escríbenos por WhatsApp: "
-                        "coordinamos el envío contigo y te decimos el costo antes de cobrarte."),
+                cobrable=False,
+                km=km,
+                fuente="coordenadas",
+                motivo=(
+                    f"Tu ubicación está a {km:.1f} km del local, fuera de nuestra zona "
+                    "de reparto en Pereira y Dosquebradas. Escríbenos por WhatsApp: "
+                    "coordinamos el envío contigo y te decimos el costo antes de cobrarte."
+                ),
             )
         return Verificacion(cobrable=True, km=km, fuente="coordenadas")
 
     # ── 3. Ni dirección ni coordenadas: no se cobra a ciegas ─────────────────
     return Verificacion(
-        cobrable=False, fuente="sin_dato",
-        motivo=("Necesitamos tu dirección o tu ubicación para poder cobrarte el domicilio "
-                "correcto. Escríbenos por WhatsApp y lo coordinamos."),
+        cobrable=False,
+        fuente="sin_dato",
+        motivo=(
+            "Necesitamos tu dirección o tu ubicación para poder cobrarte el domicilio "
+            "correcto. Escríbenos por WhatsApp y lo coordinamos."
+        ),
     )

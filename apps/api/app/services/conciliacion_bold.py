@@ -20,7 +20,7 @@ import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 
 from app.models.portal import PortalOrder
 from app.services import bold
@@ -88,15 +88,22 @@ async def conciliar_una_vez() -> dict:
             estado = str(voucher.get("estado", "")).upper()
 
             if estado == "APPROVED":
-                payment_id = str(voucher.get("payment_id") or f"conciliado:{pedido.order_reference}")
+                payment_id = str(
+                    voucher.get("payment_id") or f"conciliado:{pedido.order_reference}"
+                )
                 monto = voucher.get("monto")
-                monto = int(monto) if isinstance(monto, (int, float)) and monto > 0 else None
+                monto = int(monto) if isinstance(monto, int | float) and monto > 0 else None
 
                 # Se deja constancia ANTES de confirmar, igual que hace el webhook.
                 # Si no insertó, es que el webhook ya lo trajo: no se toca nada.
                 nuevo = await _registrar_evento(
-                    db, payment_id, "SALE_APPROVED_CONCILIADO",
-                    pedido.order_reference or "", voucher.get("crudo") or {}, True, monto,
+                    db,
+                    payment_id,
+                    "SALE_APPROVED_CONCILIADO",
+                    pedido.order_reference or "",
+                    voucher.get("crudo") or {},
+                    True,
+                    monto,
                 )
                 if not nuevo:
                     continue
@@ -135,7 +142,9 @@ async def conciliar_una_vez() -> dict:
                         # El pedido existía antes del enlace (contraentrega que el
                         # cliente quiso pagar en línea): el enlace vence, el pedido NO.
                         # Sigue a la vista como "pago vencido · reenviar enlace".
-                        nota = f"[{marca}] El enlace de pago venció sin pagar; el pedido sigue vivo."
+                        nota = (
+                            f"[{marca}] El enlace de pago venció sin pagar; el pedido sigue vivo."
+                        )
                     else:
                         # Y SE CIERRA EL TRÁMITE, no solo el pago.
                         #

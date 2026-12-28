@@ -115,11 +115,15 @@ async def create_adoption_listing(
 async def list_my_and_public_listings(
     db: DBSession, _customer: Customer = PortalUser, post_type: str | None = None
 ) -> list[dict]:
-    q = select(AdoptionListing).where(AdoptionListing.status == "open", AdoptionListing.hidden_at.is_(None))
+    q = select(AdoptionListing).where(
+        AdoptionListing.status == "open", AdoptionListing.hidden_at.is_(None)
+    )
     bloqueados = await cm.bloqueados_por(db, _customer.id)
     if bloqueados:
-        q = q.where(AdoptionListing.reporter_customer_id.is_(None)
-                    | AdoptionListing.reporter_customer_id.not_in(bloqueados))
+        q = q.where(
+            AdoptionListing.reporter_customer_id.is_(None)
+            | AdoptionListing.reporter_customer_id.not_in(bloqueados)
+        )
     if post_type:
         q = q.where(AdoptionListing.post_type == post_type)
     rows = (await db.execute(q.order_by(AdoptionListing.created_at.desc()))).scalars().all()
@@ -138,7 +142,10 @@ async def get_adoption_listing(
     es_mio = row.reporter_customer_id == _customer.id
     if not es_mio and (
         row.hidden_at is not None
-        or (row.reporter_customer_id and row.reporter_customer_id in await cm.bloqueados_por(db, _customer.id))
+        or (
+            row.reporter_customer_id
+            and row.reporter_customer_id in await cm.bloqueados_por(db, _customer.id)
+        )
     ):
         raise HTTPException(status_code=404, detail="Esta publicación ya no está disponible")
     return {**_listing_out(row), "es_mio": es_mio, "oculto": row.hidden_at is not None}

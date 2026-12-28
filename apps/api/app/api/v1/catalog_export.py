@@ -298,10 +298,10 @@ async def export_products_excel(db: DBSession):
     products = await _load_all_products(db)
 
     cats = await db.execute(
-        select(Category.name).where(Category.is_active == True).where(Category.deleted_at == None)  # noqa: E711,E712
+        select(Category.name).where(Category.is_active == True).where(Category.deleted_at == None)
     )
     brands = await db.execute(
-        select(Brand.name).where(Brand.is_active == True).where(Brand.deleted_at == None)  # noqa: E711,E712
+        select(Brand.name).where(Brand.is_active == True).where(Brand.deleted_at == None)
     )
     cat_names = [r[0] for r in cats.all() if r[0]]
     brand_names = [r[0] for r in brands.all() if r[0]]
@@ -435,11 +435,9 @@ async def import_products_excel(
 
     # Cargar categorías y marcas actuales (case-insensitive)
     cats_rows = await db.execute(
-        select(Category.id, Category.name).where(Category.deleted_at == None)  # noqa: E711
+        select(Category.id, Category.name).where(Category.deleted_at == None)
     )
-    brands_rows = await db.execute(
-        select(Brand.id, Brand.name).where(Brand.deleted_at == None)  # noqa: E711
-    )
+    brands_rows = await db.execute(select(Brand.id, Brand.name).where(Brand.deleted_at == None))
     cat_map: dict[str, uuid.UUID] = {r.name.strip().lower(): r.id for r in cats_rows.all()}
     brand_map: dict[str, uuid.UUID] = {r.name.strip().lower(): r.id for r in brands_rows.all()}
 

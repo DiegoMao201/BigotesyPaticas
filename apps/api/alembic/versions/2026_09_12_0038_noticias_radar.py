@@ -2,8 +2,8 @@
 
 Sin esta tabla el radar repetiría noticias entre corridas y entre despliegues.
 """
+
 from alembic import op
-import sqlalchemy as sa
 
 revision = "0038_noticias_radar"
 down_revision = "0037_community_resolution"

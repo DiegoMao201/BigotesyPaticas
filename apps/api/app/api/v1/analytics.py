@@ -490,8 +490,8 @@ async def stock_alerts(db: DBSession, threshold: int = 10) -> list[StockAlertOut
                 func.sum(Stock.quantity - Stock.reserved).label("available"),
             )
             .join(Product, Product.id == Stock.product_id)
-            .where(Product.is_active == True)  # noqa: E712
-            .where(Product.deleted_at == None)  # noqa: E711
+            .where(Product.is_active == True)
+            .where(Product.deleted_at == None)
             .group_by(Stock.product_id, Product.sku, Product.name)
             .having(func.sum(Stock.quantity - Stock.reserved) <= threshold)
             .order_by(func.sum(Stock.quantity - Stock.reserved))

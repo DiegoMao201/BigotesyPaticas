@@ -17,11 +17,23 @@ from functools import lru_cache
 
 from sqlalchemy import text
 
-_FIJOS = {(1, 1): "Año Nuevo", (5, 1): "Día del Trabajo", (7, 20): "Independencia",
-          (8, 7): "Batalla de Boyacá", (12, 8): "Inmaculada Concepción", (12, 25): "Navidad"}
-_AL_LUNES = {(1, 6): "Reyes Magos", (3, 19): "San José", (6, 29): "San Pedro y San Pablo",
-             (8, 15): "Asunción de la Virgen", (10, 12): "Día de la Raza",
-             (11, 1): "Todos los Santos", (11, 11): "Independencia de Cartagena"}
+_FIJOS = {
+    (1, 1): "Año Nuevo",
+    (5, 1): "Día del Trabajo",
+    (7, 20): "Independencia",
+    (8, 7): "Batalla de Boyacá",
+    (12, 8): "Inmaculada Concepción",
+    (12, 25): "Navidad",
+}
+_AL_LUNES = {
+    (1, 6): "Reyes Magos",
+    (3, 19): "San José",
+    (6, 29): "San Pedro y San Pablo",
+    (8, 15): "Asunción de la Virgen",
+    (10, 12): "Día de la Raza",
+    (11, 1): "Todos los Santos",
+    (11, 11): "Independencia de Cartagena",
+}
 
 
 def _pascua(y: int) -> date:
@@ -58,7 +70,9 @@ def festivos(y: int) -> dict[date, str]:
 
 async def cerrados_por_diego(db) -> dict[date, str]:
     """Los días que Diego marcó cerrados en el admin: [{"fecha": "2026-12-24", "motivo": "…"}]."""
-    fila = (await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'dias_cerrados'"))).scalar()
+    fila = (
+        await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'dias_cerrados'"))
+    ).scalar()
     out = {}
     for x in fila or []:
         try:

@@ -20,13 +20,13 @@ import json
 import os
 import re
 import sys
+from pathlib import Path
 
 import asyncpg
 import httpx
 
-from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _claude import HAIKU, claude_post, hay_claude  # noqa: E402
+from _claude import HAIKU, claude_post, hay_claude
 
 DB_URL = os.environ.get("DATABASE_URL", "")
 

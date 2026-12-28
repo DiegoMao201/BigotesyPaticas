@@ -188,7 +188,7 @@ async def create_count_session(
             select(Product, stock_sub.c.qty)
             .outerjoin(stock_sub, stock_sub.c.product_id == Product.id)
             .where(Product.deleted_at.is_(None))
-            .where(Product.is_active == True)  # noqa: E712
+            .where(Product.is_active == True)
             .order_by(Product.name)
         )
     ).all()
@@ -729,7 +729,9 @@ async def contar(session_id: uuid.UUID, payload: ContarIn, db: DBSession, user: 
             )
         ).scalar_one()
     )
-    item.counted_qty = (item.counted_qty or 0) + payload.cantidad if payload.sumar else payload.cantidad
+    item.counted_qty = (
+        (item.counted_qty or 0) + payload.cantidad if payload.sumar else payload.cantidad
+    )
     item.delta = item.counted_qty - item.system_qty
     item.value_impact = Decimal(str(round(item.delta * float(item.unit_cost), 2)))
     item.notes = f"Contó {user.full_name}"

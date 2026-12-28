@@ -246,7 +246,11 @@ async def create_order(payload: OrderCreate, db: DBSession, user: CurrentUser) -
     # Venta de mostrador con cliente que tiene correo: sale el correo de gracias con
     # la calificación en Google y por producto (Diego, 1-nov-2026). Los pedidos del
     # portal/web lo reciben al marcarse entregados, no aquí (channel PORTAL).
-    if payload.channel != "PORTAL" and order.customer_id and await correo_satisfaccion.enviar_venta(db, order):
+    if (
+        payload.channel != "PORTAL"
+        and order.customer_id
+        and await correo_satisfaccion.enviar_venta(db, order)
+    ):
         await db.commit()
         await db.refresh(order)
     return order
@@ -287,9 +291,10 @@ def _customer_match_condition(q: str):
     from app.models.crm import Customer as CRMCustomer
     from app.services.busqueda import coincide_palabras
 
-    cond = coincide_palabras(
-        [CRMCustomer.full_name, CRMCustomer.phone, CRMCustomer.document_id], q)
-    return exists().where(CRMCustomer.id == Order.customer_id, cond if cond is not None else false())
+    cond = coincide_palabras([CRMCustomer.full_name, CRMCustomer.phone, CRMCustomer.document_id], q)
+    return exists().where(
+        CRMCustomer.id == Order.customer_id, cond if cond is not None else false()
+    )
 
 
 def _orders_search_condition(q: str):
@@ -509,7 +514,11 @@ async def cancel_order(
     if (o.metadata_ or {}).get("bono"):
         await bono_bienvenida.liberar(db, o.id)
     await db.commit()
-    return {"ok": True, "order_number": o.order_number, "nota_credito": nota.number if nota else None}
+    return {
+        "ok": True,
+        "order_number": o.order_number,
+        "nota_credito": nota.number if nota else None,
+    }
 
 
 class MarkPendingPayload(BaseModel):
@@ -574,9 +583,7 @@ async def mark_order_pending(
 
     # Se borran los pagos que creó `mark-paid`. Los abonos que el cliente hizo de
     # verdad se quedan: revertir un error de registro no puede borrar plata cobrada.
-    pagos = (
-        await db.execute(select(Payment).where(Payment.order_id == o.id))
-    ).scalars().all()
+    pagos = (await db.execute(select(Payment).where(Payment.order_id == o.id))).scalars().all()
     marcado_en = meta.get("marked_paid_at")
     borrados = Decimal("0")
     for pg in pagos:
@@ -729,8 +736,12 @@ class ClienteVentaIn(BaseModel):
     motivo: str | None = Field(default=None, max_length=300)
 
 
-@router.post("/orders/{order_id}/cliente", dependencies=[Depends(require_permission("sales:write"))])
-async def asignar_cliente(order_id: uuid.UUID, payload: ClienteVentaIn, db: DBSession, user: CurrentUser) -> dict:
+@router.post(
+    "/orders/{order_id}/cliente", dependencies=[Depends(require_permission("sales:write"))]
+)
+async def asignar_cliente(
+    order_id: uuid.UUID, payload: ClienteVentaIn, db: DBSession, user: CurrentUser
+) -> dict:
     from sqlalchemy.orm.attributes import flag_modified
 
     from app.models.crm import Customer
@@ -745,20 +756,34 @@ async def asignar_cliente(order_id: uuid.UUID, payload: ClienteVentaIn, db: DBSe
             raise HTTPException(status_code=404, detail="Ese cliente no existe")
         nombre = c.full_name
     if o.customer_id == payload.customer_id:
-        return {"ok": True, "order_number": o.order_number, "customer_id": str(o.customer_id) if o.customer_id else None,
-                "cliente": nombre, "sin_cambios": True}
+        return {
+            "ok": True,
+            "order_number": o.order_number,
+            "customer_id": str(o.customer_id) if o.customer_id else None,
+            "cliente": nombre,
+            "sin_cambios": True,
+        }
     meta = dict(o.metadata_ or {})
-    meta["cambios_cliente"] = [*meta.get("cambios_cliente", []), {
-        "de": str(o.customer_id) if o.customer_id else None,
-        "a": str(payload.customer_id) if payload.customer_id else None,
-        "por": user.email, "at": datetime.now(UTC).isoformat(), "motivo": payload.motivo,
-    }]
+    meta["cambios_cliente"] = [
+        *meta.get("cambios_cliente", []),
+        {
+            "de": str(o.customer_id) if o.customer_id else None,
+            "a": str(payload.customer_id) if payload.customer_id else None,
+            "por": user.email,
+            "at": datetime.now(UTC).isoformat(),
+            "motivo": payload.motivo,
+        },
+    ]
     o.customer_id = payload.customer_id
     o.metadata_ = meta
     flag_modified(o, "metadata_")
     await db.commit()
-    return {"ok": True, "order_number": o.order_number, "customer_id": str(o.customer_id) if o.customer_id else None,
-            "cliente": nombre}
+    return {
+        "ok": True,
+        "order_number": o.order_number,
+        "customer_id": str(o.customer_id) if o.customer_id else None,
+        "cliente": nombre,
+    }
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -780,23 +805,33 @@ class NotaCreditoIn(BaseModel):
 
 
 async def _orden_o_404(db, order_id: uuid.UUID) -> Order:
-    o = (await db.execute(select(Order).where(Order.id == order_id).with_for_update())).scalar_one_or_none()
+    o = (
+        await db.execute(select(Order).where(Order.id == order_id).with_for_update())
+    ).scalar_one_or_none()
     if o is None:
         raise HTTPException(status_code=404, detail="Venta no encontrada")
     return o
 
 
-@router.get("/orders/{order_id}/notas-credito", dependencies=[Depends(require_permission("sales:read"))])
+@router.get(
+    "/orders/{order_id}/notas-credito", dependencies=[Depends(require_permission("sales:read"))]
+)
 async def notas_de_venta(order_id: uuid.UUID, db: DBSession) -> dict:
     """Las notas de una venta y, por línea, cuánto se vendió, cuánto ya se devolvió y cuánto queda."""
     o = (await db.execute(select(Order).where(Order.id == order_id))).scalar_one_or_none()
     if o is None:
         raise HTTPException(status_code=404, detail="Venta no encontrada")
     notas = (
-        await db.execute(
-            select(CreditNote).where(CreditNote.order_id == order_id).order_by(CreditNote.issued_at)
+        (
+            await db.execute(
+                select(CreditNote)
+                .where(CreditNote.order_id == order_id)
+                .order_by(CreditNote.issued_at)
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     devuelto = await notas_credito.devuelto_por_linea(db, order_id)
     acreditado = sum(float(n.total) for n in notas)
     factor = float(notas_credito.factor_venta(o))
@@ -829,7 +864,9 @@ async def notas_de_venta(order_id: uuid.UUID, db: DBSession) -> dict:
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(require_permission("sales:refund"))],
 )
-async def crear_nota_credito(order_id: uuid.UUID, payload: NotaCreditoIn, db: DBSession, user: CurrentUser) -> dict:
+async def crear_nota_credito(
+    order_id: uuid.UUID, payload: NotaCreditoIn, db: DBSession, user: CurrentUser
+) -> dict:
     o = await _orden_o_404(db, order_id)  # bloqueada: dos notas a la vez no pasan del total
     nota = await notas_credito.emitir(
         db,
@@ -837,7 +874,10 @@ async def crear_nota_credito(order_id: uuid.UUID, payload: NotaCreditoIn, db: DB
         concepto=payload.concepto,
         motivo=payload.motivo,
         usuario=user.email,
-        lineas=[notas_credito.LineaDevolucion(ln.order_item_id, ln.cantidad, ln.reingresa) for ln in payload.lineas],
+        lineas=[
+            notas_credito.LineaDevolucion(ln.order_item_id, ln.cantidad, ln.reingresa)
+            for ln in payload.lineas
+        ],
         monto=payload.monto,
         metodo_reembolso=payload.metodo_reembolso,
     )
@@ -860,7 +900,11 @@ async def listar_notas_credito(
     if date_to:
         q = q.where(func.date(func.timezone("America/Bogota", CreditNote.issued_at)) <= date_to)
     total = (await db.execute(select(func.count()).select_from(q.subquery()))).scalar_one()
-    rows = (await db.execute(q.order_by(desc(CreditNote.number)).offset((page - 1) * page_size).limit(page_size))).all()
+    rows = (
+        await db.execute(
+            q.order_by(desc(CreditNote.number)).offset((page - 1) * page_size).limit(page_size)
+        )
+    ).all()
     return {
         "items": [{**notas_credito.a_dict(n), "order_number": num} for n, num in rows],
         "total": total,

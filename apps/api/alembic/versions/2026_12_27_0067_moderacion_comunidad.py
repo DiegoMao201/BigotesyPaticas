@@ -40,13 +40,21 @@ def upgrade() -> None:
         created_at timestamptz NOT NULL DEFAULT now(),
         CHECK (reporter_customer_id IS NOT NULL OR reporter_ip_hash IS NOT NULL)
     )""")
-    op.execute("CREATE INDEX IF NOT EXISTS ix_community_reports_entity ON community.reports (entity_type, entity_id)")
-    op.execute("CREATE INDEX IF NOT EXISTS ix_community_reports_open ON community.reports (status) WHERE status = 'open'")
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ix_community_reports_entity ON community.reports (entity_type, entity_id)"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ix_community_reports_open ON community.reports (status) WHERE status = 'open'"
+    )
     # Una persona reporta una publicación una sola vez (con cuenta o, sin cuenta, por IP).
-    op.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_community_reports_cliente ON community.reports "
-               "(entity_type, entity_id, reporter_customer_id) WHERE reporter_customer_id IS NOT NULL")
-    op.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_community_reports_ip ON community.reports "
-               "(entity_type, entity_id, reporter_ip_hash) WHERE reporter_customer_id IS NULL")
+    op.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_community_reports_cliente ON community.reports "
+        "(entity_type, entity_id, reporter_customer_id) WHERE reporter_customer_id IS NOT NULL"
+    )
+    op.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_community_reports_ip ON community.reports "
+        "(entity_type, entity_id, reporter_ip_hash) WHERE reporter_customer_id IS NULL"
+    )
 
     op.execute("""
     CREATE TABLE IF NOT EXISTS community.blocks (

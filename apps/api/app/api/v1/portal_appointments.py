@@ -87,7 +87,9 @@ def _appt_out(a: Appointment, points: int | None = None) -> AppointmentOut:
     )
 
 
-async def compute_slots(db, target_date: date, duration_min: int = _DEFAULT_DURATION) -> list[SlotOut]:
+async def compute_slots(
+    db, target_date: date, duration_min: int = _DEFAULT_DURATION
+) -> list[SlotOut]:
     """Horas de inicio para una cita de `duration_min` ese día. Una hora está ocupada si
     alguna cita pendiente o confirmada se cruza con [inicio, inicio + duración). La usan el
     portal y la reserva pública de la web, para que las dos vean lo mismo."""
@@ -119,7 +121,8 @@ async def compute_slots(db, target_date: date, duration_min: int = _DEFAULT_DURA
         ini = day_start + timedelta(hours=h)
         fin = ini + dur
         cruces = sum(
-            1 for s_at, s_dur in existing
+            1
+            for s_at, s_dur in existing
             if s_at < fin and s_at + timedelta(minutes=s_dur or 60) > ini
         )
         if ini < now + _MIN_LEAD:
@@ -128,7 +131,9 @@ async def compute_slots(db, target_date: date, duration_min: int = _DEFAULT_DURA
             slots.append(SlotOut(time=f"{h:02d}:00", available=False, reason="no disponible"))
         else:
             ok = cruces < _SLOT_CAP
-            slots.append(SlotOut(time=f"{h:02d}:00", available=ok, reason=None if ok else "ocupado"))
+            slots.append(
+                SlotOut(time=f"{h:02d}:00", available=ok, reason=None if ok else "ocupado")
+            )
         h += 1
     return slots
 
@@ -141,32 +146,44 @@ async def ensure_slot_free(db, scheduled: datetime, duration_min: int) -> None:
     slots = await compute_slots(db, local.date(), duration_min)
     slot = next((x for x in slots if x.time == hora), None)
     if slot is None or local.minute != 0:
-        raise HTTPException(status_code=422, detail="Esa hora está fuera del horario de la peluquería")
+        raise HTTPException(
+            status_code=422, detail="Esa hora está fuera del horario de la peluquería"
+        )
     if not slot.available:
-        msg = ("Esa hora ya pasó. Elige otra, por favor." if slot.reason == "ya pasó"
-               else "Esa hora se acaba de ocupar. Elige otra, por favor.")
+        msg = (
+            "Esa hora ya pasó. Elige otra, por favor."
+            if slot.reason == "ya pasó"
+            else "Esa hora se acaba de ocupar. Elige otra, por favor."
+        )
         raise HTTPException(status_code=409, detail=msg)
 
 
-async def conflictos(db, inicio: datetime, duration_min: int, excluir: uuid.UUID | None = None) -> list[Appointment]:
+async def conflictos(
+    db, inicio: datetime, duration_min: int, excluir: uuid.UUID | None = None
+) -> list[Appointment]:
     """Citas pendientes o confirmadas que se cruzan con [inicio, inicio + duración).
     Es la regla ÚNICA de la agenda (29-sep-2026): la usan la web, el portal y el admin,
     así lo que agenda o acepta el admin bloquea esas horas para todos."""
     fin = inicio + timedelta(minutes=duration_min)
     rows = (
-        await db.execute(
-            select(Appointment).where(
-                and_(
-                    Appointment.scheduled_at < fin,
-                    Appointment.scheduled_at >= inicio - timedelta(hours=8),
-                    # completada también ocupó ese horario (29-sep-2026)
-                    Appointment.status.in_(["pending", "confirmed", "completed"]),
+        (
+            await db.execute(
+                select(Appointment).where(
+                    and_(
+                        Appointment.scheduled_at < fin,
+                        Appointment.scheduled_at >= inicio - timedelta(hours=8),
+                        # completada también ocupó ese horario (29-sep-2026)
+                        Appointment.status.in_(["pending", "confirmed", "completed"]),
+                    )
                 )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     return [
-        a for a in rows
+        a
+        for a in rows
         if a.id != excluir and a.scheduled_at + timedelta(minutes=a.duration_min or 60) > inicio
     ]
 
@@ -179,7 +196,9 @@ async def bloqueos_entre(db, desde: datetime, hasta: datetime) -> list[AgendaBlo
                 .where(AgendaBloqueo.inicio < hasta, AgendaBloqueo.fin > desde)
                 .order_by(AgendaBloqueo.inicio)
             )
-        ).scalars().all()
+        )
+        .scalars()
+        .all()
     )
 
 

@@ -4,6 +4,7 @@ Sin esto el agente no sabe qué ya subió y volvería a subir lo mismo cada vez
 que corre (YouTube tiene tope diario de subidas, así que reintenta al día
 siguiente y necesita saber dónde quedó).
 """
+
 from alembic import op
 
 revision = "0039_story_youtube"

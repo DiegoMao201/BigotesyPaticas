@@ -34,8 +34,14 @@ ZONA = "7bd816c2227707e029312a467622bcf1"  # bigotesypaticas.com (no es secreto)
 WEB = "https://bigotesypaticas.com"
 PORTAL = "https://mi.bigotesypaticas.com"
 PAGINAS = [
-    f"{WEB}/", f"{WEB}/terminos", f"{WEB}/politica-privacidad", f"{WEB}/devoluciones",
-    f"{WEB}/eliminar-cuenta", f"{WEB}/adopcion", f"{WEB}/mascotas-perdidas", f"{WEB}/mascotas-encontradas",
+    f"{WEB}/",
+    f"{WEB}/terminos",
+    f"{WEB}/politica-privacidad",
+    f"{WEB}/devoluciones",
+    f"{WEB}/eliminar-cuenta",
+    f"{WEB}/adopcion",
+    f"{WEB}/mascotas-perdidas",
+    f"{WEB}/mascotas-encontradas",
     f"{PORTAL}/login",
 ]
 UA = "Mozilla/5.0 (verificacion-despliegue bigotesypaticas)"
@@ -56,11 +62,16 @@ def _get(url: str, timeout: int = 20) -> tuple[int, str]:
 def purgar() -> str:
     token_f = BP / "cloudflare_purge.token"
     if not token_f.exists():
-        return "⚠️ Sin purga: falta ~/.config/bp/cloudflare_purge.token (token solo con «Cache Purge»)"
+        return (
+            "⚠️ Sin purga: falta ~/.config/bp/cloudflare_purge.token (token solo con «Cache Purge»)"
+        )
     req = urllib.request.Request(
         f"https://api.cloudflare.com/client/v4/zones/{ZONA}/purge_cache",
         data=json.dumps({"purge_everything": True}).encode(),
-        headers={"Authorization": f"Bearer {token_f.read_text().strip()}", "Content-Type": "application/json"},
+        headers={
+            "Authorization": f"Bearer {token_f.read_text().strip()}",
+            "Content-Type": "application/json",
+        },
         method="POST",
     )
     try:
@@ -84,14 +95,18 @@ def verificar() -> tuple[list[str], int, int]:
     fallas: list[str] = []
     chunks: dict[str, str] = {}
     with ThreadPoolExecutor(8) as ex:
-        for url, (code, html) in zip(paginas, ex.map(_get, paginas)):
+        for url, (code, html) in zip(paginas, ex.map(_get, paginas), strict=False):
             if code != 200:
                 fallas.append(f"{code or 'sin respuesta'} · {url}")
                 continue
             base = PORTAL if url.startswith(PORTAL) else WEB
             for ruta in _CHUNK.findall(html):
                 chunks.setdefault(base + ruta, url)
-        malos = [(c, code) for c, (code, _) in zip(chunks, ex.map(_get, chunks)) if code != 200]
+        malos = [
+            (c, code)
+            for c, (code, _) in zip(chunks, ex.map(_get, chunks), strict=False)
+            if code != 200
+        ]
     for c, code in malos:
         fallas.append(f"{code or 'sin respuesta'} · {c.split('/_next/')[1]} (lo pide {chunks[c]})")
     return fallas, len(paginas), len(chunks)
@@ -101,7 +116,9 @@ def telegram(texto: str) -> None:
     cred = json.loads((BP / "telegram.json").read_text())
     req = urllib.request.Request(
         f"https://api.telegram.org/bot{cred['token']}/sendMessage",
-        data=json.dumps({"chat_id": cred["chat_id"], "text": texto, "disable_web_page_preview": True}).encode(),
+        data=json.dumps(
+            {"chat_id": cred["chat_id"], "text": texto, "disable_web_page_preview": True}
+        ).encode(),
         headers={"Content-Type": "application/json"},
     )
     urllib.request.urlopen(req, timeout=20).read()
@@ -120,7 +137,9 @@ def main() -> int:
     if fallas:
         lineas.append(f"❌ {len(fallas)} problema(s) en {n_pag} páginas y {n_chunks} archivos:")
         lineas += [f"• {f}" for f in fallas[:15]]
-        lineas.append("Arreglo: copiar /app/.next/static de la imagen anterior al contenedor y reiniciarlo.")
+        lineas.append(
+            "Arreglo: copiar /app/.next/static de la imagen anterior al contenedor y reiniciarlo."
+        )
     else:
         lineas.append(f"✅ {n_pag} páginas y {n_chunks} archivos /_next/static responden 200")
     texto = "\n".join(lineas)

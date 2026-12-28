@@ -87,14 +87,14 @@ class ParsedInvoice(BaseModel):
     # dejaría el costo por debajo de lo pagado.
     descuento_global: float = 0
     cargos_globales: float = 0
-    descuento_global_declarado: float = 0   # lo que el XML dice (informativo)
+    descuento_global_declarado: float = 0  # lo que el XML dice (informativo)
     xml_consistente: bool = True
     aviso: str | None = None
     # Totales oficiales del XML (LegalMonetaryTotal) para cuadrar en el admin.
-    xml_subtotal: float = 0          # LineExtensionAmount (suma de líneas netas)
-    xml_iva: float = 0               # TaxInclusiveAmount - TaxExclusiveAmount
-    xml_total_factura: float = 0     # valor de la factura antes de anticipos
-    xml_anticipo: float = 0          # PrepaidAmount (ya pagado; no baja el costo)
+    xml_subtotal: float = 0  # LineExtensionAmount (suma de líneas netas)
+    xml_iva: float = 0  # TaxInclusiveAmount - TaxExclusiveAmount
+    xml_total_factura: float = 0  # valor de la factura antes de anticipos
+    xml_anticipo: float = 0  # PrepaidAmount (ya pagado; no baja el costo)
 
 
 # ─── Helpers ────────────────────────────────────────────────────────
@@ -155,7 +155,9 @@ def _parse_supplier(root: ET.Element) -> tuple[str, str, str | None]:
     return nombre, nit, email
 
 
-def _resolver_costo_unitario(qty, price_amount, base_qty, line_extension, discount_amount, charge_amount=0):
+def _resolver_costo_unitario(
+    qty, price_amount, base_qty, line_extension, discount_amount, charge_amount=0
+):
     """Reconcilia costo unitario cuando PriceAmount no es claro.
 
     Lógica portada de Streamlit Compras.py.
@@ -235,7 +237,9 @@ def _parse_items(root: ET.Element) -> list[dict]:
         # ad08909113270242600088634: base 1.540.480 sobre línea 1.943.000), se usa la
         # tarifa EFECTIVA para que el costo sea exactamente lo pagado.
         iva_pct = _f(_txt(line.find(".//cac:TaxCategory/cbc:Percent", NS)))
-        iva_linea = sum(_f(_txt(t.find("cbc:TaxAmount", NS))) for t in line.findall("cac:TaxTotal", NS))
+        iva_linea = sum(
+            _f(_txt(t.find("cbc:TaxAmount", NS))) for t in line.findall("cac:TaxTotal", NS)
+        )
         if line_ext > 0 and iva_linea > 0 and abs(iva_linea - line_ext * iva_pct / 100) > 1:
             iva_pct = round(iva_linea / line_ext * 100, 4)
 
@@ -338,9 +342,7 @@ def _conciliar(subtotal: float, tax_amount: float, g: dict) -> dict:
     consistente = True
     if g["xml_subtotal"] <= 0 or abs(g["xml_subtotal"] - subtotal) > max(1.0, subtotal * 0.005):
         consistente = False
-        avisos.append(
-            f"las líneas suman {subtotal:,.0f} y el XML declara {g['xml_subtotal']:,.0f}"
-        )
+        avisos.append(f"las líneas suman {subtotal:,.0f} y el XML declara {g['xml_subtotal']:,.0f}")
     if g["xml_incl"] and g["xml_excl"] and g["xml_incl"] < g["xml_excl"]:
         consistente = False
         avisos.append("el total con IVA del XML es menor que la base")
@@ -359,8 +361,12 @@ def _conciliar(subtotal: float, tax_amount: float, g: dict) -> dict:
             + "). Se usan los valores de cada línea: compáralos con la factura física."
         )
 
-    return {"descuento_global": desc_ef, "cargos_globales": cargo_ef,
-            "xml_consistente": consistente, "aviso": aviso}
+    return {
+        "descuento_global": desc_ef,
+        "cargos_globales": cargo_ef,
+        "xml_consistente": consistente,
+        "aviso": aviso,
+    }
 
 
 # "X 30 SOBRES", "*80 TAB", "por 12 und", "caja x 10"... El número de unidades que trae.
@@ -381,24 +387,33 @@ def _sugerir_factor(desc: str, costo_empaque_iva: float, producto, memoria: int 
     y debe quedar en 1: leer solo el texto lo habría convertido en 50 unidades.
     """
     if memoria and memoria > 1:
-        return {"factor_sugerido": memoria, "factor_motivo": "memoria: así lo ingresaste la última vez",
-                "factor_alerta": None}
+        return {
+            "factor_sugerido": memoria,
+            "factor_motivo": "memoria: así lo ingresaste la última vez",
+            "factor_alerta": None,
+        }
     m = _RE_EMPAQUE.search(desc or "")
     n = int(m.group(1)) if m else 0
     precio = float(getattr(producto, "price", 0) or 0) if producto is not None else 0
     costo = float(getattr(producto, "cost", 0) or 0) if producto is not None else 0
     if n > 1 and precio > 0 and costo_empaque_iva > 0 and precio < costo_empaque_iva / 2:
-        return {"factor_sugerido": n,
-                "factor_motivo": f"la factura dice «{m.group(0).strip()}» y lo vendes a ${precio:,.0f} la unidad",
-                "factor_alerta": None}
+        return {
+            "factor_sugerido": n,
+            "factor_motivo": f"la factura dice «{m.group(0).strip()}» y lo vendes a ${precio:,.0f} la unidad",
+            "factor_alerta": None,
+        }
     alerta = None
     if costo > 0 and costo_empaque_iva / costo >= 3:
-        alerta = (f"El empaque cuesta {costo_empaque_iva / costo:.0f} veces tu costo actual "
-                  f"(${costo:,.0f}): ¿viene por unidades? Ajusta las unidades por empaque.")
+        alerta = (
+            f"El empaque cuesta {costo_empaque_iva / costo:.0f} veces tu costo actual "
+            f"(${costo:,.0f}): ¿viene por unidades? Ajusta las unidades por empaque."
+        )
     return {"factor_sugerido": 1, "factor_motivo": None, "factor_alerta": alerta}
 
 
-_RE_TAMANO = re.compile(r"(\d+(?:[.,]\d+)?)\s*(kg|kgs|kilos?|gr|grs|g|gramos|ml|lt|l|lb|lbs|oz)\b", re.IGNORECASE)
+_RE_TAMANO = re.compile(
+    r"(\d+(?:[.,]\d+)?)\s*(kg|kgs|kilos?|gr|grs|g|gramos|ml|lt|l|lb|lbs|oz)\b", re.IGNORECASE
+)
 _PERRO = re.compile(r"\b(perro|perros|canine|canino|dog|dogs|cachorro|puppy)\b", re.IGNORECASE)
 _GATO = re.compile(r"\b(gato|gatos|feline|felino|cat|cats|gatito|kitten)\b", re.IGNORECASE)
 
@@ -546,7 +561,7 @@ async def parse_invoice_xml(
     return await parsear_xml(db, content)
 
 
-async def parsear_xml(db, content: bytes) -> "ParsedInvoice":
+async def parsear_xml(db, content: bytes) -> ParsedInvoice:
     """Núcleo del parser, compartido por la carga manual (/parse) y por la bandeja de
     facturas que llegan al correo (/purchases/inbox/{id}/parse): mismo resultado."""
     invoice = _extract_invoice_root(content)
@@ -562,14 +577,21 @@ async def parsear_xml(db, content: bytes) -> "ParsedInvoice":
         # por NIT sin dígito de verificación ni puntos: "1088025932-4" = "1088025932"
         # (antes solo coincidía exacto y proponía crear el proveedor otra vez)
         base = re.sub(r"\D", "", nit.split("-")[0])
-        s = (await db.execute(select(Supplier).where(
-            func.regexp_replace(func.split_part(Supplier.nit, "-", 1), r"\D", "", "g") == base
-        ).limit(1))).scalar_one_or_none()
+        s = (
+            await db.execute(
+                select(Supplier)
+                .where(
+                    func.regexp_replace(func.split_part(Supplier.nit, "-", 1), r"\D", "", "g")
+                    == base
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
         if s is not None:
             supplier_id_db = s.id
 
     # Cargar catálogo (limit razonable; en escala futura, optimizar)
-    productos = (await db.execute(select(Product).where(Product.is_active == True))).scalars().all()  # noqa: E712
+    productos = (await db.execute(select(Product).where(Product.is_active == True))).scalars().all()
 
     raw_items = _parse_items(invoice)
     items_out: list[ParsedItem] = []

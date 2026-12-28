@@ -19,8 +19,8 @@ from app.models.catalog import Product
 from app.models.crm import Customer
 from app.models.portal import ActivityLog, PortalOrder, PortalOrderItem
 from app.models.sales import Order as SalesOrder
-from app.services import bold
 from app.models.sales import OrderItem as SalesOrderItem
+from app.services import bold
 from app.services import meta_conversion_api as capi
 
 router = APIRouter(prefix="/portal/orders", tags=["portal"])
@@ -126,7 +126,7 @@ async def list_orders(
                 )
             ).all()
         )
-    for o, r in zip(rows, out):
+    for o, r in zip(rows, out, strict=False):
         d = por_pedido.get(o.id)
         if d:
             r.images, r.items_count, r.total = d["imgs"], d["n"], round(d["total"], 2)
@@ -151,7 +151,7 @@ async def create_order(
             select(Product).where(
                 and_(
                     Product.id == uuid.UUID(payload.product_id),
-                    Product.deleted_at == None,  # noqa: E711
+                    Product.deleted_at == None,
                 )
             )
         )
@@ -250,7 +250,7 @@ async def create_multi_order(
             await db.execute(
                 select(Product).where(
                     Product.id.in_(product_ids),
-                    Product.deleted_at == None,  # noqa: E711
+                    Product.deleted_at == None,
                 )
             )
         )
@@ -269,7 +269,9 @@ async def create_multi_order(
     subtotal = sum(
         float(products_map[uuid.UUID(i.product_id)].price or 0) * i.quantity for i in payload.items
     )
-    shipping = 0  # portal: domicilio gratis en TODO pedido (Diego 27-sep-2026, para incentivar el portal)
+    shipping = (
+        0  # portal: domicilio gratis en TODO pedido (Diego 27-sep-2026, para incentivar el portal)
+    )
     _total = subtotal + shipping
     points_to_earn = int(subtotal / 1000)
 
@@ -427,7 +429,7 @@ async def top_products(
             .where(
                 SalesOrderItem.product_id.is_not(None),
                 Product.deleted_at.is_(None),
-                Product.is_published == True,  # noqa: E712
+                Product.is_published == True,
             )
             .group_by(SalesOrderItem.product_id)
             .order_by(func.count().desc())
@@ -515,7 +517,9 @@ async def approve_changes(
     if not order:
         raise HTTPException(status_code=404, detail="Pedido no encontrado")
     if (order.workflow_status or order.status) != "awaiting_customer":
-        raise HTTPException(status_code=409, detail="Este pedido no tiene cambios pendientes por aprobar")
+        raise HTTPException(
+            status_code=409, detail="Este pedido no tiene cambios pendientes por aprobar"
+        )
 
     now = datetime.now(UTC)
     await db.execute(
@@ -523,8 +527,8 @@ async def approve_changes(
         .where(
             ActivityLog.entity_type == "order",
             ActivityLog.entity_id == order_id,
-            ActivityLog.visible_to_customer == True,  # noqa: E712
-            ActivityLog.notification_sent_at == None,  # noqa: E711
+            ActivityLog.visible_to_customer == True,
+            ActivityLog.notification_sent_at == None,
         )
         .values(notification_sent_at=now, notification_channel="portal")
     )
@@ -578,7 +582,7 @@ async def order_timeline(
                 select(PortalOrderItem)
                 .where(
                     PortalOrderItem.portal_order_id == order_id,
-                    PortalOrderItem.is_removed == False,  # noqa: E712
+                    PortalOrderItem.is_removed == False,
                 )
                 .order_by(PortalOrderItem.created_at)
             )
@@ -596,7 +600,7 @@ async def order_timeline(
                     .where(
                         ActivityLog.entity_type == "order",
                         ActivityLog.entity_id == order_id,
-                        ActivityLog.visible_to_customer == True,  # noqa: E712
+                        ActivityLog.visible_to_customer == True,
                     )
                     .order_by(ActivityLog.created_at.asc())
                 )

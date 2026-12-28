@@ -61,7 +61,7 @@ async def main(order_ids: Sequence[str]) -> None:
                         select(PortalOrder)
                         .where(
                             PortalOrder.workflow_status == "delivered",
-                            PortalOrder.sales_order_id == None,  # noqa: E711
+                            PortalOrder.sales_order_id == None,
                         )
                         .order_by(PortalOrder.delivered_at.desc())
                     )
@@ -83,7 +83,7 @@ async def main(order_ids: Sequence[str]) -> None:
                         await db.execute(
                             select(PortalOrderItem).where(
                                 PortalOrderItem.portal_order_id == o.id,
-                                PortalOrderItem.is_removed == False,  # noqa: E712
+                                PortalOrderItem.is_removed == False,
                             )
                         )
                     )

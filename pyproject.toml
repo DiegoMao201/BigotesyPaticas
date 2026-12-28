@@ -41,10 +41,17 @@ select = [
 ignore = [
     "E501",   # line too long (line-length suelto)
     "B008",   # function calls in default args (FastAPI Depends/Query)
+    "E711",   # `col == None` es la forma correcta en filtros de SQLAlchemy
+    "E712",   # `col == True` ídem: `is True` rompería la consulta
+    "RUF001", # el texto es en español: × y – son intencionales
+    "RUF002",
+    "RUF003",
 ]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["B011", "SIM117"]
+"**/__init__.py" = ["F401"]   # re-exportan a propósito
+"scripts/*" = ["E402"]          # ajustan sys.path antes de importar
 "BigotesyPaticas.py" = ["E", "F", "W", "B", "UP", "C4", "SIM", "RUF", "I"]
 "pages/*" = ["E", "F", "W", "B", "UP", "C4", "SIM", "RUF", "I"]
 # ↑ Streamlit legacy queda exento del linter hasta migrar — sólo formato manual.

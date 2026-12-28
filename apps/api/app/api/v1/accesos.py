@@ -91,8 +91,14 @@ async def dar_acceso(employee_id: uuid.UUID, db: DBSession, user: CurrentUser):
     clave = _clave()
     rol = (await db.execute(select(Role).where(Role.name == ROL))).scalar_one()
     if u is None:
-        u = User(email=emp.email, full_name=emp.nombre, password_hash=hash_password(clave),
-                 is_active=True, is_superadmin=False, employee_id=emp.id)
+        u = User(
+            email=emp.email,
+            full_name=emp.nombre,
+            password_hash=hash_password(clave),
+            is_active=True,
+            is_superadmin=False,
+            employee_id=emp.id,
+        )
         u.roles.append(rol)
         db.add(u)
         que = "Creó el acceso"
@@ -107,8 +113,12 @@ async def dar_acceso(employee_id: uuid.UUID, db: DBSession, user: CurrentUser):
     await db.commit()
     await db.refresh(u)
     await anotar(u.id, f"{que} (lo hizo {user.full_name})", estado=200)
-    return {**_out(u), "clave": clave, "mensaje": _mensaje(emp, u.email, clave),
-            "telefono": emp.telefono}
+    return {
+        **_out(u),
+        "clave": clave,
+        "mensaje": _mensaje(emp, u.email, clave),
+        "telefono": emp.telefono,
+    }
 
 
 @router.delete("/{employee_id}/acceso")

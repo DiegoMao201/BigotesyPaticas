@@ -257,7 +257,9 @@ class PayrollSettlement(UUIDPKMixin, Base):
     fecha_pago: Mapped[date | None] = mapped_column(Date, nullable=True)
     registrada_por: Mapped[str | None] = mapped_column(String(160), nullable=True)
     email_enviado_a: Mapped[str | None] = mapped_column(String(160), nullable=True)
-    email_enviado_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    email_enviado_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     email_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)

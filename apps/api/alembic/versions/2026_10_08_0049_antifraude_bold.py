@@ -29,8 +29,9 @@ De ahí salen las tres cosas que crea esta migración:
    debajo o por encima de ese 2,5 % — el umbral con el que Bold puede empezar a
    retener saldos.
 """
-from alembic import op
+
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0049_antifraude_bold"
@@ -42,12 +43,12 @@ depends_on = None
 #: en el JSON porque una señal que no se puede consultar con un WHERE no sirve para
 #: detectar nada.
 SENALES = [
-    ("bold_payment_method", sa.String(30)),   # CARD / PSE / NEQUI / BANCOLOMBIA / ...
-    ("bold_card_type", sa.String(20)),        # CREDIT / DEBIT — el riesgo vive en CREDIT
+    ("bold_payment_method", sa.String(30)),  # CARD / PSE / NEQUI / BANCOLOMBIA / ...
+    ("bold_card_type", sa.String(20)),  # CREDIT / DEBIT — el riesgo vive en CREDIT
     ("bold_card_brand", sa.String(40)),
-    ("bold_masked_pan", sa.String(25)),       # 477379******7365
+    ("bold_masked_pan", sa.String(25)),  # 477379******7365
     ("bold_payer_email", sa.String(160)),
-    ("bold_integration", sa.String(20)),      # BUTTON (web) / POS (datáfono) / LINK
+    ("bold_integration", sa.String(20)),  # BUTTON (web) / POS (datáfono) / LINK
     ("bold_installments", sa.SmallInteger()),
     # La IP de quien hizo el pedido. Es evidencia en una disputa y delata al que pide
     # diez veces desde el mismo sitio con tarjetas distintas.
@@ -57,9 +58,9 @@ SENALES = [
 #: El veredicto del motor de riesgo, escrito en el pedido para que el admin lo vea sin
 #: recalcular nada y para poder medir después si el semáforo acierta.
 RIESGO = [
-    ("risk_level", sa.String(10)),            # bajo / medio / alto
+    ("risk_level", sa.String(10)),  # bajo / medio / alto
     ("risk_score", sa.SmallInteger()),
-    ("risk_flags", postgresql.JSONB()),       # las señales que se dispararon, con su texto
+    ("risk_flags", postgresql.JSONB()),  # las señales que se dispararon, con su texto
     ("risk_cleared_at", sa.DateTime(timezone=True)),
     ("risk_cleared_by", sa.String(120)),
     ("risk_cleared_note", sa.Text()),
@@ -74,13 +75,32 @@ ENTREGA = [
 ]
 
 TIPOS = [
-    "health_reminder", "order_update", "loyalty", "appointment", "birthday",
-    "general", "new_order", "new_appointment", "new_customer", "order_confirmed",
-    "order_ready", "order_delivered", "appt_confirmed", "appt_rescheduled",
-    "appt_cancelled", "referral_signup", "referral_reward", "welcome_bonus",
-    "order_invoiced", "sos_nearby", "sos_sighting", "sos_found", "web_order_paid",
+    "health_reminder",
+    "order_update",
+    "loyalty",
+    "appointment",
+    "birthday",
+    "general",
+    "new_order",
+    "new_appointment",
+    "new_customer",
+    "order_confirmed",
+    "order_ready",
+    "order_delivered",
+    "appt_confirmed",
+    "appt_rescheduled",
+    "appt_cancelled",
+    "referral_signup",
+    "referral_reward",
+    "welcome_bonus",
+    "order_invoiced",
+    "sos_nearby",
+    "sos_sighting",
+    "sos_found",
+    "web_order_paid",
     # Nuevos: un pago que huele mal, y un contracargo que ya llegó.
-    "payment_risk", "chargeback",
+    "payment_risk",
+    "chargeback",
 ]
 
 
@@ -99,17 +119,36 @@ def upgrade() -> None:
 
     # Cruzar tarjetas y correos es la consulta central del motor de riesgo; sin índice
     # se vuelve lenta justo cuando haya volumen, que es cuando hace falta.
-    op.create_index("ix_portal_orders_masked_pan", "portal_orders", ["bold_masked_pan"],
-                    schema="portal", postgresql_where=sa.text("bold_masked_pan IS NOT NULL"))
-    op.create_index("ix_portal_orders_payer_email", "portal_orders", ["bold_payer_email"],
-                    schema="portal", postgresql_where=sa.text("bold_payer_email IS NOT NULL"))
-    op.create_index("ix_portal_orders_risk_level", "portal_orders", ["risk_level"],
-                    schema="portal", postgresql_where=sa.text("risk_level IS NOT NULL"))
+    op.create_index(
+        "ix_portal_orders_masked_pan",
+        "portal_orders",
+        ["bold_masked_pan"],
+        schema="portal",
+        postgresql_where=sa.text("bold_masked_pan IS NOT NULL"),
+    )
+    op.create_index(
+        "ix_portal_orders_payer_email",
+        "portal_orders",
+        ["bold_payer_email"],
+        schema="portal",
+        postgresql_where=sa.text("bold_payer_email IS NOT NULL"),
+    )
+    op.create_index(
+        "ix_portal_orders_risk_level",
+        "portal_orders",
+        ["risk_level"],
+        schema="portal",
+        postgresql_where=sa.text("risk_level IS NOT NULL"),
+    )
 
     op.create_table(
         "chargebacks",
-        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True,
-                  server_default=sa.text("gen_random_uuid()")),
+        sa.Column(
+            "id",
+            postgresql.UUID(as_uuid=True),
+            primary_key=True,
+            server_default=sa.text("gen_random_uuid()"),
+        ),
         sa.Column("order_reference", sa.String(60), nullable=True, index=True),
         sa.Column("bold_payment_id", sa.Text(), nullable=True),
         sa.Column("amount", sa.BigInteger(), nullable=False),
@@ -127,9 +166,15 @@ def upgrade() -> None:
         sa.Column("outcome", sa.String(20), nullable=False, server_default="pendiente"),
         sa.Column("resolved_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("notes", sa.Text(), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False,
-                  server_default=sa.text("now()")),
-        sa.CheckConstraint("outcome IN ('pendiente','ganado','perdido')", name="ck_chargeback_outcome"),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            nullable=False,
+            server_default=sa.text("now()"),
+        ),
+        sa.CheckConstraint(
+            "outcome IN ('pendiente','ganado','perdido')", name="ck_chargeback_outcome"
+        ),
         sa.CheckConstraint("amount > 0", name="ck_chargeback_amount"),
         schema="portal",
     )
@@ -141,8 +186,11 @@ def downgrade() -> None:
     op.execute("DELETE FROM portal.notifications WHERE type IN ('payment_risk','chargeback');")
     _candado([t for t in TIPOS if t not in ("payment_risk", "chargeback")])
     op.drop_table("chargebacks", schema="portal")
-    for idx in ("ix_portal_orders_risk_level", "ix_portal_orders_payer_email",
-                "ix_portal_orders_masked_pan"):
+    for idx in (
+        "ix_portal_orders_risk_level",
+        "ix_portal_orders_payer_email",
+        "ix_portal_orders_masked_pan",
+    ):
         op.drop_index(idx, table_name="portal_orders", schema="portal")
     for nombre, _ in SENALES + RIESGO + ENTREGA:
         op.drop_column("portal_orders", nombre, schema="portal")

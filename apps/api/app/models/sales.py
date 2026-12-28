@@ -138,7 +138,10 @@ class CreditNote(UUIDPKMixin, TimestampMixin, Base):
 
     number: Mapped[str] = mapped_column(String(20), nullable=False, unique=True)
     order_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("sales.orders.id", ondelete="RESTRICT"), nullable=False, index=True
+        UUID(as_uuid=True),
+        ForeignKey("sales.orders.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
     )
     concept_code: Mapped[int] = mapped_column(Integer, nullable=False)
     reason: Mapped[str] = mapped_column(Text, nullable=False)
@@ -158,13 +161,22 @@ class CreditNote(UUIDPKMixin, TimestampMixin, Base):
 
 class CreditNoteItem(UUIDPKMixin, Base):
     __tablename__ = "credit_note_items"
-    __table_args__ = (CheckConstraint("quantity > 0", name="cn_quantity_positive"), {"schema": "sales"})
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="cn_quantity_positive"),
+        {"schema": "sales"},
+    )
 
     credit_note_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("sales.credit_notes.id", ondelete="CASCADE"), nullable=False, index=True
+        UUID(as_uuid=True),
+        ForeignKey("sales.credit_notes.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
     order_item_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("sales.order_items.id", ondelete="RESTRICT"), nullable=False, index=True
+        UUID(as_uuid=True),
+        ForeignKey("sales.order_items.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
     )
     product_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     sku_snapshot: Mapped[str] = mapped_column(String(64), nullable=False)

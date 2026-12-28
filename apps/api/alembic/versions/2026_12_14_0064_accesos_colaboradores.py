@@ -39,7 +39,9 @@ def upgrade() -> None:
             creado   timestamptz NOT NULL DEFAULT now()
         )
     """)
-    op.execute("CREATE INDEX IF NOT EXISTS ix_actividad_user ON auth.actividad (user_id, creado DESC)")
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ix_actividad_user ON auth.actividad (user_id, creado DESC)"
+    )
 
 
 def downgrade() -> None:

@@ -165,10 +165,10 @@ async def list_notifications(
 ) -> list[NotificationOut]:
     q = select(PortalNotification).where(
         PortalNotification.customer_id == customer.id,
-        PortalNotification.is_admin == False,  # noqa: E712
+        PortalNotification.is_admin == False,
     )
     if unread_only:
-        q = q.where(PortalNotification.read_at == None)  # noqa: E711
+        q = q.where(PortalNotification.read_at == None)
     q = q.order_by(PortalNotification.created_at.desc()).limit(50)
     rows = (await db.execute(q)).scalars().all()
     return [_notif_out(n) for n in rows]
@@ -184,8 +184,8 @@ async def unread_count(
     result = await db.execute(
         select(func.count()).where(
             PortalNotification.customer_id == customer.id,
-            PortalNotification.is_admin == False,  # noqa: E712
-            PortalNotification.read_at == None,  # noqa: E711
+            PortalNotification.is_admin == False,
+            PortalNotification.read_at == None,
         )
     )
     return {"unread": result.scalar_one()}
@@ -201,7 +201,7 @@ async def mark_all_read(
         update(PortalNotification)
         .where(
             PortalNotification.customer_id == customer.id,
-            PortalNotification.read_at == None,  # noqa: E711
+            PortalNotification.read_at == None,
         )
         .values(read_at=now)
     )
@@ -210,14 +210,16 @@ async def mark_all_read(
 
 
 @router.post("/{notif_id}/read")
-async def mark_one_read(notif_id: uuid.UUID, db: DBSession, customer: Customer = PortalUser) -> dict:
+async def mark_one_read(
+    notif_id: uuid.UUID, db: DBSession, customer: Customer = PortalUser
+) -> dict:
     """Tocar una notificación la marca leída (antes solo existía 'todas leídas')."""
     await db.execute(
         update(PortalNotification)
         .where(
             PortalNotification.id == notif_id,
             PortalNotification.customer_id == customer.id,
-            PortalNotification.read_at == None,  # noqa: E711
+            PortalNotification.read_at == None,
         )
         .values(read_at=datetime.now(UTC))
     )
@@ -239,16 +241,27 @@ async def push_config() -> dict:
 
 
 @router.post("/push/subscribe")
-async def push_subscribe(payload: PushSubIn, db: DBSession, customer: Customer = PortalUser) -> dict:
+async def push_subscribe(
+    payload: PushSubIn, db: DBSession, customer: Customer = PortalUser
+) -> dict:
     import copy
 
     sub = payload.subscription
-    if not isinstance(sub.get("endpoint"), str) or not sub["endpoint"].startswith("https://") or not (sub.get("keys") or {}).get("p256dh"):
+    if (
+        not isinstance(sub.get("endpoint"), str)
+        or not sub["endpoint"].startswith("https://")
+        or not (sub.get("keys") or {}).get("p256dh")
+    ):
         raise HTTPException(status_code=422, detail="Suscripción inválida")
     extra = copy.deepcopy(customer.extra or {})
     subs = [s for s in extra.get("push", []) if s["sub"]["endpoint"] != sub["endpoint"]]
-    subs.append({"sub": {"endpoint": sub["endpoint"], "keys": sub["keys"]},
-                 "equipo": (payload.equipo or "Celular")[:40], "desde": datetime.now(UTC).isoformat()})
+    subs.append(
+        {
+            "sub": {"endpoint": sub["endpoint"], "keys": sub["keys"]},
+            "equipo": (payload.equipo or "Celular")[:40],
+            "desde": datetime.now(UTC).isoformat(),
+        }
+    )
     extra["push"] = subs[-5:]
     customer.extra = extra
     await db.commit()
@@ -260,7 +273,9 @@ async def push_unsubscribe(payload: dict, db: DBSession, customer: Customer = Po
     import copy
 
     extra = copy.deepcopy(customer.extra or {})
-    extra["push"] = [s for s in extra.get("push", []) if s["sub"]["endpoint"] != payload.get("endpoint")]
+    extra["push"] = [
+        s for s in extra.get("push", []) if s["sub"]["endpoint"] != payload.get("endpoint")
+    ]
     customer.extra = extra
     await db.commit()
     return {"ok": True}
@@ -271,8 +286,13 @@ async def push_test(customer: Customer = PortalUser) -> dict:
     """Botón 'probar' del perfil: el cliente ve que sí le llegan."""
     from app.services import push
 
-    n = await push.enviar(customer.id, "general", "¡Listo! 🐾", "Así te avisaremos de tus pedidos, citas y mascotas perdidas cerca.",
-                          {"url": "/profile"})
+    n = await push.enviar(
+        customer.id,
+        "general",
+        "¡Listo! 🐾",
+        "Así te avisaremos de tus pedidos, citas y mascotas perdidas cerca.",
+        {"url": "/profile"},
+    )
     return {"enviados": n}
 
 

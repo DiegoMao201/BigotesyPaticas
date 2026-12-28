@@ -71,17 +71,25 @@ DIAS_ATRAS = 45
 
 
 async def _ya_aplicado(db, pago_id: uuid.UUID) -> list[PaymentApplication]:
-    return list((await db.execute(
-        select(PaymentApplication).where(PaymentApplication.portal_order_id == pago_id)
-    )).scalars().all())
+    return list(
+        (
+            await db.execute(
+                select(PaymentApplication).where(PaymentApplication.portal_order_id == pago_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
 
 
 async def _items_de(db, venta_id: uuid.UUID) -> list[dict]:
-    filas = (await db.execute(
-        select(Product.name, VentaItem.quantity, VentaItem.unit_price)
-        .join(VentaItem, VentaItem.product_id == Product.id)
-        .where(VentaItem.order_id == venta_id)
-    )).all()
+    filas = (
+        await db.execute(
+            select(Product.name, VentaItem.quantity, VentaItem.unit_price)
+            .join(VentaItem, VentaItem.product_id == Product.id)
+            .where(VentaItem.order_id == venta_id)
+        )
+    ).all()
     return [{"nombre": n, "cantidad": c, "precio": float(p or 0)} for n, c, p in filas]
 
 
@@ -94,9 +102,9 @@ async def ventas_candidatas(order_id: uuid.UUID, db: DBSession) -> dict:
     tiempo**: una venta del mismo cliente por el mismo valor es casi con seguridad la
     correcta, así que esa va arriba.
     """
-    pago = (await db.execute(
-        select(PortalOrder).where(PortalOrder.id == order_id)
-    )).scalar_one_or_none()
+    pago = (
+        await db.execute(select(PortalOrder).where(PortalOrder.id == order_id))
+    ).scalar_one_or_none()
     if not pago:
         raise HTTPException(404, "Cobro no encontrado")
 
@@ -108,44 +116,58 @@ async def ventas_candidatas(order_id: uuid.UUID, db: DBSession) -> dict:
     condiciones = []
     if pago.customer_id:
         condiciones.append(Venta.customer_id == pago.customer_id)
-        telefono = (await db.execute(
-            select(Customer.phone).where(Customer.id == pago.customer_id)
-        )).scalar_one_or_none()
+        telefono = (
+            await db.execute(select(Customer.phone).where(Customer.id == pago.customer_id))
+        ).scalar_one_or_none()
         if telefono:
             # También por teléfono: el mismo humano puede estar dos veces en
             # `customers` —una por la web y otra del mostrador— y ahí el id no casa.
-            ids = (await db.execute(
-                select(Customer.id).where(Customer.phone == telefono)
-            )).scalars().all()
+            ids = (
+                (await db.execute(select(Customer.id).where(Customer.phone == telefono)))
+                .scalars()
+                .all()
+            )
             if ids:
                 condiciones.append(Venta.customer_id.in_(ids))
 
     candidatas = []
     if condiciones:
         desde = datetime.now(UTC) - timedelta(days=DIAS_ATRAS)
-        ventas = (await db.execute(
-            select(Venta).where(or_(*condiciones), Venta.created_at >= desde)
-            .order_by(Venta.created_at.desc()).limit(40)
-        )).scalars().all()
+        ventas = (
+            (
+                await db.execute(
+                    select(Venta)
+                    .where(or_(*condiciones), Venta.created_at >= desde)
+                    .order_by(Venta.created_at.desc())
+                    .limit(40)
+                )
+            )
+            .scalars()
+            .all()
+        )
         for v in ventas:
             total = Decimal(str(v.grand_total or 0))
             pagado = Decimal(str(v.paid_amount or 0))
-            candidatas.append({
-                "id": str(v.id),
-                "order_number": v.order_number,
-                "grand_total": float(total),
-                "paid_amount": float(pagado),
-                "falta": float(max(Decimal("0"), total - pagado)),
-                "status": v.status,
-                "payment_status": v.payment_status,
-                "created_at": v.created_at.isoformat() if v.created_at else None,
-                "coincide_el_monto": total == monto,
-                "ya_aplicada": v.id in ids_aplicados,
-                "items": await _items_de(db, v.id),
-            })
+            candidatas.append(
+                {
+                    "id": str(v.id),
+                    "order_number": v.order_number,
+                    "grand_total": float(total),
+                    "paid_amount": float(pagado),
+                    "falta": float(max(Decimal("0"), total - pagado)),
+                    "status": v.status,
+                    "payment_status": v.payment_status,
+                    "created_at": v.created_at.isoformat() if v.created_at else None,
+                    "coincide_el_monto": total == monto,
+                    "ya_aplicada": v.id in ids_aplicados,
+                    "items": await _items_de(db, v.id),
+                }
+            )
         # Monto exacto primero; luego las más recientes. Las ya aplicadas, al final.
-        candidatas.sort(key=lambda x: (x["ya_aplicada"], not x["coincide_el_monto"],
-                                       x["created_at"] or ""), reverse=False)
+        candidatas.sort(
+            key=lambda x: (x["ya_aplicada"], not x["coincide_el_monto"], x["created_at"] or ""),
+            reverse=False,
+        )
         candidatas.sort(key=lambda x: (x["ya_aplicada"], not x["coincide_el_monto"]))
 
     return {
@@ -157,8 +179,11 @@ async def ventas_candidatas(order_id: uuid.UUID, db: DBSession) -> dict:
         "marcado_recibido": not aplicadas and pago.workflow_status == "delivered",
         "enviado_a_google": pago.purchase_sent_at is not None,
         "ventas_aplicadas": [
-            {"sales_order_id": str(a.sales_order_id), "amount": a.amount,
-             "enviado_a_google": a.purchase_sent_at is not None}
+            {
+                "sales_order_id": str(a.sales_order_id),
+                "amount": a.amount,
+                "enviado_a_google": a.purchase_sent_at is not None,
+            }
             for a in aplicadas
         ],
         "candidatas": candidatas,
@@ -203,9 +228,9 @@ async def aplicar_a_ventas(
     Se puede aplicar en varias tandas: lo ya aplicado no se repite y lo que sobre
     queda disponible para otra venta.
     """
-    pago = (await db.execute(
-        select(PortalOrder).where(PortalOrder.id == order_id)
-    )).scalar_one_or_none()
+    pago = (
+        await db.execute(select(PortalOrder).where(PortalOrder.id == order_id))
+    ).scalar_one_or_none()
     if not pago:
         raise HTTPException(404, "Cobro no encontrado")
     if pago.payment_status != "paid":
@@ -229,16 +254,21 @@ async def aplicar_a_ventas(
     cubierto_antes = Decimal("0")
     for elegida in payload.ventas:
         if elegida.sales_order_id in ya_estan:
-            resultados.append({"sales_order_id": str(elegida.sales_order_id),
-                               "error": "Ya estaba aplicada a este pago"})
+            resultados.append(
+                {
+                    "sales_order_id": str(elegida.sales_order_id),
+                    "error": "Ya estaba aplicada a este pago",
+                }
+            )
             continue
 
-        venta = (await db.execute(
-            select(Venta).where(Venta.id == elegida.sales_order_id)
-        )).scalar_one_or_none()
+        venta = (
+            await db.execute(select(Venta).where(Venta.id == elegida.sales_order_id))
+        ).scalar_one_or_none()
         if not venta:
-            resultados.append({"sales_order_id": str(elegida.sales_order_id),
-                               "error": "Venta no encontrada"})
+            resultados.append(
+                {"sales_order_id": str(elegida.sales_order_id), "error": "Venta no encontrada"}
+            )
             continue
 
         total = Decimal(str(venta.grand_total or 0))
@@ -251,9 +281,13 @@ async def aplicar_a_ventas(
         pago_venta_id = None
         if abono > 0:
             fila = PagoVenta(
-                order_id=venta.id, method="Bold", amount=abono,
-                received_at=pago.paid_at or ahora, reference=referencia,
-                notes=f"Pago en línea con Bold · {referencia}", created_by=user.email,
+                order_id=venta.id,
+                method="Bold",
+                amount=abono,
+                received_at=pago.paid_at or ahora,
+                reference=referencia,
+                notes=f"Pago en línea con Bold · {referencia}",
+                created_by=user.email,
             )
             db.add(fila)
             await db.flush()
@@ -266,24 +300,34 @@ async def aplicar_a_ventas(
             # Ya estaba cobrada: no se toca la plata, solo se deja el rastro — y solo
             # si hay UN pago sin referencia del mismo valor. Escribir sobre uno ambiguo
             # sería inventar una trazabilidad que no tenemos.
-            sin_ref = (await db.execute(
-                select(PagoVenta).where(
-                    PagoVenta.order_id == venta.id,
-                    PagoVenta.reference.is_(None),
-                    PagoVenta.amount == monto_total,
+            sin_ref = (
+                (
+                    await db.execute(
+                        select(PagoVenta).where(
+                            PagoVenta.order_id == venta.id,
+                            PagoVenta.reference.is_(None),
+                            PagoVenta.amount == monto_total,
+                        )
+                    )
                 )
-            )).scalars().all()
+                .scalars()
+                .all()
+            )
             if len(sin_ref) == 1:
                 sin_ref[0].reference = referencia
-                sin_ref[0].notes = ((sin_ref[0].notes or "")
-                                    + f" · cobrado en línea con Bold ({referencia})").strip()
+                sin_ref[0].notes = (
+                    (sin_ref[0].notes or "") + f" · cobrado en línea con Bold ({referencia})"
+                ).strip()
                 pago_venta_id = sin_ref[0].id
                 cubierto_antes += Decimal(str(sin_ref[0].amount))
 
         aplicacion = PaymentApplication(
-            portal_order_id=pago.id, sales_order_id=venta.id,
-            amount=int(abono), sales_payment_id=pago_venta_id,
-            created_by=user.email, note=(payload.nota or "").strip() or None,
+            portal_order_id=pago.id,
+            sales_order_id=venta.id,
+            amount=int(abono),
+            sales_payment_id=pago_venta_id,
+            created_by=user.email,
+            note=(payload.nota or "").strip() or None,
         )
         db.add(aplicacion)
         try:
@@ -291,7 +335,9 @@ async def aplicar_a_ventas(
         except IntegrityError:
             # El UNIQUE hizo su trabajo: alguien aplicó lo mismo en paralelo.
             await db.rollback()
-            raise HTTPException(409, f"La venta {venta.order_number} ya tenía este pago aplicado.")
+            raise HTTPException(
+                409, f"La venta {venta.order_number} ya tenía este pago aplicado."
+            ) from None
 
         enviado = False
         if payload.enviar_a_google:
@@ -301,15 +347,17 @@ async def aplicar_a_ventas(
                 # Que Google no se entere jamás puede estorbar un cobro ya conciliado.
                 log.exception("No se pudo contarle a Google la venta %s", venta.order_number)
 
-        resultados.append({
-            "sales_order_id": str(venta.id),
-            "order_number": venta.order_number,
-            "abonado_ahora": float(abono),
-            "ya_estaba_cobrada": falta == 0,
-            "saldo": float(venta.balance_due or 0),
-            "estado_de_pago": venta.payment_status,
-            "enviado_a_google": enviado,
-        })
+        resultados.append(
+            {
+                "sales_order_id": str(venta.id),
+                "order_number": venta.order_number,
+                "abonado_ahora": float(abono),
+                "ya_estaba_cobrada": falta == 0,
+                "saldo": float(venta.balance_due or 0),
+                "estado_de_pago": venta.payment_status,
+                "enviado_a_google": enviado,
+            }
+        )
         ya_estan.add(venta.id)
 
     # El cobro se cierra en cuanto queda atado a alguna venta: fuera de la bandeja de
@@ -321,14 +369,20 @@ async def aplicar_a_ventas(
         pago.status = "delivered"
         pago.delivered_at = pago.delivered_at or ahora
         numeros = ", ".join(r["order_number"] for r in aplicadas_ok)
-        detalle = (f"[{ahora.strftime('%d/%m %H:%M')}] Aplicado a {numeros} por "
-                   f"{user.full_name or user.email}"
-                   + (f" · {payload.nota.strip()}" if payload.nota else ""))
+        detalle = (
+            f"[{ahora.strftime('%d/%m %H:%M')}] Aplicado a {numeros} por "
+            f"{user.full_name or user.email}"
+            + (f" · {payload.nota.strip()}" if payload.nota else "")
+        )
         pago.internal_notes = f"{(pago.internal_notes or '').strip()}\n{detalle}".strip()
 
     await db.commit()
-    log.info("COBRO · %s aplicado a %s venta(s); queda disponible %s",
-             referencia, len(resultados), disponible)
+    log.info(
+        "COBRO · %s aplicado a %s venta(s); queda disponible %s",
+        referencia,
+        len(resultados),
+        disponible,
+    )
 
     sobrante = max(Decimal("0"), disponible - cubierto_antes)
     return {
@@ -362,9 +416,9 @@ async def marcar_recibido(
     dentro. Se cierra el cobro y se le cuenta a Google por su valor, con el
     `transaction_id` del cobro (una sola vez: candado `purchase_sent_at`).
     """
-    pago = (await db.execute(
-        select(PortalOrder).where(PortalOrder.id == order_id)
-    )).scalar_one_or_none()
+    pago = (
+        await db.execute(select(PortalOrder).where(PortalOrder.id == order_id))
+    ).scalar_one_or_none()
     if not pago:
         raise HTTPException(404, "Cobro no encontrado")
     if (pago.origen or "") not in ORIGENES_DE_COBRO:
@@ -384,9 +438,10 @@ async def marcar_recibido(
     pago.workflow_status = "delivered"
     pago.status = "delivered"
     pago.delivered_at = pago.delivered_at or ahora
-    detalle = (f"[{ahora.strftime('%d/%m %H:%M')}] Pago recibido y procesado por "
-               f"{user.full_name or user.email}"
-               + (f" · {payload.nota.strip()}" if payload.nota else ""))
+    detalle = (
+        f"[{ahora.strftime('%d/%m %H:%M')}] Pago recibido y procesado por "
+        f"{user.full_name or user.email}" + (f" · {payload.nota.strip()}" if payload.nota else "")
+    )
     pago.internal_notes = f"{(pago.internal_notes or '').strip()}\n{detalle}".strip()
     await db.commit()
     log.info("COBRO · %s marcado como recibido; a Google: %s", pago.order_reference, enviado)

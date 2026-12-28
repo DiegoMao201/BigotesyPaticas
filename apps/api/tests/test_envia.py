@@ -49,8 +49,10 @@ def test_empacar_cada_saco_es_su_propio_paquete() -> None:
 
 def test_empacar_saco_mas_sueltos_son_dos_paquetes() -> None:
     cajas = envia.empacar(
-        [{"nombre": "Chunky Perro Adulto Pollo 9k", "cantidad": 1},
-         {"nombre": "Churu Cat 4x14g", "cantidad": 3, "atributos": {"peso_kg": 0.1}}],
+        [
+            {"nombre": "Chunky Perro Adulto Pollo 9k", "cantidad": 1},
+            {"nombre": "Churu Cat 4x14g", "cantidad": 3, "atributos": {"peso_kg": 0.1}},
+        ],
         120000,
     )
     assert len(cajas) == 2
@@ -68,11 +70,19 @@ def test_peso_ignora_el_rango_del_animal_y_entiende_onzas() -> None:
 
 
 def test_destino_separa_calle_y_numero() -> None:
-    d = envia.destino_a_envia({
-        "nombre": "Cliente", "telefono": "300 123 4567", "calle": "Calle 100 # 15-20",
-        "barrio": "Chicó", "ciudad": "Bogotá", "dane": "11001000", "departamento": "dc",
-        "postal": "110111", "cedula": "1.020.304.050",
-    })
+    d = envia.destino_a_envia(
+        {
+            "nombre": "Cliente",
+            "telefono": "300 123 4567",
+            "calle": "Calle 100 # 15-20",
+            "barrio": "Chicó",
+            "ciudad": "Bogotá",
+            "dane": "11001000",
+            "departamento": "dc",
+            "postal": "110111",
+            "cedula": "1.020.304.050",
+        }
+    )
     assert d["street"] == "Calle 100"
     assert d["number"] == "15-20"
     assert d["city"] == "11001000"
@@ -83,7 +93,9 @@ def test_destino_separa_calle_y_numero() -> None:
 
 
 def test_destino_sin_numeral_va_entero_en_street() -> None:
-    d = envia.destino_a_envia({"calle": "Carrera 7 con 72", "dane": "11001000", "departamento": "DC"})
+    d = envia.destino_a_envia(
+        {"calle": "Carrera 7 con 72", "dane": "11001000", "departamento": "DC"}
+    )
     assert d["street"] == "Carrera 7 con 72"
     assert d["number"] == ""
 

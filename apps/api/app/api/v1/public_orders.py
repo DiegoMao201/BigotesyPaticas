@@ -42,7 +42,7 @@ from app.deps import DBSession
 from app.models.catalog import Product
 from app.models.portal import PortalOrder, PortalOrderItem
 from app.services import bold, cobertura, envia
-from app.services.citas import completar_cliente, cliente_por_telefono, limpiar
+from app.services.citas import cliente_por_telefono, completar_cliente, limpiar
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/public/orders", tags=["public"])
@@ -223,6 +223,7 @@ class PedidoIn(BaseModel):
     @classmethod
     def _recortar_gclid(cls, v: object) -> str | None:
         return _recortar(v, 500)
+
     # Como quiere pagar. 'bold' = en linea con tarjeta/PSE/Nequi; 'cash' =
     # contraentrega, el flujo de siempre. Es lo UNICO que el navegador decide sobre
     # el pago: el monto se calcula abajo, contra la base, y se firma en el servidor.
@@ -298,16 +299,22 @@ async def crear_pedido_web(payload: PedidoIn, request: Request, db: DBSession) -
         if payload.destino is None or payload.envio is None:
             raise HTTPException(422, "Falta la dirección de destino o la transportadora elegida.")
         if payload.payment_method != "bold":
-            raise HTTPException(422, "Los envíos a otras ciudades se pagan en línea antes de despachar.")
+            raise HTTPException(
+                422, "Los envíos a otras ciudades se pagan en línea antes de despachar."
+            )
         if not bold.esta_configurado() or not envia.esta_configurado():
-            raise HTTPException(503, "El envío por transportadora no está disponible en este momento.")
+            raise HTTPException(
+                503, "El envío por transportadora no está disponible en este momento."
+            )
         if len((payload.destino.calle or "").strip()) < 6:
             raise HTTPException(422, "Escribe la dirección completa de entrega (calle y número).")
         # Correo OBLIGATORIO en envíos nacionales (Diego, 16-oct-2026): es por donde
         # llegan la confirmación y la guía, y por donde se avisa un retraso.
         correo = (payload.destino.email or "").strip()
         if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]{2,}", correo):
-            raise HTTPException(422, "Escribe un correo válido: ahí te enviamos la confirmación y la guía.")
+            raise HTTPException(
+                422, "Escribe un correo válido: ahí te enviamos la confirmación y la guía."
+            )
         destino_nacional = await resolver_destino(payload.destino, nombre=nombre, telefono=tel)
         if destino_nacional["dane"] in DANE_LOCALES:
             raise HTTPException(
@@ -316,29 +323,53 @@ async def crear_pedido_web(payload: PedidoIn, request: Request, db: DBSession) -
                 "elige «Pereira o Dosquebradas» en el checkout.",
             )
         paquetes = envia.empacar(
-            [{"nombre": productos[uuid.UUID(i.product_id)].name or "", "cantidad": i.quantity,
-              "atributos": productos[uuid.UUID(i.product_id)].attributes or {}} for i in payload.items],
+            [
+                {
+                    "nombre": productos[uuid.UUID(i.product_id)].name or "",
+                    "cantidad": i.quantity,
+                    "atributos": productos[uuid.UUID(i.product_id)].attributes or {},
+                }
+                for i in payload.items
+            ],
             int(subtotal),
         )
         try:
             tarifa = await envia.tarifa_exacta(
-                envia.destino_a_envia(destino_nacional), paquetes,
-                payload.envio.carrier, payload.envio.service,
+                envia.destino_a_envia(destino_nacional),
+                paquetes,
+                payload.envio.carrier,
+                payload.envio.service,
             )
         except envia.EnviaError as exc:
-            raise HTTPException(503, f"No pudimos confirmar el envío con la transportadora: {exc}") from exc
+            raise HTTPException(
+                503, f"No pudimos confirmar el envío con la transportadora: {exc}"
+            ) from exc
         if tarifa is None:
-            raise HTTPException(409, {"motivo": "tarifa_no_disponible",
-                                      "mensaje": "Esa tarifa ya no está disponible. Vuelve a cotizar el envío."})
+            raise HTTPException(
+                409,
+                {
+                    "motivo": "tarifa_no_disponible",
+                    "mensaje": "Esa tarifa ya no está disponible. Vuelve a cotizar el envío.",
+                },
+            )
         if tarifa.precio > payload.envio.precio:
-            raise HTTPException(409, {"motivo": "precio_cambio", "precio_nuevo": tarifa.precio,
-                                      "mensaje": "El valor del envío cambió. Revísalo antes de pagar."})
-        veredicto = cobertura.Verificacion(cobrable=True, fuente="transportadora",
-                                           municipio=destino_nacional["ciudad"])
+            raise HTTPException(
+                409,
+                {
+                    "motivo": "precio_cambio",
+                    "precio_nuevo": tarifa.precio,
+                    "mensaje": "El valor del envío cambió. Revísalo antes de pagar.",
+                },
+            )
+        veredicto = cobertura.Verificacion(
+            cobrable=True, fuente="transportadora", municipio=destino_nacional["ciudad"]
+        )
         km_real = None
         envio = Decimal(tarifa.precio)
-        envio_texto = (f"Envío nacional por {tarifa.carrier_nombre} ({tarifa.dias}) "
-                       f"${tarifa.precio:,}".replace(",", "."))
+        envio_texto = (
+            f"Envío nacional por {tarifa.carrier_nombre} ({tarifa.dias}) "
+            f"${tarifa.precio:,}".replace(",", ".")
+        )
         d = destino_nacional
         direccion = [
             f"{d['calle']}" + (f", {d['barrio']}" if d["barrio"] else ""),
@@ -394,18 +425,14 @@ async def crear_pedido_web(payload: PedidoIn, request: Request, db: DBSession) -
     # pedido entra igual pero como contraentrega/WhatsApp, y la respuesta dice POR QUE
     # —el front necesita el motivo para explicárselo al cliente en sus palabras.
     en_zona, motivo_sin_pago = veredicto.cobrable, veredicto.motivo
-    paga_en_linea = (
-        payload.payment_method == "bold" and bold.esta_configurado() and en_zona
-    )
+    paga_en_linea = payload.payment_method == "bold" and bold.esta_configurado() and en_zona
     referencia = bold.nueva_referencia("web", ahora) if paga_en_linea else None
     monto_bold = int(total) if paga_en_linea else None
     firma = bold.firma_integridad(referencia, monto_bold) if paga_en_linea else None
     order = PortalOrder(
         customer_id=cliente.id,
         product_id=primero.id,
-        product_name=(
-            f"Pedido web ({n} items)" if n > 1 else (primero.name or "Pedido web")[:300]
-        ),
+        product_name=(f"Pedido web ({n} items)" if n > 1 else (primero.name or "Pedido web")[:300]),
         quantity=sum(i.quantity for i in payload.items),
         unit_price=subtotal,
         total_amount=total,
@@ -467,9 +494,7 @@ async def crear_pedido_web(payload: PedidoIn, request: Request, db: DBSession) -
                 db,
                 notif_type="new_order",
                 title="Nuevo pedido desde la tienda web",
-                body=f"{nombre} ({tel}) pidió {n} producto(s) por ${int(total):,}".replace(
-                    ",", "."
-                )
+                body=f"{nombre} ({tel}) pidió {n} producto(s) por ${int(total):,}".replace(",", ".")
                 + " 🛒",
                 data={
                     "order_id": str(order.id),

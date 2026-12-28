@@ -76,25 +76,72 @@ _PET_TYPE: dict[str, str] = {
 # El ingrediente solo está cargado en 89 de 546 fichas, pero el nombre del producto
 # casi siempre lo lleva ("Max Perro Mature +7 Frango Y Arroz 2 Kg").
 _SABORES = [
-    ("cordero y arroz", "Cordero y arroz"), ("pollo y arroz", "Pollo y arroz"),
-    ("frango y arroz", "Pollo y arroz"), ("carne y arroz", "Carne y arroz"),
-    ("salmon y arroz", "Salmón y arroz"), ("salmón y arroz", "Salmón y arroz"),
-    ("buey y arroz", "Buey y arroz"), ("cordero", "Cordero"), ("salmon", "Salmón"),
-    ("salmón", "Salmón"), ("atun", "Atún"), ("atún", "Atún"), ("frango", "Pollo"),
-    ("pollo", "Pollo"), ("pavo", "Pavo"), ("cerdo", "Cerdo"), ("buey", "Buey"),
-    ("higado", "Hígado"), ("hígado", "Hígado"), ("res", "Res"), ("carne", "Carne"),
-    ("pescado", "Pescado"), ("vegetal", "Vegetales"), ("buffet", "Buffet"),
-    ("mix", "Mix"), ("leche", "Leche"),
+    ("cordero y arroz", "Cordero y arroz"),
+    ("pollo y arroz", "Pollo y arroz"),
+    ("frango y arroz", "Pollo y arroz"),
+    ("carne y arroz", "Carne y arroz"),
+    ("salmon y arroz", "Salmón y arroz"),
+    ("salmón y arroz", "Salmón y arroz"),
+    ("buey y arroz", "Buey y arroz"),
+    ("cordero", "Cordero"),
+    ("salmon", "Salmón"),
+    ("salmón", "Salmón"),
+    ("atun", "Atún"),
+    ("atún", "Atún"),
+    ("frango", "Pollo"),
+    ("pollo", "Pollo"),
+    ("pavo", "Pavo"),
+    ("cerdo", "Cerdo"),
+    ("buey", "Buey"),
+    ("higado", "Hígado"),
+    ("hígado", "Hígado"),
+    ("res", "Res"),
+    ("carne", "Carne"),
+    ("pescado", "Pescado"),
+    ("vegetal", "Vegetales"),
+    ("buffet", "Buffet"),
+    ("mix", "Mix"),
+    ("leche", "Leche"),
 ]
 
 
 # El sabor solo tiene sentido en lo que se come. Sin este filtro, buscar "sabor" en
 # la descripción de un juguete devolvía cosas como "Silicona".
-_NO_SE_COME = ("juguete", "collar", "correa", "arnes", "arnés", "pelota", "cama",
-               "plato", "bebedero", "comedero", "guacal", "transportador", "cepillo",
-               "shampoo", "champú", "jabon", "jabón", "arena", "pañal", "panal",
-               "toalla", "rascador", "placa", "ropa", "camiseta", "bozal", "peine",
-               "cortauñas", "cortaunas", "bolsa", "dispensador", "fuente", "silicona")
+_NO_SE_COME = (
+    "juguete",
+    "collar",
+    "correa",
+    "arnes",
+    "arnés",
+    "pelota",
+    "cama",
+    "plato",
+    "bebedero",
+    "comedero",
+    "guacal",
+    "transportador",
+    "cepillo",
+    "shampoo",
+    "champú",
+    "jabon",
+    "jabón",
+    "arena",
+    "pañal",
+    "panal",
+    "toalla",
+    "rascador",
+    "placa",
+    "ropa",
+    "camiseta",
+    "bozal",
+    "peine",
+    "cortauñas",
+    "cortaunas",
+    "bolsa",
+    "dispensador",
+    "fuente",
+    "silicona",
+)
 
 
 def _busca(clave: str, texto: str) -> bool:
@@ -123,10 +170,20 @@ def _sabor(nombre: str, detalles: dict, descripcion: str = "", categoria: str = 
     return None
 
 
-_EDAD = {"puppy": "Cachorro", "kitten": "Cachorro", "adult": "Adulto",
-         "senior": "Senior", "all": "Todas las edades"}
-_TALLA = {"small": "Raza pequeña", "medium": "Raza mediana", "large": "Raza grande",
-          "giant": "Raza gigante", "all": "Todas las razas"}
+_EDAD = {
+    "puppy": "Cachorro",
+    "kitten": "Cachorro",
+    "adult": "Adulto",
+    "senior": "Senior",
+    "all": "Todas las edades",
+}
+_TALLA = {
+    "small": "Raza pequeña",
+    "medium": "Raza mediana",
+    "large": "Raza grande",
+    "giant": "Raza gigante",
+    "all": "Todas las razas",
+}
 
 
 def _detalles_producto(p, ec: dict, categoria: str = "") -> list[tuple[str, str]]:
@@ -140,11 +197,13 @@ def _detalles_producto(p, ec: dict, categoria: str = "") -> list[tuple[str, str]
     if dt.get("presentacion"):
         out.append(("Presentación", str(dt["presentacion"])[:100]))
     edad = _EDAD.get((p["life_stage"] or "").lower()) or (
-        str(dt["edad_recomendada"]).capitalize() if dt.get("edad_recomendada") else None)
+        str(dt["edad_recomendada"]).capitalize() if dt.get("edad_recomendada") else None
+    )
     if edad:
         out.append(("Edad recomendada", edad))
     talla = _TALLA.get((p["size_range"] or "").lower()) or (
-        str(dt["tamano_recomendado"]).capitalize() if dt.get("tamano_recomendado") else None)
+        str(dt["tamano_recomendado"]).capitalize() if dt.get("tamano_recomendado") else None
+    )
     if talla:
         out.append(("Tamaño de raza", talla))
     if dt.get("principio_activo"):
@@ -164,7 +223,9 @@ def _descripcion_rica(p, ec: dict, detalles: list[tuple[str, str]]) -> str:
         partes.append(str(larga).strip())
     if detalles:
         partes.append(" · ".join(f"{k}: {v}" for k, v in detalles))
-    ben = [str(b).lstrip("✓ ").strip().rstrip(".") for b in ((ec or {}).get("beneficios") or [])][:6]
+    ben = [str(b).lstrip("✓ ").strip().rstrip(".") for b in ((ec or {}).get("beneficios") or [])][
+        :6
+    ]
     ben = [b for b in ben if b]
     if ben:
         partes.append("Beneficios: " + "; ".join(ben) + ".")
@@ -337,14 +398,21 @@ async def products_feed_xml(db: DBSession) -> Response:
             if u:
                 peso_env = max(0.3, round(float(u[0]) * 1.1, 2))
         peso_env = peso_env or 0.3
-        for tope, tarifa in ((1, 21000), (2, 24000), (3, 26000), (5, 32000), (10, 45000), (25, 48000)):
+        for tope, tarifa in (
+            (1, 21000),
+            (2, 24000),
+            (3, 26000),
+            (5, 32000),
+            (10, 45000),
+            (25, 48000),
+        ):
             if peso_env <= tope:
                 nacional = tarifa
                 break
         else:
             nacional = 50000
         local = 0 if price >= 30000 else 5000
-        for loc_id in ("1003665", "1029306"):          # Pereira, Dosquebradas
+        for loc_id in ("1003665", "1029306"):  # Pereira, Dosquebradas
             sh = ET.SubElement(item, "g:shipping")
             ET.SubElement(sh, "g:country").text = "CO"
             ET.SubElement(sh, "g:location_id").text = loc_id
@@ -379,8 +447,12 @@ async def products_feed_xml(db: DBSession) -> Response:
         # Precio por kilo/litro: deja el producto comparable con el de la competencia.
         # Nunca en MEDICAMENTOS: "Bravecto 10-20 Kg" es el peso del perro, no del producto
         # (hasta el 19-dic Google recibía esas pipetas "por kilo").
-        unidad = None if cat_name == "MEDICAMENTOS" else _unidad_de_venta(
-            (ec.get("detalles_tecnicos") or {}).get("presentacion") or p["name"]
+        unidad = (
+            None
+            if cat_name == "MEDICAMENTOS"
+            else _unidad_de_venta(
+                (ec.get("detalles_tecnicos") or {}).get("presentacion") or p["name"]
+            )
         )
         if unidad:
             ET.SubElement(item, "g:unit_pricing_measure").text = f"{unidad[0]}{unidad[1]}"

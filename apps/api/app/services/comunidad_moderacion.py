@@ -30,31 +30,47 @@ from app.models.crm import Customer
 REGLAS_VERSION = "2026-12-27"
 
 REGLAS: list[dict] = [
-    {"titulo": "Animales y fotos reales",
-     "texto": "Publica solo mascotas perdidas, animales encontrados o en adopción, con fotos tuyas "
-              "o tomadas con permiso. Nada de fotos sacadas de internet."},
-    {"titulo": "Adopción no es venta",
-     "texto": "No se vende ni se cobra por un animal, tampoco como \"donación\" o \"gastos\". "
-              "Tampoco se ofrecen animales para cría."},
-    {"titulo": "Cero maltrato",
-     "texto": "Nada que muestre o promueva crueldad, peleas o abandono. El maltrato animal es delito "
-              "en Colombia (Ley 1774 de 2016); si ves un caso, denúncialo ante la Policía o la "
-              "alcaldía y repórtalo aquí."},
-    {"titulo": "Respeto",
-     "texto": "Sin insultos, amenazas, acoso, discriminación ni contenido sexual."},
-    {"titulo": "Tus datos, no los de otros",
-     "texto": "Publica solo tu propio teléfono. No publiques nombres, fotos, direcciones ni "
-              "documentos de otras personas."},
-    {"titulo": "Ojo con las estafas",
-     "texto": "Nadie debe pedirte dinero por adelantado para devolverte tu mascota o para "
-              "entregarte un animal. Si te lo piden, no pagues y repórtalo."},
-    {"titulo": "Sin publicidad",
-     "texto": "Nada de anuncios, enlaces ni ventas de productos o servicios."},
-    {"titulo": "Qué hace la tienda",
-     "texto": "Revisamos lo que se reporta y podemos ocultar o borrar publicaciones y suspender "
-              "cuentas que incumplan. Si 3 personas distintas reportan una publicación, se oculta "
-              "sola hasta que la revisemos. Puedes reportar cualquier publicación y bloquear a "
-              "quien no quieras ver."},
+    {
+        "titulo": "Animales y fotos reales",
+        "texto": "Publica solo mascotas perdidas, animales encontrados o en adopción, con fotos tuyas "
+        "o tomadas con permiso. Nada de fotos sacadas de internet.",
+    },
+    {
+        "titulo": "Adopción no es venta",
+        "texto": 'No se vende ni se cobra por un animal, tampoco como "donación" o "gastos". '
+        "Tampoco se ofrecen animales para cría.",
+    },
+    {
+        "titulo": "Cero maltrato",
+        "texto": "Nada que muestre o promueva crueldad, peleas o abandono. El maltrato animal es delito "
+        "en Colombia (Ley 1774 de 2016); si ves un caso, denúncialo ante la Policía o la "
+        "alcaldía y repórtalo aquí.",
+    },
+    {
+        "titulo": "Respeto",
+        "texto": "Sin insultos, amenazas, acoso, discriminación ni contenido sexual.",
+    },
+    {
+        "titulo": "Tus datos, no los de otros",
+        "texto": "Publica solo tu propio teléfono. No publiques nombres, fotos, direcciones ni "
+        "documentos de otras personas.",
+    },
+    {
+        "titulo": "Ojo con las estafas",
+        "texto": "Nadie debe pedirte dinero por adelantado para devolverte tu mascota o para "
+        "entregarte un animal. Si te lo piden, no pagues y repórtalo.",
+    },
+    {
+        "titulo": "Sin publicidad",
+        "texto": "Nada de anuncios, enlaces ni ventas de productos o servicios.",
+    },
+    {
+        "titulo": "Qué hace la tienda",
+        "texto": "Revisamos lo que se reporta y podemos ocultar o borrar publicaciones y suspender "
+        "cuentas que incumplan. Si 3 personas distintas reportan una publicación, se oculta "
+        "sola hasta que la revisemos. Puedes reportar cualquier publicación y bloquear a "
+        "quien no quieras ver.",
+    },
 ]
 
 MOTIVOS: dict[str, str] = {
@@ -81,6 +97,7 @@ def ip_cliente(request: Request) -> str | None:
 
 # ── Reglas y suspensión ─────────────────────────────────────────────────────
 
+
 def acepto_reglas(cliente: Customer) -> bool:
     return ((cliente.extra or {}).get("reglas_comunidad") or {}).get("version") == REGLAS_VERSION
 
@@ -93,25 +110,35 @@ def exigir_puede_publicar(cliente: Customer, acepta_reglas: bool | None) -> None
     """Antes de publicar: no suspendido y con las reglas vigentes aceptadas (si las acepta
     ahora, se guarda la fecha y la versión)."""
     if suspendido(cliente):
-        raise HTTPException(403, "Tu cuenta no puede publicar en la comunidad. Si crees que es un "
-                                 "error, escríbenos por WhatsApp al 320 687 6633.")
+        raise HTTPException(
+            403,
+            "Tu cuenta no puede publicar en la comunidad. Si crees que es un "
+            "error, escríbenos por WhatsApp al 320 687 6633.",
+        )
     if acepto_reglas(cliente):
         return
     if not acepta_reglas:
         raise HTTPException(428, "Para publicar, lee y acepta las reglas de la comunidad.")
     extra = dict(cliente.extra or {})
-    extra["reglas_comunidad"] = {"version": REGLAS_VERSION, "aceptadas_at": datetime.now(UTC).isoformat()}
+    extra["reglas_comunidad"] = {
+        "version": REGLAS_VERSION,
+        "aceptadas_at": datetime.now(UTC).isoformat(),
+    }
     cliente.extra = extra
     flag_modified(cliente, "extra")
 
 
 # ── Bloqueos ────────────────────────────────────────────────────────────────
 
+
 async def bloqueados_por(db, cliente_id: uuid.UUID | None) -> set[uuid.UUID]:
     if not cliente_id:
         return set()
-    rows = await db.execute(select(CommunityBlock.blocked_customer_id)
-                            .where(CommunityBlock.blocker_customer_id == cliente_id))
+    rows = await db.execute(
+        select(CommunityBlock.blocked_customer_id).where(
+            CommunityBlock.blocker_customer_id == cliente_id
+        )
+    )
     return set(rows.scalars().all())
 
 
@@ -122,6 +149,7 @@ async def me_bloqueo(db, dueno_id: uuid.UUID | None, otro_id: uuid.UUID) -> bool
 
 
 # ── Publicaciones ───────────────────────────────────────────────────────────
+
 
 async def publicacion(db, tipo: str, entidad_id: uuid.UUID):
     """(objeto, id del autor con cuenta o None, visible)."""
@@ -160,6 +188,14 @@ def mostrar(obj) -> None:
 
 
 async def reportes_abiertos(db, tipo: str, entidad_id: uuid.UUID) -> int:
-    return (await db.execute(select(func.count()).select_from(CommunityReport).where(
-        CommunityReport.entity_type == tipo, CommunityReport.entity_id == entidad_id,
-        CommunityReport.status == "open"))).scalar_one()
+    return (
+        await db.execute(
+            select(func.count())
+            .select_from(CommunityReport)
+            .where(
+                CommunityReport.entity_type == tipo,
+                CommunityReport.entity_id == entidad_id,
+                CommunityReport.status == "open",
+            )
+        )
+    ).scalar_one()

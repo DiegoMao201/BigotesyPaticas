@@ -5,6 +5,7 @@ vacaciones, se enfermó… el portal y la web no tendrán disponibles esos días
 horas". Un bloqueo es un rango [inicio, fin); la web y el portal no ofrecen horas que se
 crucen con él. El admin SÍ puede agendar o mover citas encima (lo decide él).
 """
+
 from alembic import op
 
 revision = "0043_agenda_bloqueos"

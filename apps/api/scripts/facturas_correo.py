@@ -5,6 +5,7 @@ facturas DIAN nuevas de los últimos 3 días. Si falta el acceso al correo, no h
 nada y no rompe el ciclo de las demás tareas. El log lleva solo ids, NIT y estado:
 nunca contenido de correos.
 """
+
 import asyncio
 import logging
 import os
@@ -19,6 +20,7 @@ async def main() -> None:
         return
     from app.db import AsyncSessionLocal
     from app.services.facturas_correo import sincronizar
+
     async with AsyncSessionLocal() as db:
         r = await sincronizar(db, dias=3)
     if r.get("nuevos"):
@@ -28,5 +30,5 @@ async def main() -> None:
 if __name__ == "__main__":
     try:
         asyncio.run(main())
-    except Exception as e:   # un fallo del correo no debe tumbar el ciclo
+    except Exception as e:  # un fallo del correo no debe tumbar el ciclo
         logging.getLogger("facturas_correo").error("fallo: %s", type(e).__name__)

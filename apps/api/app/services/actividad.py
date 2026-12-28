@@ -57,8 +57,15 @@ def describir(metodo: str, ruta: str, estado: int) -> str:
     return accion
 
 
-async def anotar(user_id: str | uuid.UUID, accion: str, *, metodo: str | None = None,
-                 ruta: str | None = None, estado: int | None = None, ip: str | None = None) -> None:
+async def anotar(
+    user_id: str | uuid.UUID,
+    accion: str,
+    *,
+    metodo: str | None = None,
+    ruta: str | None = None,
+    estado: int | None = None,
+    ip: str | None = None,
+) -> None:
     if not accion:
         return
     try:
@@ -69,11 +76,17 @@ async def anotar(user_id: str | uuid.UUID, accion: str, *, metodo: str | None = 
                     "SELECT CAST(:u AS uuid), :a, :m, :r, :e, :ip "
                     "WHERE EXISTS (SELECT 1 FROM auth.users WHERE id = CAST(:u AS uuid))"
                 ),
-                {"u": str(user_id), "a": accion[:120], "m": metodo, "r": (ruta or "")[:300],
-                 "e": estado, "ip": (ip or "")[:64]},
+                {
+                    "u": str(user_id),
+                    "a": accion[:120],
+                    "m": metodo,
+                    "r": (ruta or "")[:300],
+                    "e": estado,
+                    "ip": (ip or "")[:64],
+                },
             )
             await db.commit()
-    except Exception as exc:  # noqa: BLE001 — la bitácora nunca tumba una venta
+    except Exception as exc:
         log.warning("actividad_fallo", error=str(exc)[:200])
 
 
@@ -85,8 +98,14 @@ async def anotar_peticion(token: str, metodo: str, ruta: str, estado: int, ip: s
         return
     if payload.get("type") != "access" or payload.get("scope") or not payload.get("sub"):
         return
-    await anotar(payload["sub"], describir(metodo, ruta, estado), metodo=metodo, ruta=ruta,
-                 estado=estado, ip=ip)
+    await anotar(
+        payload["sub"],
+        describir(metodo, ruta, estado),
+        metodo=metodo,
+        ruta=ruta,
+        estado=estado,
+        ip=ip,
+    )
 
 
 def ip_de(headers) -> str | None:

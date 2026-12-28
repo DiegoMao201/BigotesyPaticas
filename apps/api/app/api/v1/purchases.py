@@ -230,7 +230,9 @@ async def _apply_stock_and_cost(
                 # inventario se lleva por UNIDAD (quantity x factor_pack). Sin dividir,
                 # una caja de 30 sobres de Fortiflora dejaba cada sobre a precio de caja.
                 factor = max(1, int(item.factor_pack or 1))
-                cost_con_iva = round(float(item.unit_cost) * (1 + float(item.tax_pct) / 100) / factor, 2)
+                cost_con_iva = round(
+                    float(item.unit_cost) * (1 + float(item.tax_pct) / 100) / factor, 2
+                )
                 product.cost = Decimal(str(cost_con_iva))
 
         # Unidades reales = las contadas al recibir o, si no se contó, quantity x factor_pack
@@ -892,10 +894,18 @@ async def receive_purchase(
             if llego != esperado:
                 diferencias.append(
                     f"{it.product_name}: factura {esperado}, llegaron {llego}"
-                    + (f" (faltan {esperado - llego})" if llego < esperado else f" (sobran {llego - esperado})")
+                    + (
+                        f" (faltan {esperado - llego})"
+                        if llego < esperado
+                        else f" (sobran {llego - esperado})"
+                    )
                 )
         marca = f"[recibida {datetime.now(UTC):%Y-%m-%d %H:%M} UTC por {user.email}, contada con el lector] "
-        marca += ("Diferencias con la factura — " + "; ".join(diferencias)) if diferencias else "Llegó completa."
+        marca += (
+            ("Diferencias con la factura — " + "; ".join(diferencias))
+            if diferencias
+            else "Llegó completa."
+        )
         if payload.notas:
             marca += f" Nota: {payload.notas.strip()}"
         purchase.notes = f"{purchase.notes}\n{marca}" if purchase.notes else marca

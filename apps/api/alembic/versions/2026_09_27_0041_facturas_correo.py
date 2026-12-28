@@ -10,6 +10,7 @@ estado: pendiente | cargada | ya_ingresada | descartada | otros
   - ya_ingresada: el número de factura de ese NIT ya existía en compras (se cargó a mano)
   - otros: no es mercancía (p. ej. tiquetes aéreos que llegan al mismo correo)
 """
+
 from alembic import op
 
 revision = "0041_facturas_correo"
