@@ -75,7 +75,7 @@ export default function TerminosPage() {
             <li>Envío gratis en pedidos desde $30.000 COP</li>
             <li>Pedidos de menos de $30.000: domicilio de $3.000 COP hasta 5 km del local y de $5.000 COP a mayor distancia</li>
             <li>Pedidos hechos desde el portal de clientes (mi.bigotesypaticas.com): domicilio gratis</li>
-            <li>Tiempo estimado: 1 a 3 días hábiles en Pereira y Dosquebradas</li>
+            <li>Tiempo estimado: el mismo día en Pereira y Dosquebradas para los pedidos hechos en horario de atención (lunes a sábado, 10:00 a. m. a 7:00 p. m.); los demás se entregan el siguiente día hábil</li>
             <li>
               Envíos a otras ciudades de Colombia: por transportadora (Coordinadora, Servientrega, Inter
               Rapidísimo o TCC). El valor del envío se cotiza en el checkout según la ciudad y el peso del

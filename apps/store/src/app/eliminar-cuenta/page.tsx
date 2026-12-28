@@ -11,6 +11,9 @@ export const metadata: Metadata = {
   alternates: { canonical: 'https://bigotesypaticas.com/eliminar-cuenta' },
 };
 
+// Se regenera cada hora, igual que la política: así Cloudflare no la guarda un año (28-dic-2026).
+export const revalidate = 3600;
+
 export default function EliminarCuentaPage() {
   return (
     <main className="container-tight max-w-xl py-14">
@@ -25,7 +28,7 @@ export default function EliminarCuentaPage() {
         <ul className="mt-2 list-disc space-y-1 pl-5">
           <li>Tu cuenta se cierra de inmediato en todos tus dispositivos.</li>
           <li>En máximo 15 días hábiles borramos tus datos personales (nombre, teléfono, correo, dirección), tus mascotas y su historial, tu ubicación y tus puntos.</li>
-          <li>Conservamos las facturas de tus compras porque la ley tributaria nos obliga a guardarlas.</li>
+          <li>Conservamos las facturas de tus compras durante 10 años, porque la ley comercial nos obliga a guardarlas (Ley 962 de 2005, artículo 28). Después se eliminan.</li>
         </ul>
         <p className="mt-3">
           Es tu derecho de supresión según la Ley 1581 de 2012. Si tienes dudas, escríbenos a{' '}

@@ -21,6 +21,8 @@ const correo = (
 export const revalidate = 3600;
 
 /**
+ * Versión 4 (28-dic-2026): se dice completo lo que se envía a Meta (registro y pedido,
+ * datos de contacto cifrados) y el plazo de conservación de las facturas (10 años).
  * Versión 3 (27-dic-2026): chat Don Bigotes (Anthropic como encargado, 12 meses de
  * conservación), ubicación general redondeada vs. ubicación de una publicación, reglas,
  * reportes y bloqueos de la comunidad.
@@ -31,7 +33,7 @@ export default function PoliticaPrivacidadPage() {
   return (
     <div className="container-tight py-16 max-w-3xl">
       <h1 className="text-3xl font-display font-bold mb-2">Política de Tratamiento de Datos Personales</h1>
-      <p className="text-muted-foreground text-sm mb-8">Versión 3 · vigente desde el 27 de diciembre de 2026 · aplica a bigotesypaticas.com, mi.bigotesypaticas.com y la app Bigotes y Paticas</p>
+      <p className="text-muted-foreground text-sm mb-8">Versión 4 · vigente desde el 28 de diciembre de 2026 · aplica a bigotesypaticas.com, mi.bigotesypaticas.com y la app Bigotes y Paticas</p>
 
       <div className="prose prose-sm max-w-none space-y-6 text-gray-700 leading-relaxed">
         <section>
@@ -75,7 +77,7 @@ export default function PoliticaPrivacidadPage() {
             <li><strong>DigitalOcean</strong> (Estados Unidos) — almacenamiento de imágenes.</li>
             <li><strong>Cloudflare</strong> — entrega segura y rápida de la web.</li>
             <li><strong>Google</strong> — inicio de sesión con Google, analítica de la web y envío de correos.</li>
-            <li><strong>Meta</strong> — medición de publicidad (píxel) y atención por WhatsApp.</li>
+            <li><strong>Meta</strong> — medición de publicidad y atención por WhatsApp. Además del píxel, cuando te registras o haces un pedido en el portal o en la app le enviamos a Meta tu correo, tu teléfono, tu primer nombre y un identificador de cliente, todos cifrados (SHA-256), junto con el producto, la cantidad y el valor del pedido. Sirve para medir nuestra publicidad; no le enviamos tu cédula, tu dirección ni los datos de tus mascotas.</li>
             <li><strong>Anthropic</strong> (Estados Unidos) — procesa los mensajes del chat Don Bigotes para generar las respuestas.</li>
             <li><strong>Transportadoras</strong> — solo para envíos fuera de Pereira y Dosquebradas.</li>
             <li>Autoridades, cuando la ley lo exija.</li>
@@ -110,7 +112,7 @@ export default function PoliticaPrivacidadPage() {
             <Link href="/eliminar-cuenta" className="text-teal-600 hover:underline">bigotesypaticas.com/eliminar-cuenta</Link>.
             La cuenta se cierra de inmediato y no se puede volver a entrar con ella. En máximo 15 días hábiles borramos tus datos
             personales, tus mascotas, tu ubicación, tus llaves de acceso y tus puntos; tu chat con Don Bigotes se borra en ese mismo momento. Las facturas y los registros contables de
-            tus compras se conservan durante el tiempo que exige la ley comercial y tributaria, y después se eliminan.
+            tus compras se conservan 10 años, que es lo que exige la ley comercial (Ley 962 de 2005, artículo 28), y después se eliminan.
           </p>
         </section>
 
@@ -135,7 +137,7 @@ export default function PoliticaPrivacidadPage() {
           <H2>8. Tiempo de conservación</H2>
           <p>
             Guardamos tus datos mientras tengas cuenta o una relación comercial con nosotros, y después solo lo que la ley
-            obliga a conservar (facturas y registros contables). Los mensajes del chat con Don Bigotes se borran solos a los
+            obliga a conservar: las facturas y los registros contables, durante 10 años (Ley 962 de 2005, artículo 28). Los mensajes del chat con Don Bigotes se borran solos a los
             12 meses. Las publicaciones resueltas (la mascota apareció o fue adoptada) dejan de mostrarse 30 días después.
           </p>
         </section>
