@@ -18,6 +18,7 @@ import { orders, pets as petsApi, catalog } from '@/lib/api';
 import { ProductCard, ProductCardSkeleton } from '@/components/shop/ProductCard';
 import { ProductSheet } from '@/components/shop/ProductSheet';
 import { CartBar } from '@/components/shop/CartBar';
+import { BrandSheet, type Marca } from '@/components/shop/BrandSheet';
 import { toShop, type ShopProduct } from '@/components/shop/types';
 
 // Iconos de trazo propios con un color por categoría (antes, emoji: cada celular los
@@ -54,6 +55,8 @@ export default function TiendaPage() {
   const [orden, setOrden] = useState('relevance');
   const [abierto, setAbierto] = useState<ShopProduct | null>(null);
   const [verOrden, setVerOrden] = useState(false);
+  const [marca, setMarca] = useState<string | null>(null);
+  const [verMarcas, setVerMarcas] = useState(false);
   const elegidoPorDefecto = useRef(false);
 
   const { data: misPets = [] } = useQuery({ queryKey: ['portal-pets'], queryFn: petsApi.list });
@@ -73,14 +76,34 @@ export default function TiendaPage() {
 
   const buscando = qd.length > 1;
 
+  // Marcas que tienen producto disponible con lo que ya está elegido (mascota y categoría).
+  const { data: marcas = [] } = useQuery({
+    queryKey: ['tienda-marcas', cat, petType],
+    queryFn: async () => {
+      const qs = new URLSearchParams({ in_stock: 'true' });
+      if (cat) qs.set('category_slug', cat);
+      if (petType) qs.set('pet_type', petType);
+      const r = await fetch(`/api/v1/products/catalog/brands?${qs}`);
+      if (!r.ok) throw new Error('marcas');
+      return (await r.json()) as Marca[];
+    },
+    staleTime: 5 * 60 * 1000,
+  });
+  const marcaElegida = marcas.find((m) => m.slug === marca) ?? null;
+  // Si al cambiar de mascota o de categoría la marca ya no tiene nada, se suelta sola.
+  useEffect(() => {
+    if (marca && marcas.length > 0 && !marcas.some((m) => m.slug === marca)) setMarca(null);
+  }, [marca, marcas]);
+
   const lista = useInfiniteQuery({
-    queryKey: ['tienda', cat, petType, orden],
+    queryKey: ['tienda', cat, petType, orden, marca],
     enabled: !buscando,
     initialPageParam: 1,
     queryFn: async ({ pageParam }) => {
       const qs = new URLSearchParams({ in_stock: 'true', page: String(pageParam), page_size: '24', sort: orden });
       if (cat) qs.set('category_slug', cat);
       if (petType) qs.set('pet_type', petType);
+      if (marca) qs.set('brand', marca);
       const r = await fetch(`/api/v1/products/catalog?${qs}`);
       if (!r.ok) throw new Error('catálogo');
       const d = (await r.json()) as { items: Record<string, unknown>[]; total: number; page: number; page_size: number };
@@ -117,7 +140,7 @@ export default function TiendaPage() {
   // Solo productos con foto: un servicio (baño) o una paleta sin foto en la primera
   // fila de la tienda se ven como error.
   const repetir = top.filter((p) => p.image_url && !/baño|peluquer/i.test(p.name));
-  const mostrarRepetir = !buscando && !cat && repetir.length > 0;
+  const mostrarRepetir = !buscando && !cat && !marca && repetir.length > 0;
 
   return (
     <div className="min-h-[100dvh] bg-[#f6f7f5] pb-40">
@@ -202,6 +225,42 @@ export default function TiendaPage() {
         </div>
       )}
 
+      {/* Marcas: las de más producto a un toque, y todas en la hoja */}
+      {!buscando && marcas.length > 0 && (
+        <section className="mt-4">
+          <div className="mb-2 flex items-center justify-between px-4">
+            <h2 className="font-display text-[17px] font-bold">Marcas</h2>
+            <button onClick={() => setVerMarcas(true)} className="text-xs font-semibold text-primary-700">Ver las {marcas.length}</button>
+          </div>
+          <div className="flex gap-2 overflow-x-auto px-4 pb-1 scrollbar-hide">
+            {marcaElegida && !marcas.slice(0, 12).includes(marcaElegida) && (
+              <button onClick={() => setMarca(null)} className="flex shrink-0 items-center gap-1.5 rounded-full bg-gray-900 px-4 py-2 text-sm font-semibold text-white">
+                {marcaElegida.name}<X className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {marcas.slice(0, 12).map((m) => {
+              const activa = m.slug === marca;
+              return (
+                <button
+                  key={m.slug}
+                  onClick={() => setMarca(activa ? null : m.slug)}
+                  className={`flex shrink-0 items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold transition-colors ${
+                    activa ? 'bg-gray-900 text-white' : 'bg-white text-gray-700 ring-1 ring-black/5'
+                  }`}
+                >
+                  {m.name}{activa && <X className="h-3.5 w-3.5" />}
+                </button>
+              );
+            })}
+            {marcas.length > 12 && (
+              <button onClick={() => setVerMarcas(true)} className="shrink-0 rounded-full bg-white px-4 py-2 text-sm font-semibold text-primary-700 ring-1 ring-black/5">
+                Más marcas
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
       {/* Lo de siempre */}
       {mostrarRepetir && (
         <section className="mt-5">
@@ -225,7 +284,9 @@ export default function TiendaPage() {
       <section className="mt-5 px-4">
         <div className="mb-2.5 flex items-baseline justify-between">
           <h2 className="font-display text-[17px] font-bold">
-            {buscando ? `Resultados para “${qd}”` : cat ? CATEGORIAS.find((c) => c.slug === cat)?.nombre : 'Todo con stock'}
+            {buscando
+              ? `Resultados para “${qd}”`
+              : [cat ? CATEGORIAS.find((c) => c.slug === cat)?.nombre : null, marcaElegida?.name].filter(Boolean).join(' · ') || 'Todo disponible'}
           </h2>
           {!cargando && <span className="text-xs text-muted">{total} productos</span>}
         </div>
@@ -261,6 +322,7 @@ export default function TiendaPage() {
         pets={misPets.map((p) => ({ id: p.id, name: p.name, species: p.species }))}
         onClose={() => setAbierto(null)}
       />
+      <BrandSheet abierta={verMarcas} marcas={marcas} elegida={marca} onElegir={setMarca} onClose={() => setVerMarcas(false)} />
       <CartBar />
     </div>
   );

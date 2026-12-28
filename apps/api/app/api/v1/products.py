@@ -268,6 +268,46 @@ async def list_products(
 
 
 # ----------------------------- Advanced catalog with facets -----------------
+# Productos con al menos una unidad, sumando todas las ubicaciones.
+_CON_EXISTENCIAS = (
+    select(Stock.product_id).group_by(Stock.product_id).having(func.sum(Stock.quantity) > 0)
+)
+
+
+@router.get("/catalog/brands")
+async def catalog_brands(
+    db: DBSession,
+    pet_type: str | None = None,
+    category_slug: str | None = None,
+    in_stock: bool | None = None,
+):
+    """Marcas que de verdad tienen productos con los filtros puestos, con su conteo.
+
+    28-dic-2026 (Angela, probando la app): "no tiene las marcas para uno buscar fácilmente
+    qué productos hay de cada marca". Las facetas de /catalog cuentan todo lo publicado,
+    agotados incluidos: una marca de ahí podía abrir una lista vacía.
+    """
+    stmt = (
+        select(Brand.slug, Brand.name, func.count(Product.id).label("n"))
+        .join(Product, Product.brand_id == Brand.id)
+        .where(Product.is_published == True, Product.deleted_at.is_(None), Brand.slug != "varios")
+        .group_by(Brand.slug, Brand.name)
+        .order_by(func.count(Product.id).desc(), Brand.name)
+    )
+    if pet_type:
+        stmt = stmt.where(or_(Product.pet_type == pet_type, Product.pet_type == "both"))
+    if category_slug:
+        stmt = stmt.where(
+            Product.category_id.in_(
+                select(Category.id).where(func.lower(Category.slug) == category_slug.lower())
+            )
+        )
+    if in_stock:
+        stmt = stmt.where(Product.id.in_(_CON_EXISTENCIAS))
+    rows = (await db.execute(stmt)).all()
+    return [{"slug": r.slug, "name": r.name, "count": r.n} for r in rows]
+
+
 @router.get("/catalog")
 async def catalog_products(
     db: DBSession,
@@ -334,6 +374,12 @@ async def catalog_products(
         stmt = stmt.where(Product.price >= price_min)
     if price_max is not None:
         stmt = stmt.where(Product.price <= price_max)
+
+    if in_stock:
+        # 28-dic-2026: el filtro de existencias va en la consulta. Antes se descartaban los
+        # agotados DESPUÉS de paginar: la página llegaba con menos de lo pedido (a veces
+        # vacía) y el total contaba también los agotados.
+        stmt = stmt.where(Product.id.in_(_CON_EXISTENCIAS))
 
     if health_concerns:
         concerns = [c.strip() for c in health_concerns.split(",")]
