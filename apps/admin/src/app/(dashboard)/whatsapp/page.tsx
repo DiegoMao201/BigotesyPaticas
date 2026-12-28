@@ -1250,6 +1250,7 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
   const { data, refetch } = useQuery({ queryKey: ['wa-sombra', dias, filtro], queryFn: () => whatsapp.sombra(dias, filtro), refetchInterval: 30_000 });
   if (!data) return <div className="bg-white rounded-2xl shadow-sm p-6 text-sm text-gray-400">Cargando…</div>;
   const e = data.estados;
+  const de100 = (n: number) => (data.comparadas ? String(Math.round((100 * n) / data.comparadas)) : '—');
 
   async function calificar(x: WaSombra, c: 'bien' | 'mal') {
     let nota: string | undefined;
@@ -1270,7 +1271,7 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
         <p className="text-sm text-gray-600 max-w-3xl">
           El agente aprende solo a ser una copia de la Angela real. Su forma de escribir (largo, saludo, emojis, frases) se mide en
           los mensajes de ella y se actualiza cada hora; para cada mensaje nuevo mira cómo contestó ella a mensajes parecidos; y en cada
-          chat redacta en silencio lo que habría dicho y lo compara con lo que ella contestó. Cada noche presenta el mismo examen
+          chat redacta en silencio lo que habría dicho y lo compara con lo que ella contestó. Cada domingo presenta el mismo examen
           para saber si avanza. <b>No tienes que calificar nada</b>; los botones 👍/👎 son opcionales.
           <b>Nada se envía</b>: no gasta de los 1.000 mensajes.
         </p>
@@ -1290,9 +1291,10 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
         ))}
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        <Dato t="Contesta lo mismo que Angela" v={data.parecido == null ? '—' : `${data.parecido}%`} sub={`${data.comparadas} respuestas que sí se pueden comparar`} />
-        <Dato t="Igual / parecida / distinta" v={`${e.igual ?? 0} / ${e.parecida ?? 0} / ${e.distinta ?? 0}`} sub={`${e.paso_bien ?? 0} solo ella lo sabía y el agente lo pasó · ${e.no_comparable ?? 0} no cuentan (sticker, recibo, chat personal)`} />
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+        <Dato t="Resolvió como Angela" v={de100((e.igual ?? 0) + (e.parecida ?? 0))} sub={`de cada 100, en ${data.comparadas} respuestas comparables`} />
+        <Dato t="Pidió ayuda y hacía falta" v={de100(e.paso_bien ?? 0)} sub="de cada 100: solo ella lo sabía (estante, agenda) y el agente no inventó" />
+        <Dato t="Contestó otra cosa" v={de100(e.distinta ?? 0)} sub={`de cada 100: esto es lo que hay que bajar · ${e.no_comparable ?? 0} no cuentan (sticker, recibo, chat personal)`} />
         <Dato t="Habría hecho daño" v={String(data.errores)} alerta={data.errores > 0} sub="dato falso, producto equivocado o promesa que no se cumple" />
         <Dato t="Nadie alcanzó a contestar" v={String(e.sin_respuesta ?? 0)} sub="ahí el agente sí habría respondido" />
         <Dato t="Esperando la respuesta real" v={String(e.esperando ?? 0)} />
@@ -1301,11 +1303,11 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
         const u = data.examen[data.examen.length - 1];
         return (
           <div className="rounded-2xl bg-white shadow-sm p-4">
-            <p className="text-sm font-semibold text-[#0d4a45]">El examen de cada noche: ¿avanza o retrocede?</p>
+            <p className="text-sm font-semibold text-[#0d4a45]">El examen de los domingos: ¿avanza o retrocede?</p>
             <p className="text-xs text-gray-500 mb-3">
               Siempre los mismos {u.medibles} momentos reales, contestados con lo que el agente sabe ese día y comparados con lo que contestó Angela.
-              Las preguntas no cambian, pero el agente no contesta idéntico dos veces: una diferencia de menos de 8 puntos entre dos barras
-              no significa nada. Lo que cuenta es la tendencia de varios días.
+              Las preguntas no cambian, pero el agente no contesta idéntico dos veces: una diferencia de menos de 10 puntos entre dos barras
+              no significa nada (el juez tampoco califica idéntico dos veces). No puede llegar a 100: parte de lo que Angela contesta solo lo sabe quien está en la tienda. Lo que cuenta es la tendencia de varios días.
             </p>
             <div className="flex items-end gap-1.5 h-32">
               {data.examen.map((x) => (

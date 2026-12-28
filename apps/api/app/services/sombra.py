@@ -468,11 +468,25 @@ async def juzgar(db, conv_id, at_cliente, borrador: str, h: dict, reales: list[W
     }
 
 
+def _datos_de_la_tienda() -> str:
+    """Los datos fijos que Diego le dio al agente (pagos, peluquería, adopción, domicilio, local).
+    El juez no los veía y marcaba como "inventado" lo que era verdad: el enlace de adopción o
+    el domicilio gratis (28-dic-2026)."""
+    from app.services.agente_whatsapp import PROMPT
+
+    datos = PROMPT[PROMPT.index("# Medios de pago") : PROMPT.index("# Errores que NO se cometen")]
+    return (
+        "DATOS REALES DE LA TIENDA que el agente conoce (decirlos NO es inventar ni es error, aunque la "
+        "persona real no los haya mencionado):\n" + datos + "\nREGLAS:\n"
+    )
+
+
 async def _reglas_clave(db) -> str:
     from app.services.agente_whatsapp import _reglas
 
     return (
-        '- Nunca decir "agotado": se ofrece por encargo.\n- Nunca mencionar "el equipo", "tu caso" ni a Diego: '
+        _datos_de_la_tienda()
+        + '- Nunca decir "agotado": se ofrece por encargo.\n- Nunca mencionar "el equipo", "tu caso" ni a Diego: '
         'primera persona ("déjame lo reviso y ya te confirmo").\n- Vacunación: no decir sí ni no, se pasa a Diego.\n'
         + await _reglas(db)
     )
