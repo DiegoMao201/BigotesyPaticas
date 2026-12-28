@@ -1,10 +1,17 @@
 [
   {
-    "relation": ["delegate_permission/common.handle_all_urls"],
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
     "target": {
       "namespace": "android_app",
       "package_name": "com.bigotesypaticas.app",
-      "sha256_cert_fingerprints": ["4A:7A:EC:E4:D3:FB:A1:1A:3A:FA:E7:36:88:85:A9:3C:B0:33:59:B0:3D:66:CF:49:4B:72:5D:19:99:53:DE:F9"]
+      "sha256_cert_fingerprints": [
+        "4A:7A:EC:E4:D3:FB:A1:1A:3A:FA:E7:36:88:85:A9:3C:B0:33:59:B0:3D:66:CF:49:4B:72:5D:19:99:53:DE:F9",
+        "21:59:F5:EE:2A:0F:BF:28:CD:F6:90:96:21:30:3F:72:B6:82:D8:C2:A9:96:04:ED:CE:7B:3A:05:2B:6A:BF:E2",
+        "4D:D0:CD:08:BC:10:45:FF:9A:C3:FF:58:62:84:BB:11:E4:84:8C:44:AE:55:78:54:1E:3E:1B:78:FF:AA:B6:89",
+        "82:81:9F:AD:EE:1C:5F:7A:A4:9D:9D:7B:AA:CA:C0:94:F1:56:8F:C5:FA:0D:3A:03:2C:12:63:14:9B:C9:46:75"
+      ]
     }
   }
 ]
