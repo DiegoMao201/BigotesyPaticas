@@ -126,7 +126,7 @@ export function DateRangePicker({ value, onChange }: DateRangePickerProps) {
     <div className="relative" ref={ref}>
       <button
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2 rounded-lg border border-border bg-white px-3 py-2 text-sm hover:bg-muted/40 transition-colors"
+        className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm hover:bg-muted/40 transition-colors"
       >
         <Calendar className="w-4 h-4 text-brand-600" />
         <span className="font-medium">{value.label}</span>
@@ -134,7 +134,7 @@ export function DateRangePicker({ value, onChange }: DateRangePickerProps) {
       </button>
 
       {open && (
-        <div className="absolute z-20 mt-1 w-72 rounded-lg border border-border bg-white shadow-lg p-2">
+        <div className="absolute z-20 mt-1 w-72 rounded-lg border border-border bg-popover shadow-lg p-2">
           <div className="grid grid-cols-2 gap-1 mb-2">
             {presets.map((p) => (
               <button

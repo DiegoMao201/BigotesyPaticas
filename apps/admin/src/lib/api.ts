@@ -1467,45 +1467,152 @@ export interface TopCustomer { customer_id: string | null; name: string; orders:
 export interface CategoryRevenue { category: string; revenue: number; units: number; pct: number }
 export interface HeatmapCell { weekday: number; hour: number; orders: number }
 
-export interface BiFull {
-  period_start: string;
-  period_end: string;
-  revenue_total: number;
-  orders_total: number;
-  avg_ticket: number;
-  gross_margin_pct: number;
-  by_channel: ChannelBreakdown[];
-  by_method: MethodBreakdown[];
-  monthly_trend: MonthlyPoint[];
-  top_customers: TopCustomer[];
-  by_category: CategoryRevenue[];
-  heatmap: HeatmapCell[];
-  revenue: number;
-  cogs: number;
-  gross_profit: number;
-  expenses_total: number;
-  net_profit: number;
-  expenses_by_category: { category: string; total: number }[];
-}
-
-export interface SalesPeriodComparison {
-  current_revenue: number;
-  prev_revenue: number;
-  delta_pct: number;
-  current_orders: number;
-  prev_orders: number;
-  daily_current: DailySale[];
-  daily_prev: DailySale[];
-}
-
 // Re-export with extended analytics
 export const analyticsBI = {
-  full: (range: { start: string; end: string }) =>
-    api<BiFull>(`/v1/analytics/bi?start_date=${range.start}&end_date=${range.end}`),
-  comparison: (range: { start: string; end: string }) =>
-    api<SalesPeriodComparison>(`/v1/analytics/sales-comparison?start_date=${range.start}&end_date=${range.end}`),
   belowCost: (range: { start: string; end: string }) =>
     api<BelowCostOut>(`/v1/analytics/below-cost?start_date=${range.start}&end_date=${range.end}`),
+};
+
+// ─── Tablero ejecutivo (/analytics) — app/services/tablero.py ──────────────
+
+export interface TbKpi { valor: number; anterior: number; delta_pct: number | null }
+export interface TbPeriodo { desde: string; hasta: string; dias: number; anterior_desde: string; anterior_hasta: string }
+export interface TbDia { fecha: string; dow: number; ventas: number; n: number; costo: number }
+export interface TbMes {
+  mes: string; ventas: number; n: number; ticket: number; clientes: number; nuevos: number;
+  ventas_nuevos: number; ventas_en_linea: number; n_en_linea: number; dias_con_venta: number;
+  utilidad_bruta: number | null; margen_pct: number | null; en_curso: boolean; dias: number;
+}
+export interface TbClientesPeriodo {
+  clientes: number; nuevos: number; recurrentes: number; ventas_nuevos: number;
+  ventas_recurrentes: number; ventas_sin_cliente: number; n_sin_cliente: number; n: number;
+}
+export type TbPestana = 'resumen' | 'ventas' | 'clientes' | 'productos' | 'rentabilidad';
+export interface TbHallazgo { tono: 'bueno' | 'alerta' | 'malo' | 'info'; titulo: string; detalle: string; pestana: TbPestana }
+export interface TbBloque { desde: string; hasta: string; ventas: number; n: number; ticket: number; clientes: number; nuevos: number }
+export interface TbRecompra {
+  base: number; pct_30: number; pct_60: number; pct_90: number; base_reciente: number;
+  pct_60_reciente: number; mediana_dias_entre_compras: number | null;
+}
+export interface TbCartera { n: number; valor: number; hasta_30: number; de_31_a_90: number; mas_de_90: number; clientes: number }
+
+export interface TbResumen {
+  periodo: TbPeriodo;
+  costos_desde: string | null;
+  con_costo: boolean;
+  kpis: {
+    ventas: TbKpi; utilidad_bruta: TbKpi; n_ventas: TbKpi; ticket: TbKpi; clientes: TbKpi; nuevos: TbKpi;
+    unidades_por_venta: TbKpi; utilidad_neta: TbKpi; gastos: TbKpi;
+    margen_pct: { valor: number; anterior: number; delta_pts: number };
+  };
+  serie: TbDia[];
+  serie_anterior: TbDia[];
+  mensual: TbMes[];
+  ritmo: {
+    mes: string; dia: number; dias_mes: number; ventas_mtd: number; mismo_corte_mes_anterior: number;
+    mes_anterior_total: number; proyeccion: number; punto_equilibrio: number; equilibrio_mes_base: string;
+    mejor_mes: { mes: string; ventas: number } | null;
+    acumulado: { dia: number; real: number | null; proyectado: number | null }[];
+  };
+  diagnostico: {
+    estado: 'creciendo' | 'estable' | 'cayendo'; titulo: string; razones: string[]; bloques: TbBloque[];
+    delta_pct: number | null; delta_trimestre_pct: number | null;
+  };
+  puente: {
+    anterior: number; actual: number; efecto_numero: number; efecto_ticket: number;
+    nuevos: number; recurrentes: number; sin_cliente: number;
+  };
+  clientes: TbClientesPeriodo;
+  hallazgos: TbHallazgo[];
+}
+
+export interface TbVentas {
+  periodo: TbPeriodo;
+  kpis: { ventas: TbKpi; n_ventas: TbKpi; ticket: TbKpi; venta_por_dia: TbKpi; ventas_por_dia: TbKpi; dias_abiertos: number };
+  serie: TbDia[];
+  serie_anterior: TbDia[];
+  semanal: { semana: string; ventas: number; n: number; en_curso: boolean }[];
+  por_dia_semana: { dow: number; dias: number; dias_abiertos: number; ventas: number; ventas_promedio: number; n_promedio: number; ticket: number }[];
+  calor: { dow: number; hora: number; n: number; ventas: number }[];
+  tickets: { tramos: { desde: number; hasta: number | null; n: number; ventas: number }[]; mediana: number; p90: number; maximo: number };
+  canasta: { unidades_por_venta: number; productos_por_venta: number; pct_un_solo_producto: number };
+  canasta_anterior: { unidades_por_venta: number; productos_por_venta: number; pct_un_solo_producto: number };
+  metodos: { metodo: string; ventas: number; n: number; pct: number; pct_anterior: number }[];
+  canales: { canal: string; ventas: number; n: number }[];
+  mensual: TbMes[];
+  mejores_dias: TbDia[];
+  peores_dias: TbDia[];
+  record: { fecha: string; ventas: number; n: number } | null;
+  anuladas: { n: number; valor: number };
+  por_cobrar: TbCartera;
+}
+
+export interface TbClientes {
+  periodo: TbPeriodo;
+  actual: TbClientesPeriodo;
+  anterior: TbClientesPeriodo;
+  mensual: TbMes[];
+  cohortes: { cohorte: string; clientes: number; retencion: number[] }[];
+  recompra: TbRecompra;
+  base: { clientes: number; activos_90d: number; venta_promedio_por_cliente: number; compras_promedio: number };
+  matriz: {
+    recencia: { desde: number; hasta: number | null }[];
+    frecuencia: { desde: number; hasta: number | null }[];
+    celdas: { clientes: number; ventas_12m: number }[][];
+  };
+  frecuencia: { desde: number; hasta: number | null; clientes: number; ventas: number; pct_clientes: number; pct_ventas: number }[];
+  deciles: { decil: number; clientes: number; ventas: number; pct: number }[];
+  top: {
+    id: string; nombre: string; n: number; ventas: number; ventas_ant: number; n_hist: number;
+    total_hist: number; primera: string; dias_sin_comprar: number;
+  }[];
+  enfriando: { id: string; nombre: string; n: number; ventas_12m: number; dias: number }[];
+}
+
+export interface TbGrupo {
+  nombre: string; ventas: number; costo: number; unidades: number; productos: number; ventas_ant: number;
+  utilidad: number; margen_pct: number; pct: number; delta: number; delta_pct: number | null;
+  inventario?: number; dias_inventario?: number | null;
+}
+export interface TbProducto {
+  id: string; sku: string | null; nombre: string; categoria: string; marca: string; especie: string | null;
+  unidades: number; ventas: number; costo: number; utilidad: number; margen_pct: number; n_ventas: number;
+  clientes: number; ventas_ant: number; unidades_ant: number; stock: number;
+}
+export interface TbProductos {
+  periodo: TbPeriodo;
+  costos_desde: string | null;
+  con_costo: boolean;
+  anterior_con_costo: boolean;
+  totales: { ventas: number; ventas_ant: number; utilidad: number; unidades: number; productos: number; productos_ant: number };
+  productos: TbProducto[];
+  desaparecidos: { id: string; nombre: string; categoria: string; ventas_ant: number; stock: number }[];
+  categorias: TbGrupo[];
+  marcas: TbGrupo[];
+  especies: { nombre: string; ventas: number; utilidad: number; unidades: number }[];
+  tendencia: { mes: string; categoria: string; ventas: number; utilidad: number }[];
+  inventario: {
+    valor_costo: number; valor_venta: number; skus_con_stock: number;
+    quietos: { n: number; capital: number; top: { id: string; nombre: string; categoria: string; stock: number; capital: number; dias_sin_venta: number | null }[] };
+    agotados: { n: number; ventas_45: number; top: { id: string; nombre: string; categoria: string; ventas_45: number; unidades_45: number; dias_venta_45: number; dias_sin_venta: number }[] };
+  };
+}
+
+export interface TbRentabilidad {
+  periodo: TbPeriodo;
+  costos_desde: string | null;
+  con_costo: boolean;
+  historial: (MesHistorial & { con_costo: boolean })[];
+  serie: TbDia[];
+  gastos_mensual: { mes: string; categoria: string; total: number }[];
+}
+
+export const tablero = {
+  resumen: (r: { start: string; end: string }) => api<TbResumen>(`/v1/analytics/tablero/resumen?start_date=${r.start}&end_date=${r.end}`),
+  ventas: (r: { start: string; end: string }) => api<TbVentas>(`/v1/analytics/tablero/ventas?start_date=${r.start}&end_date=${r.end}`),
+  clientes: (r: { start: string; end: string }) => api<TbClientes>(`/v1/analytics/tablero/clientes?start_date=${r.start}&end_date=${r.end}`),
+  productos: (r: { start: string; end: string }) => api<TbProductos>(`/v1/analytics/tablero/productos?start_date=${r.start}&end_date=${r.end}`),
+  rentabilidad: (r: { start: string; end: string }) => api<TbRentabilidad>(`/v1/analytics/tablero/rentabilidad?start_date=${r.start}&end_date=${r.end}`),
 };
 
 export interface BelowCostLine {

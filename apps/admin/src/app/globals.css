@@ -115,3 +115,50 @@
 
 /* La línea que barre la mira del lector de códigos (components/Escaner.tsx) */
 @keyframes barrido { from { transform: translateY(-26px); } to { transform: translateY(26px); } }
+
+/* ───────────────────────────────────────────────────────────
+   Tablero ejecutivo (/analytics). Colores de series validados
+   para daltonismo en claro y oscuro (orden fijo, no se ciclan).
+   ─────────────────────────────────────────────────────────── */
+.tablero {
+  --s1: #1a9991; /* verde de la marca */
+  --s2: #f47230;
+  --s3: #257de0;
+  --s4: #f2a600;
+  --s5: #ee7fac;
+  --s6: #6a4ce2;
+  --tb-prev: #b8c2cc;   /* período anterior, contexto */
+  --tb-grid: #e9edf1;
+  --tb-axis: #c3cbd3;
+  --tb-ink2: #66727f;
+  --tb-good: #0a8f2a;
+  --tb-bad: #d63a3b;
+  --tb-warn: #b97a00;
+  --tb-good-bg: #e8f6ec;
+  --tb-bad-bg: #fdecec;
+  --tb-warn-bg: #fff4dc;
+  --tb-info-bg: #eaf2fd;
+  --tb-seq: 26, 153, 145; /* rgb del tono secuencial */
+}
+.dark .tablero {
+  --s1: #20b2a8;
+  --s2: #e76624;
+  --s3: #338ced;
+  --s4: #d28e05;
+  --s5: #e24d8b;
+  --s6: #9887ef;
+  --tb-prev: #4d5f5d;
+  --tb-grid: #17302e;
+  --tb-axis: #2c4744;
+  --tb-ink2: #8fa5a2;
+  --tb-good: #53c556;
+  --tb-bad: #eb6263;
+  --tb-warn: #e0a52a;
+  --tb-good-bg: #0e2b17;
+  --tb-bad-bg: #331516;
+  --tb-warn-bg: #33270a;
+  --tb-info-bg: #10243d;
+  --tb-seq: 32, 178, 168;
+}
+.tablero .recharts-cartesian-axis-tick-value { fill: var(--tb-ink2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.tablero .recharts-surface:focus, .tablero .recharts-wrapper:focus { outline: none; }
