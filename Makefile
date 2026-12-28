@@ -75,11 +75,6 @@ build: ## Build del monorepo
 lint: ## Lint del monorepo TS + Python
 	pnpm lint && ruff check .
 
-# ---- Streamlit legacy --------------------------------------------------------
-.PHONY: streamlit-dev
-streamlit-dev: ## Corre la app Streamlit legacy
-	streamlit run BigotesyPaticas.py
-
 # ---- Tests Python ------------------------------------------------------------
 .PHONY: test test-cov
 test:

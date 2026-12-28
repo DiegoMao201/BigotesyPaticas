@@ -52,9 +52,6 @@ ignore = [
 "tests/*" = ["B011", "SIM117"]
 "**/__init__.py" = ["F401"]   # re-exportan a propósito
 "scripts/*" = ["E402"]          # ajustan sys.path antes de importar
-"BigotesyPaticas.py" = ["E", "F", "W", "B", "UP", "C4", "SIM", "RUF", "I"]
-"pages/*" = ["E", "F", "W", "B", "UP", "C4", "SIM", "RUF", "I"]
-# ↑ Streamlit legacy queda exento del linter hasta migrar — sólo formato manual.
 
 [tool.ruff.format]
 quote-style = "double"
