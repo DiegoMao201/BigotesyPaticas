@@ -117,6 +117,7 @@ function Cascada({ estados, className }: { estados: EstadosFinancieros; classNam
     saldo -= valor;
   };
   resta('Costo de la mercancía', r.costo_ventas);
+  saldo += r.ingresos_adicionales || 0; // excedentes que pagaron los clientes
   pasos.push({ nombre: 'Utilidad bruta', desde: 0, hasta: saldo, valor: saldo, tipo: 'total' });
   top.forEach((g) => resta(g.categoria, g.total));
   resta('Otros gastos', otros);

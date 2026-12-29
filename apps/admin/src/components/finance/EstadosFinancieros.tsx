@@ -148,6 +148,9 @@ export function EstadoResultadosCard({
     { label: 'Descuentos y bonos', value: descuentos, prev: a?.descuentos, kind: 'resta', sub: r.bonos_bienvenida ? `incluye bono de bienvenida ${money(r.bonos_bienvenida)}` : undefined },
     { label: 'Ventas netas', value: r.ventas_netas, prev: a?.ventas_netas, kind: 'total' },
     { label: 'Costo de la mercancía vendida', value: r.costo_ventas, prev: a?.costo_ventas, kind: 'resta', sub: 'costo congelado en cada venta, IVA incluido' },
+    ...(r.ingresos_adicionales || a?.ingresos_adicionales
+      ? [{ label: 'Ingresos adicionales', value: r.ingresos_adicionales, prev: a?.ingresos_adicionales, sub: 'excedentes que pagaron los clientes' }]
+      : []),
     { label: 'Utilidad bruta', value: r.utilidad_bruta, prev: a?.utilidad_bruta, kind: 'total', sub: `margen ${pct(r.margen_bruto_pct)}` },
   ];
   const filasGastos: Fila[] = r.gastos_por_categoria.map((g) => ({

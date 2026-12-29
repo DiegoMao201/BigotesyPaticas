@@ -99,3 +99,16 @@ class OrderOut(BaseModel):
     def bono(self) -> dict | None:
         """Bono de bienvenida aplicado a la venta, aparte de los descuentos de línea."""
         return (self.metadata_ or {}).get("bono")
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def ingreso_adicional(self) -> dict | None:
+        """Lo que el cliente pagó de más en esta venta: {valor, concepto, fecha}."""
+        return (self.metadata_ or {}).get("ingreso_adicional")
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def cruce(self) -> dict | None:
+        """El pago que el sistema encontró para esta venta (services/cruce_pagos.py)."""
+        c = (self.metadata_ or {}).get("cruce")
+        return {k: v for k, v in c.items() if k != "claves"} if c else None

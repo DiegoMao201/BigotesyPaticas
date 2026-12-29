@@ -26,6 +26,12 @@ const STATUS_BADGE: Record<string, 'success' | 'warning' | 'danger' | 'neutral'>
   Pendiente: 'danger',
 };
 
+const FUENTE_CRUCE = {
+  banco: 'aviso del banco',
+  whatsapp: 'solo comprobante de WhatsApp',
+  'banco+whatsapp': 'banco y WhatsApp',
+} as const;
+
 function buildWhatsAppMsg(order: Order): string {
   const items = order.items.map((i) =>
     `  • ${i.name_snapshot} ×${i.quantity} → $${Number(i.line_total).toLocaleString('es-CO')}`
@@ -210,6 +216,8 @@ function OrderDetailModal({ order, onClose, onCancelDone, onPaymentDone }: { ord
             ))}
           </div>
         )}
+
+        <CruceDeVenta order={order} onListo={onPaymentDone} />
 
         <NotasCreditoVenta order={order} />
 
@@ -507,6 +515,19 @@ export default function SalesPage() {
                   </td>
                   <td className="px-4 py-3 text-center">
                     <Badge variant={STATUS_BADGE[o.payment_status] ?? 'neutral'}>{o.payment_status}</Badge>
+                    {o.cruce?.estado === 'pagada' && Number(o.paid_amount) > 0 && (
+                      <div className="mt-1 text-[11px] font-semibold text-emerald-700 leading-tight">
+                        ✓ {o.cruce.por === 'sistema' ? 'El sistema lo cruzó' : 'Cruce confirmado'}
+                        <div className="font-normal">{FUENTE_CRUCE[o.cruce.fuente]}</div>
+                        {o.ingreso_adicional && <div>+{formatCurrency(o.ingreso_adicional.valor)} excedente</div>}
+                      </div>
+                    )}
+                    {o.cruce?.estado === 'posible' && Number(o.balance_due) > 0 && (
+                      <div className="mt-1 text-[11px] font-semibold text-amber-700 leading-tight">
+                        ¿Es este pago?
+                        <div className="font-normal">{formatCurrency(o.cruce.monto)}{o.cruce.quien ? ` · ${o.cruce.quien}` : ' · comprobante'}</div>
+                      </div>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-center">
                     <Badge variant={o.status === 'cancelled' ? 'danger' : 'success'}>
@@ -541,6 +562,50 @@ export default function SalesPage() {
 }
 
 
+
+/** El pago que el sistema encontró para la venta (28-dic-2026): verde si ya lo registró,
+ *  ámbar con dos botones si no está seguro. */
+function CruceDeVenta({ order, onListo }: { order: Order; onListo: () => void }) {
+  const qc = useQueryClient();
+  const c = order.cruce;
+  const mut = useMutation({
+    mutationFn: (es: boolean) => sales.resolverCruce(order.id, es),
+    onSuccess: (r, es) => {
+      toast.success(es ? `${r.order_number}: ${r.payment_status}` : 'Listo, ese pago no es de esta venta');
+      for (const k of ['orders', 'pos-history', 'cash-closing-today', 'cash-closings']) qc.invalidateQueries({ queryKey: [k] });
+      onListo();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  if (!c) return null;
+  const pagada = c.estado === 'pagada';
+  if (pagada ? Number(order.paid_amount) <= 0 : Number(order.balance_due) <= 0) return null;
+  return (
+    <div className={`rounded-xl border p-3 text-sm ${pagada ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>
+      <p className="font-semibold">
+        {pagada ? (c.por === 'sistema' ? '✓ Pagada: el sistema cruzó el pago' : '✓ Pago cruzado y confirmado') : '¿Este pago es de esta venta?'}
+      </p>
+      <p>
+        {formatCurrency(c.pago_total ?? c.monto)}{c.quien ? ` de ${c.quien}` : ''} · {new Date(c.fecha).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' })}
+      </p>
+      <p className="text-xs">{FUENTE_CRUCE[c.fuente]} · {c.motivo}{(c.pago_total ?? c.monto) > c.monto && !order.ingreso_adicional ? ' · el pago cubrió varias ventas' : ''}</p>
+      {pagada && order.ingreso_adicional && (
+        <p className="mt-1 font-semibold">
+          +{formatCurrency(order.ingreso_adicional.valor)} · {order.ingreso_adicional.concepto} (ingreso adicional en el margen de esta venta)
+        </p>
+      )}
+      {!pagada && (c.sobra ?? 0) > 0 && (
+        <p className="mt-1 text-xs">Si confirmas, los {formatCurrency(c.sobra ?? 0)} de más quedan como ingreso adicional de esta venta.</p>
+      )}
+      {!pagada && (
+        <div className="mt-2 flex gap-2">
+          <Button size="sm" disabled={mut.isPending} onClick={() => mut.mutate(true)}>Sí, es este pago</Button>
+          <Button size="sm" variant="outline" disabled={mut.isPending} onClick={() => mut.mutate(false)}>No es</Button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /**
  * Corregir el cliente de una venta ya registrada, sin anularla (30-nov-2026).

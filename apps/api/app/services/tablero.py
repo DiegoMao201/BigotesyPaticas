@@ -222,6 +222,7 @@ async def _mensual(db, meses: int = 12) -> list[dict]:
         db,
         f"""WITH {PRIMERA}
             SELECT {MES} AS mes, sum(o.grand_total) AS ventas, count(*) AS n,
+                   coalesce(sum((o.metadata->'ingreso_adicional'->>'valor')::numeric), 0) AS adicionales,
                    count(DISTINCT o.customer_id) AS clientes,
                    count(DISTINCT o.customer_id)
                        FILTER (WHERE to_char(p.d, 'YYYY-MM') = {MES}) AS nuevos,
@@ -263,6 +264,7 @@ async def _mensual(db, meses: int = 12) -> list[dict]:
         con_costo = bool(cd and d >= cd)
         costo = c.get(mes, 0.0) - (_f(nota["costo"]) if nota else 0.0)
         en_curso = d.year == hoy.year and d.month == hoy.month
+        bruta = vt - costo + (_f(r["adicionales"]) if r else 0.0)
         out.append(
             {
                 "mes": mes,
@@ -275,8 +277,8 @@ async def _mensual(db, meses: int = 12) -> list[dict]:
                 "ventas_en_linea": _f(r["ventas_en_linea"]) if r else 0.0,
                 "n_en_linea": int(r["n_en_linea"]) if r else 0,
                 "dias_con_venta": int(r["dias_con_venta"]) if r else 0,
-                "utilidad_bruta": vt - costo if con_costo else None,
-                "margen_pct": _pct(vt - costo, vt) if con_costo else None,
+                "utilidad_bruta": bruta if con_costo else None,
+                "margen_pct": _pct(bruta, vt) if con_costo else None,
                 "en_curso": en_curso,
                 "dias": hoy.day if en_curso else calendar.monthrange(d.year, d.month)[1],
             }

@@ -609,6 +609,13 @@ async def mark_order_pending(
         **meta,
         "marked_paid_at": None,
         "marked_paid_by": None,
+        # El cruce automático no puede volver a marcarla con el mismo pago
+        "cruce": None,
+        "ingreso_adicional": None,
+        "cruces_descartados": [
+            *(meta.get("cruces_descartados") or []),
+            *((meta.get("cruce") or {}).get("claves") or []),
+        ],
         "reverted_at": datetime.now(UTC).isoformat(),
         "reverted_by": user.email,
         "revert_reason": payload.motivo,
@@ -636,7 +643,10 @@ async def mark_order_paid(
     user: CurrentUser,
 ):
     """Marca una orden como pagada registrando el saldo pendiente como pago."""
-    o = (await db.execute(select(Order).where(Order.id == order_id))).scalar_one_or_none()
+    o = (
+        # con candado: el cruce automático puede estar cobrándola en este instante
+        await db.execute(select(Order).where(Order.id == order_id).with_for_update())
+    ).scalar_one_or_none()
     if o is None:
         raise HTTPException(status_code=404, detail="Orden no encontrada")
     if o.status == "cancelled":
@@ -686,6 +696,54 @@ async def mark_order_paid(
         "order_number": o.order_number,
         "amount_applied": float(pending),
         "payment_status": o.payment_status,
+    }
+
+
+class CruceIn(BaseModel):
+    es: bool  # True = sí es el pago de esta venta; False = no es
+
+
+@router.post(
+    "/orders/{order_id}/cruce",
+    dependencies=[Depends(require_permission("sales:write"))],
+)
+async def resolver_cruce(order_id: uuid.UUID, payload: CruceIn, db: DBSession, user: CurrentUser):
+    """Diego confirma o descarta el pago que el sistema propuso (services/cruce_pagos.py)."""
+    from app.services.cruce_pagos import registrar_pago
+
+    o = (
+        await db.execute(select(Order).where(Order.id == order_id).with_for_update())
+    ).scalar_one_or_none()
+    if o is None:
+        raise HTTPException(status_code=404, detail="Orden no encontrada")
+    meta = o.metadata_ or {}
+    cruce = meta.get("cruce") or {}
+    if (
+        cruce.get("estado") != "posible"
+        or o.status in ("cancelled", "refunded")
+        or Decimal(str(o.balance_due or 0)) <= 0
+    ):
+        raise HTTPException(status_code=409, detail="Esta venta ya no tiene un pago por confirmar")
+    if payload.es:
+        registrar_pago(db, o, cruce, user.email)
+    else:
+        o.metadata_ = {
+            **meta,
+            "cruce": None,
+            "cruces_descartados": [*(meta.get("cruces_descartados") or []), *cruce["claves"]],
+            # y se aprende: esa persona no paga por este cliente
+            "pagadores_no": [
+                *(meta.get("pagadores_no") or []),
+                *([cruce["quien"]] if cruce.get("quien") and "nombre" in cruce["motivo"] else []),
+            ],
+        }
+        o.updated_by = user.email
+    await db.commit()
+    return {
+        "ok": True,
+        "order_number": o.order_number,
+        "payment_status": o.payment_status,
+        "balance_due": float(o.balance_due),
     }
 
 

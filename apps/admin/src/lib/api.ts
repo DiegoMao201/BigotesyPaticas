@@ -333,6 +333,21 @@ export interface Order {
   payments: PaymentOut[];
   /** Bono de bienvenida PRIMERAPATA aplicado (va dentro de discount_total, se muestra aparte). */
   bono?: { codigo: string; email: string; valor: number } | null;
+  /** Pago que el sistema encontró en el banco o en WhatsApp. `posible` = falta confirmarlo. */
+  cruce?: {
+    estado: 'pagada' | 'posible';
+    fuente: 'banco' | 'whatsapp' | 'banco+whatsapp';
+    monto: number;
+    pago_total?: number;
+    fecha: string;
+    quien: string | null;
+    metodo: string;
+    motivo: string;
+    por?: string;
+    sobra?: number;
+  } | null;
+  /** Lo que el cliente pagó de más: suma al margen de esta venta. */
+  ingreso_adicional?: { valor: number; concepto: string; fecha: string } | null;
 }
 
 /** Bono de bienvenida del newsletter: quién se suscribió y en qué estado va su PRIMERAPATA. */
@@ -405,6 +420,11 @@ export const sales = {
     api<{ ok: boolean; order_number: string; amount_applied: number; payment_status: string }>(`/v1/sales/orders/${id}/mark-paid`, {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+  /** Confirma (o descarta) el pago que el sistema propuso para una venta. */
+  resolverCruce: (id: string, es: boolean) =>
+    api<{ ok: boolean; order_number: string; payment_status: string; balance_due: number }>(`/v1/sales/orders/${id}/cruce`, {
+      method: 'POST', body: JSON.stringify({ es }),
     }),
   /** Corrige a quién pertenece una venta ya registrada, sin anularla. */
   asignarCliente: (id: string, customer_id: string | null, motivo?: string) =>
@@ -962,6 +982,8 @@ export interface EstadoResultados {
   unidades: number;
   ticket_promedio: number;
   costo_ventas: number;
+  /** Excedentes que pagaron los clientes; suman a la utilidad bruta. */
+  ingresos_adicionales: number;
   utilidad_bruta: number;
   margen_bruto_pct: number;
   gastos_operativos: number;

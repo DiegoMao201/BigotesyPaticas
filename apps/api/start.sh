@@ -16,6 +16,8 @@ while true; do
   python3 scripts/facturas_correo.py >> /tmp/facturas_correo.log 2>&1
   # Avisos de pago de los dos correos → Finanzas → Movimientos del correo
   python3 scripts/pagos_correo.py >> /tmp/pagos_correo.log 2>&1
+  # Ventas por cobrar × avisos del banco y comprobantes de WhatsApp
+  python3 scripts/cruce_pagos.py >> /tmp/cruce_pagos.log 2>&1
   sleep 300
 done &
 

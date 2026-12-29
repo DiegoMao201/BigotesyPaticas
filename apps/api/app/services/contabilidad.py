@@ -25,6 +25,8 @@ Aquí viven las reglas, y los endpoints solo las llaman:
 - **Costo de ventas** = costo unitario congelado en cada línea vendida. El costo
   incluye el IVA que se pagó al proveedor: la tienda no discrimina IVA en sus
   ventas, así que ese IVA es costo real.
+- **Ingresos adicionales** = lo que el cliente pagó de más por una venta ("Excedente de pago",
+  lo anota `cruce_pagos.py`). No es venta, pero suma al margen de la venta que lo trajo.
 - **Gastos operativos** = `finance.expenses` clasificados por `tipo`/`categoria`
   (ver `CLASE_GASTO_SQL`). Inventario, inversiones y abonos a crédito salen del
   resultado y se muestran aparte como "fuera del resultado".
@@ -113,6 +115,7 @@ async def _cifras_periodo(db, since: datetime, until: datetime) -> dict:
                            coalesce(sum((o.metadata->'bono'->>'valor')::numeric), 0) AS bonos,
                            coalesce(sum(o.shipping_total), 0)  AS envios,
                            coalesce(sum(o.grand_total), 0)     AS ventas_netas,
+                           coalesce(sum((o.metadata->'ingreso_adicional'->>'valor')::numeric), 0) AS adicionales,
                            count(*)                            AS n_ventas,
                            count(DISTINCT date(timezone('America/Bogota', o.occurred_at))) AS dias_con_venta
                     FROM sales.orders o
@@ -242,7 +245,8 @@ def armar_estado(c: Mapping) -> dict:
     v, it = c["ventas"], c["items"]
     ventas_netas = _f(v["ventas_netas"])
     costo = _f(it["costo_ventas"])
-    utilidad_bruta = ventas_netas - costo
+    adicionales = _f(v.get("adicionales"))
+    utilidad_bruta = ventas_netas - costo + adicionales
 
     por_clase: dict[str, float] = {k: 0.0 for k in CLASES}
     categorias: list[dict] = []
@@ -290,6 +294,7 @@ def armar_estado(c: Mapping) -> dict:
         "unidades": int(it["unidades"] or 0),
         "ticket_promedio": round(ventas_netas / int(v["n_ventas"]), 0) if v["n_ventas"] else 0.0,
         "costo_ventas": costo,
+        "ingresos_adicionales": adicionales,
         "utilidad_bruta": utilidad_bruta,
         "margen_bruto_pct": margen_bruto,
         "gastos_operativos": gastos_operativos,
@@ -445,6 +450,17 @@ async def flujo_caja(db, since: datetime, until: datetime) -> dict:
                     FROM sales.payments p JOIN sales.orders o ON o.id = p.order_id
                     WHERE p.received_at >= :since AND p.received_at < :until
                       AND o.status <> 'cancelled'
+                    GROUP BY 1
+                    UNION ALL
+                    SELECT o.metadata->'ingreso_adicional'->>'concepto',
+                           sum((o.metadata->'ingreso_adicional'->>'valor')::numeric), count(*)
+                    FROM sales.orders o
+                    WHERE o.metadata->'ingreso_adicional'->>'valor' IS NOT NULL
+                      AND o.status <> 'cancelled'
+                      AND timezone('America/Bogota', (o.metadata->'ingreso_adicional'->>'fecha')::timestamp)
+                          >= :since
+                      AND timezone('America/Bogota', (o.metadata->'ingreso_adicional'->>'fecha')::timestamp)
+                          < :until
                     GROUP BY 1 ORDER BY 2 DESC
                 """),
                 {"since": since, "until": until},
@@ -556,7 +572,8 @@ async def historial_mensual(db, meses: int = 6) -> list[dict]:
             await db.execute(
                 text(f"""
                     SELECT to_char(timezone('America/Bogota', o.occurred_at), 'YYYY-MM') AS mes,
-                           sum(o.grand_total) AS ventas, count(*) AS n
+                           sum(o.grand_total) AS ventas, count(*) AS n,
+                           coalesce(sum((o.metadata->'ingreso_adicional'->>'valor')::numeric), 0) AS adicionales
                     FROM sales.orders o
                     WHERE o.occurred_at >= :since AND {VENTA_VALIDA}
                     GROUP BY 1
@@ -646,7 +663,7 @@ async def historial_mensual(db, meses: int = 6) -> list[dict]:
             _f(nd[mes]["total"]) if mes in nd else 0.0
         )
         costo = c.get(mes, 0.0)
-        bruta = ventas_netas - costo
+        bruta = ventas_netas - costo + (_f(v[mes]["adicionales"]) if mes in v else 0.0)
         gastos_op = g.get(mes, 0.0)
         comision = comision_tarjeta(_f(t[mes]["monto"]), int(t[mes]["n"])) if mes in t else 0.0
         neta = bruta - gastos_op - comision

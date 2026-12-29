@@ -108,3 +108,13 @@ def test_calidad_del_dato():
     assert e["calidad"]["unidades_sin_costo"] == 2
     assert e["calidad"]["lineas_bajo_costo"] == 1
     assert e["calidad"]["gastos_sin_clasificar"] == 10_000
+
+
+def test_excedente_de_pago_suma_al_margen_y_no_a_la_venta():
+    c = _cifras()
+    c["ventas"]["adicionales"] = 5_000
+    e = armar_estado(c)
+    assert e["ventas_netas"] == 995_000
+    assert e["ingresos_adicionales"] == 5_000
+    assert e["utilidad_bruta"] == 200_000
+    assert e["utilidad_neta"] == 140_000
