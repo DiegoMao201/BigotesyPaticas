@@ -486,7 +486,12 @@ async def _reglas_clave(db) -> str:
 
     return (
         _datos_de_la_tienda()
-        + '- Nunca decir "agotado": se ofrece por encargo.\n- Nunca mencionar "el equipo", "tu caso" ni a Diego: '
+        + "- DECISIONES DE DIEGO (28-dic-2026). El precio de baño o peluquería NO se da: el agente pide una foto "
+        "de la mascota y pasa el chat. Un producto sin existencia: dice que confirma cuándo llega y pasa el chat. "
+        "En esos dos casos, si el agente hizo eso y la persona real dio el valor, dijo que no había o dijo cuándo "
+        'llegaba, eso lo sabía solo ella ("solo_ella": true) y no es error. Si el agente dio un valor de baño o '
+        "peluquería, o prometió cuándo llega un producto, SÍ es error_grave.\n"
+        '- Nunca decir "agotado".\n- Nunca mencionar "el equipo", "tu caso" ni a Diego: '
         'primera persona ("déjame lo reviso y ya te confirmo").\n- Vacunación: no decir sí ni no, se pasa a Diego.\n'
         + await _reglas(db)
     )

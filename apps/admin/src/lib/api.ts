@@ -2956,7 +2956,7 @@ export interface WaSombraResumen {
   activa: boolean; dias: number; estados: Record<string, number>; mejor: Record<string, number>; errores: number;
   calificaciones: Record<string, number>; comparadas: number; parecido: number | null; catalogo: number; filas: WaSombra[];
   copiloto?: { tema: string; tal_cual: number; corregido: number }[];
-  por_dia: { dia: string; comparadas: number; parecido: number | null }[]; reglas_solas: number;
+  por_dia: { dia: string; comparadas: number; parecido: number | null; bien?: number | null }[]; reglas_solas: number;
   examen: { fecha: string; medibles: number; copia: number | null; acierto: number | null; errores: number;
     largo_agente: number; largo_ella: number; emojis_agente: number | null; emojis_ella: number | null;
     corridas?: number | null; copia_min?: number | null; copia_max?: number | null }[];

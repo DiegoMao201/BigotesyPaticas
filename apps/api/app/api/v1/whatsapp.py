@@ -1626,13 +1626,19 @@ async def ver_sombra(db: DBSession, dias: int = 7, filtro: str = "todas") -> dic
     comparadas = sum(est.get(k, 0) for k in sombra.MEDIBLES)
     corridas = await sombra._ajuste(db, "examen_corridas")
     por_dia = [
-        {"dia": d, "comparadas": n, "parecido": round(100 * p / n, 1) if n else None}
-        for d, n, p in (
+        {
+            "dia": d,
+            "comparadas": n,
+            "parecido": round(100 * p / n, 1) if n else None,
+            "bien": round(100 * b / n, 1) if n else None,
+        }
+        for d, n, p, b in (
             await db.execute(
                 text("""
         SELECT to_char(at_cliente AT TIME ZONE 'America/Bogota', 'YYYY-MM-DD'),
                count(*) FILTER (WHERE veredicto IN ('igual', 'parecida', 'distinta', 'paso_bien')),
-               count(*) FILTER (WHERE veredicto IN ('igual', 'parecida'))
+               count(*) FILTER (WHERE veredicto IN ('igual', 'parecida')),
+               count(*) FILTER (WHERE veredicto IN ('igual', 'parecida', 'paso_bien'))
         FROM wa.sombra WHERE at_cliente > now() - make_interval(days => :d) GROUP BY 1 ORDER BY 1"""),
                 {"d": max(dias, 14)},
             )

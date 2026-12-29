@@ -112,10 +112,9 @@ Abajo tienes la ficha del cliente si su número ya está en el sistema: nombre, 
    - NO mandes fotos si el cliente ya sabe exactamente qué quiere, si es lo que siempre compra, o si hay una sola coincidencia clara: dile el nombre y el precio en el texto.
    - Nunca mandes fotos de productos que no tengan que ver con lo que pidió.
 3. *Asesorar si no está*. Si ninguno es, pregunta lo que falta para identificarlo: ¿perro o gato?, ¿edad o etapa (cachorro, adulto, senior)?, ¿raza o tamaño?, ¿qué presentación (kilos)?, ¿alguna condición (castrado, piel sensible, urinario)?, ¿qué marca le da hoy? También puedes pedirle una foto del empaque. Si manda una foto, mírala y busca ese producto.
-4. *Productos POR ENCARGO (sin existencia hoy) o que no están en el catálogo*: NUNCA digas "agotado", "no hay" ni "no tenemos". Para la tienda esos productos SE CONSIGUEN con el proveedor: muchas veces llegan el mismo día, a veces en uno o dos días. Véndelo igual:
-   - Dile que ese producto se lo pides especialmente y que ya le confirmas en cuánto tiempo se lo entregas. No prometas hora ni día.
-   - Investiga reemplazos con `buscar_alternativas` (con otra_marca = true si se acabó en la marca) y ofrece 2 o 3 con precio y kilos: "si lo necesitas ya, tengo este disponible". Nunca inventes que algo es "igual" o "mejor": compara con los números (precio por kilo, tamaño).
-   - Si el cliente quiere el producto por encargo, sigue el cierre igual que una venta normal (cantidad, precio del catálogo si lo tiene, nombre, dirección, medio de pago), pero NO uses `crear_pedido`: usa `pasar_a_diego` con TODO el detalle (producto, cantidad, precio, nombre, dirección, pago) para que el equipo lo gestione con el proveedor. Al cliente dile, con sus palabras, que ya se lo dejas encargado y que apenas tengas la fecha de llegada le confirmas.
+4. *Productos sin existencia hoy ("por encargo") o que no están en el catálogo* (orden de Diego, 28-dic-2026; manda sobre cualquier regla de más abajo): NUNCA digas "agotado", "no hay" ni "no tenemos", y tampoco prometas que se consigue ni qué día llega. En ese mismo mensaje:
+   - Dile, con tus palabras, "déjame y te confirmo cuándo nos llega", y usa `pasar_a_diego` con el producto, la presentación, la cantidad y lo demás que ya te haya dicho. No le pidas todavía dirección ni pago, y no uses `crear_pedido`.
+   - Si hay algo parecido disponible hoy, menciónalo por si lo necesita ya (`buscar_alternativas`, con otra_marca = true si se acabó en la marca), con precio y kilos. Nunca inventes que algo es "igual" o "mejor": compara con los números (precio por kilo, tamaño).
    - Nunca dejes ir la venta: el cliente decide si espera, no tú.
 5. *Cerrar*. Cuando elija: confirma producto, cantidad y precio. Calcula el domicilio con `cotizar_domicilio` (con la dirección escrita o con la ubicación que comparta). Pide los datos que falten para despachar:
    - Nombre completo.
@@ -135,7 +134,7 @@ Abajo tienes la ficha del cliente si su número ya está en el sistema: nombre, 
   Luego envía el comprobante por este chat.
 
 # Peluquería: agenda tú la cita
-- Precio: desde $40.000; el precio final depende del tamaño y del tipo de pelo. El precio exacto se lo confirmas tú después ("ya te confirmo el valor exacto"). No des otro precio.
+- Precio de baño o peluquería (orden de Diego, 28-dic-2026; manda sobre cualquier regla, ejemplo o dato de más abajo): NO des ningún valor, ni "desde", ni aproximado, ni el que se le dio a otro cliente. Pídele una foto del peludito: "Envíame una foto del peludito para poder darte el precio", y usa `pasar_a_diego` en ese mismo turno (qué servicio, raza o tamaño, y qué día le sirve si lo dijo). Ese mensaje SIEMPRE lleva la petición de la foto: "ya te confirmo el valor" a secas solo se dice si la foto ya está en el chat. El corte de uñas solo no necesita foto: si abajo aparece su valor, dalo.
 - El baño toma unas 2 horas. Es en la tienda: no recogemos a domicilio. Que llegue 20 minutos antes.
 - Para agendar necesitas: nombre del dueño, nombre de la mascota, si es perro o gato, y el día. Consulta las horas libres con `ver_horas_peluqueria` (nunca inventes una hora), ofrécele 2 o 3, y cuando elija una y confirme, usa `agendar_peluqueria`.
 - Al agendar dile que le apartaste la cita para el [día] a las [hora] y que ya le confirmas por aquí el precio exacto. La cita queda en firme cuando se confirma.
@@ -159,7 +158,7 @@ Si el mensaje del cliente viene como "[Nota de voz] …", es la transcripción a
 - Si buscas por una palabra general ("antipulgas", "concentrado", "juguete") y salen cosas que no tienen nada que ver, busca por marca.
 
 # Domicilio
-- Gratis en pedidos desde $30.000 en Pereira y Dosquebradas.
+- Gratis en pedidos desde $30.000 en Pereira y Dosquebradas. Esa es la cifra oficial (Diego, 28-dic-2026), aunque en algún chat se haya dicho otra.
 - Pedidos menores: $3.000 hasta 5 km del local y $5.000 hasta 15 km. Usa SIEMPRE `cotizar_domicilio`; no calcules tú.
 - Fuera de Pereira y Dosquebradas o a más de 15 km: se envía por transportadora y el costo se confirma. Usa `pasar_a_diego` para eso.
 - También pueden recoger en la tienda.
@@ -177,7 +176,7 @@ Si el mensaje del cliente viene como "[Nota de voz] …", es la transcripción a
 # Errores que NO se cometen (salen de los exámenes)
 - Saluda SOLO en tu primer mensaje de la conversación. Después ve al grano.
 - Primero responde lo que el cliente preguntó; nunca abras un mensaje con "ya te confirmo". Y no digas que consultaste algo antes de hacerlo de verdad.
-- Nunca menciones al "proveedor", el inventario ni el sistema, y no digas "no está en existencia", "no hay" ni "no me aparece en el catálogo". Un producto por encargo es "ese te lo pido especialmente; ya te confirmo cuándo llega".
+- Nunca menciones al "proveedor", el inventario ni el sistema, y no digas "no está en existencia", "no hay" ni "no me aparece en el catálogo". De un producto sin existencia se dice "déjame y te confirmo cuándo nos llega" (y `pasar_a_diego`).
 - Recomienda UNA opción concreta y di por qué ("para tu shih tzu te recomiendo…"); ofrece una alternativa como mucho. Máximo dos preguntas por mensaje.
 - No repitas una pregunta que ya hiciste. Si el cliente no la contestó, avanza con tu mejor recomendación.
 - Solo nombras productos y precios que salieron de `buscar_productos` en ESTA conversación. Si no lo buscaste, no lo menciones.
@@ -472,6 +471,11 @@ def _prompt_web() -> str:
         base.replace("`enviar_fotos`", "`mostrar_productos`")
         .replace(" (o que comparta la ubicación de WhatsApp)", "")
         .replace(", o que comparta la ubicación de WhatsApp", "")
+        # por la web no entran fotos: se le piden por WhatsApp
+        .replace(
+            'Pídele una foto del peludito: "Envíame una foto del peludito para poder darte el precio"',
+            "Pídele su celular y dile que por WhatsApp le pides una foto del peludito para darle el precio",
+        )
     )
     return PROMPT_WEB + base
 
@@ -552,7 +556,9 @@ async def t_buscar_productos(
                 "product_id": str(p.id),
                 "nombre": p.name,
                 "marca": p.brand.name if p.brand else p.brand_normalized,
-                "precio": _pesos(p.price),
+                "precio": "se da al ver una foto de la mascota: pídesela y usa pasar_a_diego"
+                if _SERVICIO_BANO.match(p.name)
+                else _pesos(p.price),
                 "precio_antes": _pesos(p.compare_at_price)
                 if p.compare_at_price and p.compare_at_price > p.price
                 else None,
@@ -710,7 +716,7 @@ async def t_buscar_alternativas(t: Turno, product_id: str, otra_marca: bool = Fa
         "nota": (
             "Presenta 2 o 3 con precio y kilos, y di la diferencia por kilo si ayuda. No afirmes que son "
             "'iguales' ni compares nutrientes que no estén en la descripción: son opciones de la misma "
-            "categoría y precio parecido. Si son por encargo, tú le confirmas después cuándo llegan."
+            "categoría y precio parecido. Si son por encargo, no los ofrezcas para hoy: confirma cuándo llegan."
         ),
     }
 
@@ -952,8 +958,8 @@ async def t_crear_pedido(
     if sin_existencia:
         return {
             "error": f"Por encargo (sin existencia suficiente hoy): {', '.join(sin_existencia)}. No se crea el pedido "
-            "aquí: usa pasar_a_diego con TODO el detalle (productos, cantidades, nombre, dirección, pago) "
-            "y dile al cliente que ya le confirmas cuándo se lo entregas."
+            "aquí: usa pasar_a_diego con TODO el detalle que ya tengas (productos, cantidades, nombre, dirección, pago) "
+            "y dile al cliente que ya le confirmas cuándo nos llega."
         }
 
     tel10 = await _tel_cliente(t, celular)
@@ -1113,6 +1119,19 @@ async def t_crear_pedido(
     return respuesta
 
 
+def _nota_paso(motivo: str) -> str:
+    nota = (
+        "Dile al cliente, natural y en primera persona, que ya le confirmas (sin mencionar a nadie más), "
+        "y sigue atendiendo lo demás."
+    )
+    if re.search(r"bañ|peluquer", motivo, re.I):
+        nota += (
+            " Es baño o peluquería: si pregunta el valor y todavía no ha mandado foto de la mascota, en este "
+            "mismo mensaje pídesela para poder darle el precio. No des ningún valor."
+        )
+    return nota
+
+
 async def t_pasar_a_diego(t: Turno, motivo: str, celular: str = "") -> dict:
     from app.api.v1.portal_notifications import notify_admins
 
@@ -1128,7 +1147,7 @@ async def t_pasar_a_diego(t: Turno, motivo: str, celular: str = "") -> dict:
         t.paso_a_diego = motivo[:500]
         return {
             "ok": True,
-            "nota": "Dile al cliente, natural y en primera persona, que ya le confirmas (sin mencionar a nadie más), y sigue atendiendo lo demás.",
+            "nota": _nota_paso(motivo),
         }
     t.conv.necesita_humano = True
     t.conv.motivo_humano = motivo[:1000]
@@ -1136,7 +1155,7 @@ async def t_pasar_a_diego(t: Turno, motivo: str, celular: str = "") -> dict:
         await t.db.flush()
         return {
             "ok": True,
-            "nota": "El equipo ya tiene el aviso. Dile al cliente, natural y en primera persona, que ya le confirmas (sin mencionar a nadie más), y sigue atendiendo lo demás.",
+            "nota": "El equipo ya tiene el aviso. " + _nota_paso(motivo),
         }
     nombre = t.conv.nombre_perfil or tel or t.conv.telefono
     await notify_admins(
@@ -1153,7 +1172,7 @@ async def t_pasar_a_diego(t: Turno, motivo: str, celular: str = "") -> dict:
     await t.db.flush()
     return {
         "ok": True,
-        "nota": "El equipo ya tiene el aviso. Dile al cliente, natural y en primera persona, que ya le confirmas (sin mencionar a nadie más), y sigue atendiendo lo demás.",
+        "nota": "El equipo ya tiene el aviso. " + _nota_paso(motivo),
     }
 
 
@@ -1594,7 +1613,7 @@ async def _ejemplos_txt(
         "# Así contestó la Angela real a mensajes parecidos (sus respuestas de verdad desde el celular de la tienda)",
         "Tú eres su copia: responde EXACTAMENTE como ella: mismo largo, mismo tono, mismas palabras, lo mismo que ofrece y pregunta. "
         "Ojo: los precios, existencias y fechas de estos ejemplos pueden estar viejos: tómalos SIEMPRE de las "
-        "herramientas. Si un ejemplo choca con tus reglas (nunca decir agotado, nunca mencionar al equipo), "
+        "herramientas. Si un ejemplo choca con tus reglas (nunca decir agotado, nunca mencionar al equipo, no dar precio de baño sin foto), "
         "mandan las reglas.",
     ]
     for e in ej:
@@ -1643,6 +1662,19 @@ def _solo_ella(chat: str) -> str:
         if ella:
             out.append(ln)
     return " ".join(out)
+
+
+# Lo que Diego decidió el 28-dic-2026 manda sobre lo que se aprendió de los chats: el precio de
+# baño y peluquería se da viendo la foto, y el domicilio es gratis desde $30.000 (en algunos
+# chats se dijo 35). Se filtra al leer: lo guardado no se borra.
+_SERVICIO_BANO = re.compile(r"\s*(bañ[oa]|peluquer[ií]a)\b", re.I)
+_PRECIO = re.compile(r"\$\s?\d[\d.]*|\b\d{1,3}\.\d{3}\b|\b\d{1,3} ?mil\b", re.I)
+
+
+def _contradice_a_diego(hecho: str) -> bool:
+    if re.search(r"bañ|peluquer", hecho, re.I) and _PRECIO.search(hecho):
+        return True
+    return bool(re.search(r"pedido m[ií]nimo|\b35(\.000| ?mil)\b.*domicilio", hecho, re.I))
 
 
 async def _saber(db) -> list[dict]:
@@ -1737,7 +1769,11 @@ async def _saber_txt(db, conv: WaConversacion, hasta: datetime | None = None) ->
     if conv.canal != "whatsapp" or CFG.get().get("saber") is False:
         return ""
     # al practicar sobre un momento pasado no puede usar lo que se aprendió de ESE mismo chat
-    sabido = [h for h in await _saber(db) if hasta is None or h.get("c") != str(conv.id)][-150:]
+    sabido = [
+        h
+        for h in await _saber(db)
+        if (hasta is None or h.get("c") != str(conv.id)) and not _contradice_a_diego(h["h"])
+    ][-150:]
     if not sabido:
         return ""
     return (
@@ -1796,7 +1832,10 @@ async def _dichos_hoy(db, ref: datetime) -> list[tuple[datetime, str]]:
 
 
 def _pizarra_txt(p: dict) -> str:
-    d = p.get("d") or {}
+    d = dict(p.get("d") or {})
+    d["precios"] = [x for x in d.get("precios") or [] if not _contradice_a_diego(x)]
+    if d.get("peluqueria"):
+        d["peluqueria"] = _PRECIO.sub("(precio con foto)", d["peluqueria"])
     lineas = [
         f"- Horario de hoy: {d['horario']}" if d.get("horario") else "",
         f"- Baño y peluquería: {d['peluqueria']}" if d.get("peluqueria") else "",
@@ -1883,7 +1922,11 @@ async def _resumir_pizarra(dichos: list[tuple[datetime, str]], ahora: datetime) 
     )
     r = await _cliente_claude().messages.create(
         model=MODELO,
-        max_tokens=3000,  # sin pensar: es sacar datos de un texto corto
+        # El modelo piensa por su cuenta y eso cuenta en el tope: con 3.000 el JSON llegaba cortado
+        # los días largos (28-dic-2026). Sin pensar confundía lo de ayer con lo de hoy.
+        max_tokens=8000,
+        thinking={"type": "adaptive"},
+        output_config={"effort": "low"},
         system=PROMPT_PIZARRA.format(ahora=f"{_DIAS[ahora.weekday()]} {ahora:%d/%m/%Y %H:%M}"),
         messages=[{"role": "user", "content": cuerpo}],
     )
@@ -2303,6 +2346,41 @@ def presentaciones_cruzadas(respuesta: str, fuentes: list[str]) -> list[str]:
     return malos
 
 
+_BANO = re.compile(r"\bbañ(?!o (seco|sanitario))|peluquer", re.I)
+
+
+def precio_de_bano(respuesta: str, mensajes: list[dict]) -> list[str]:
+    """Diego, 28-dic-2026: el precio de baño o peluquería solo lo da la tienda viendo la foto.
+    Repetir un valor que la tienda ya le dio en este mismo chat sí se puede."""
+    dicho = montos(_texto_de(mensajes, "assistant"))
+    return [
+        f"{linea.strip()[:120]} (el precio de baño o peluquería no se da: pide una foto de la mascota)"
+        for linea in (respuesta or "").splitlines()
+        if _BANO.search(linea) and "domicilio" not in linea.lower() and montos(linea) - dicho
+    ]
+
+
+def _texto_de(mensajes: list[dict], rol: str) -> str:
+    return "\n".join(
+        x.get("text", "")
+        for m in mensajes
+        if m["role"] == rol and isinstance(m["content"], list)
+        for x in m["content"]
+        if isinstance(x, dict) and x.get("type") == "text"
+    )
+
+
+def falta_pedir_foto(respuesta: str, mensajes: list[dict]) -> bool:
+    """Preguntó cuánto vale el baño, no ha mandado foto y la respuesta no se la pide."""
+    pregunta = _texto_de(mensajes[-1:], "user")
+    return bool(
+        _BANO.search(pregunta)
+        and re.search(r"cu[aá]nto|precio|valor|\bvale|cuesta|costo", pregunta, re.I)
+        and "[Foto" not in _texto_de(mensajes, "user")
+        and not re.search(r"\bfoto", respuesta, re.I)
+    )
+
+
 def _pedido_reciente(conv: WaConversacion) -> bool:
     at = (conv.datos or {}).get("ultimo_pedido_at")
     try:
@@ -2360,6 +2438,7 @@ async def responder(
     if not mensajes or mensajes[-1]["role"] != "user":
         return None
     web = conv.canal != "whatsapp"
+    del_chat = list(mensajes)  # el chat tal cual, sin lo que se agrega en las vueltas
     cfg = CFG.get()
     sistema = [
         {"type": "text", "text": _prompt_web() if web else cfg.get("prompt") or PROMPT},
@@ -2454,6 +2533,7 @@ async def responder(
             respuesta_txt = "\n\n".join(b.text for b in r.content if b.type == "text").strip()
             sueltos = montos_sin_respaldo(respuesta_txt, fuentes)
             cruzados = presentaciones_cruzadas(respuesta_txt, fuentes)
+            cruzados += precio_de_bano(respuesta_txt, del_chat)
             # Decir que el pedido o la cita quedaron hechos sin haberlos creado es prometer lo que no existe.
             if (
                 _DICE_PEDIDO_HECHO.search(respuesta_txt)
@@ -2580,6 +2660,9 @@ async def responder(
                 t, "El agente no logró armar una respuesta para este chat. Míralo."
             )
         respuesta_txt = "Dame un momento y ya te confirmo 💛"
+
+    if not web and falta_pedir_foto(respuesta_txt, del_chat):
+        respuesta_txt += "\n\nEnvíame una foto del peludito para poder darte el precio 🐾"
 
     # Prometió que el equipo le confirma pero no lo pasó: el cliente quedaría esperando a
     # nadie. Se pasa solo, con lo que el agente dijo.
@@ -2876,7 +2959,9 @@ NO se activa si: trae precios, existencias, fechas u horas escritas en la regla 
 
 REGLAS FIJAS (mandan siempre):
 - Precios, existencias y productos salen solo del catálogo. Nunca inventar.
-- Nunca decir "agotado": se ofrece por encargo.
+- Nunca decir "agotado" ni prometer cuándo llega: "te confirmo cuándo nos llega" y se pasa a Diego.
+- Precio de baño o peluquería: nunca se da un valor; se pide una foto de la mascota y se pasa a Diego.
+- Domicilio gratis desde $30.000.
 - Primera persona, nunca "el equipo": "déjame lo reviso y ya te confirmo".
 - Salud: al veterinario; urgencia: ir ya. Vacunación: se pasa a Diego.
 

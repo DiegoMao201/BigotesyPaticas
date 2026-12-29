@@ -1292,8 +1292,8 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-        <Dato t="Resolvió como Angela" v={de100((e.igual ?? 0) + (e.parecida ?? 0))} sub={`de cada 100, en ${data.comparadas} respuestas comparables`} />
-        <Dato t="Pidió ayuda y hacía falta" v={de100(e.paso_bien ?? 0)} sub="de cada 100: solo ella lo sabía (estante, agenda) y el agente no inventó" />
+        <Dato t="Manejó bien el chat" v={de100((e.igual ?? 0) + (e.parecida ?? 0) + (e.paso_bien ?? 0))}
+          sub={`de cada 100 (${data.comparadas} respuestas): ${de100((e.igual ?? 0) + (e.parecida ?? 0))} las resolvió como Angela y ${de100(e.paso_bien ?? 0)} se las pasó porque solo ella lo sabía`} />
         <Dato t="Contestó otra cosa" v={de100(e.distinta ?? 0)} sub={`de cada 100: esto es lo que hay que bajar · ${e.no_comparable ?? 0} no cuentan (sticker, recibo, chat personal)`} />
         <Dato t="Habría hecho daño" v={String(data.errores)} alerta={data.errores > 0} sub="dato falso, producto equivocado o promesa que no se cumple" />
         <Dato t="Nadie alcanzó a contestar" v={String(e.sin_respuesta ?? 0)} sub="ahí el agente sí habría respondido" />
@@ -1307,19 +1307,22 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
             <p className="text-xs text-gray-500 mb-3">
               Siempre los mismos {u.medibles} momentos reales, contestados con lo que el agente sabe ese día y comparados con lo que contestó Angela.
               Las preguntas no cambian, pero el agente no contesta idéntico dos veces: una diferencia de menos de 10 puntos entre dos barras
-              no significa nada (el juez tampoco califica idéntico dos veces). No puede llegar a 100: parte de lo que Angela contesta solo lo sabe quien está en la tienda. Lo que cuenta es la tendencia de varios días.
+              no significa nada (el juez tampoco califica idéntico dos veces). La barra completa es lo que manejó bien; la parte oscura,
+              lo que resolvió como Angela; la clara, lo que le pasó porque solo ella lo sabía. Desde el 28 de diciembre pedir la foto para el
+              precio del baño y confirmar cuándo llega un producto cuentan como bien manejados: no compares esas barras con las de antes.
             </p>
             <div className="flex items-end gap-1.5 h-32">
               {data.examen.map((x) => (
-                <div key={x.fecha} className="flex-1 h-full flex flex-col items-center justify-end gap-1" title={`${x.fecha.slice(0, 10)}: contesta lo mismo en ${x.copia ?? '—'}% · habría hecho daño en ${x.errores}`}>
-                  <span className="text-[10px] text-gray-500">{x.copia ?? '—'}%</span>
-                  <div className="w-full bg-[#187f77] rounded-t" style={{ height: `${Math.max(3, (x.copia ?? 0) * 0.7)}%` }} />
+                <div key={x.fecha} className="flex-1 h-full flex flex-col items-center justify-end gap-1" title={`${x.fecha.slice(0, 10)}: manejó bien ${x.acierto ?? '—'}% (resolvió como Angela ${x.copia ?? '—'}%) · habría hecho daño en ${x.errores}`}>
+                  <span className="text-[10px] text-gray-500">{x.acierto ?? x.copia ?? '—'}%</span>
+                  <div className="w-full bg-[#187f77]/40 rounded-t" style={{ height: `${Math.max(0, ((x.acierto ?? 0) - (x.copia ?? 0)) * 0.7)}%` }} />
+                  <div className="w-full bg-[#187f77] -mt-1" style={{ height: `${Math.max(3, (x.copia ?? 0) * 0.7)}%` }} />
                   <span className="text-[10px] text-gray-400">{x.fecha.slice(8, 10)} · {x.fecha.slice(11, 16)}</span>
                 </div>
               ))}
             </div>
             <p className="text-xs text-gray-600 mt-3">
-              Última vez: contesta lo mismo que ella en <b>{u.copia ?? '—'}%</b>{u.copia_min != null && u.copia_max != null ? ` (entre ${u.copia_min}% y ${u.copia_max}% en ${u.corridas} corridas)` : ''} · acierta (contando lo que pasó bien) en <b>{u.acierto ?? '—'}%</b> · habría hecho daño en <b>{u.errores}</b>.
+              Última vez: manejó bien <b>{u.acierto ?? '—'}%</b> · de eso, resolvió como ella <b>{u.copia ?? '—'}%</b>{u.copia_min != null && u.copia_max != null ? ` (entre ${u.copia_min}% y ${u.copia_max}% en ${u.corridas} corridas)` : ''} · habría hecho daño en <b>{u.errores}</b>.
               Su voz: escribe mensajes de <b>{u.largo_agente}</b> caracteres (Angela, <b>{u.largo_ella}</b>) y usa emojis en <b>{u.emojis_agente ?? '—'}%</b> (Angela, <b>{u.emojis_ella ?? '—'}%</b>).
             </p>
           </div>
@@ -1331,9 +1334,10 @@ function Sombra({ onAbrir }: { onAbrir: (id: string) => void }) {
           <p className="text-xs text-gray-500 mb-2">Reglas que aprendió sola y ya aplica: <b>{data.reglas_solas}</b></p>
           <div className="flex items-end gap-1.5 h-32">
             {data.por_dia.map((d) => (
-              <div key={d.dia} className="flex-1 h-full flex flex-col items-center justify-end gap-1" title={`${d.dia}: ${d.parecido ?? '—'}% en ${d.comparadas} respuestas`}>
-                <span className="text-[10px] text-gray-500">{d.parecido ?? '—'}%</span>
-                <div className="w-full bg-[#187f77]/70 rounded-t" style={{ height: `${Math.max(3, (d.parecido ?? 0) * 0.7)}%` }} />
+              <div key={d.dia} className="flex-1 h-full flex flex-col items-center justify-end gap-1" title={`${d.dia}: manejó bien ${d.bien ?? '—'}% (resolvió como Angela ${d.parecido ?? '—'}%) en ${d.comparadas} respuestas`}>
+                <span className="text-[10px] text-gray-500">{d.bien ?? '—'}%</span>
+                <div className="w-full bg-[#187f77]/40 rounded-t" style={{ height: `${Math.max(0, ((d.bien ?? 0) - (d.parecido ?? 0)) * 0.7)}%` }} />
+                <div className="w-full bg-[#187f77] -mt-1" style={{ height: `${Math.max(3, (d.parecido ?? 0) * 0.7)}%` }} />
                 <span className="text-[10px] text-gray-400">{d.dia.slice(8)}</span>
               </div>
             ))}
