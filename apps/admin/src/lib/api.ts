@@ -440,11 +440,17 @@ export const sales = {
     api<{ ok: boolean; order_number: string; payment_status: string; balance_due: number }>(`/v1/sales/orders/${id}/cruce`, {
       method: 'POST', body: JSON.stringify({ es }),
     }),
-  cobrosBold: (dias: number) => api<CobrosBold>(`/v1/sales/cobros-bold?dias=${dias}`),
-  asignarCobroBold: (id: string, ventas: string[]) =>
-    api<{ ok: boolean; ventas: string[] }>(`/v1/sales/cobros-bold/${encodeURIComponent(id)}/asignar`, {
-      method: 'POST', body: JSON.stringify({ ventas }),
+  cobrosBold: (desde: string, hasta: string) =>
+    api<CobrosBold>(`/v1/sales/cobros-bold?desde=${desde}&hasta=${hasta}`),
+  ventasParaCobro: (cobro: string, q: string) =>
+    api<{ ventas: VentaSinPago[] }>(`/v1/sales/cobros-bold/ventas?${new URLSearchParams({ cobro, q })}`),
+  asignarCobroBold: (id: string, ventas: string[], opciones: { otros?: string[]; falta_facturar?: boolean } = {}) =>
+    api<{ ok: boolean; ventas: string[]; falta: number }>(`/v1/sales/cobros-bold/${encodeURIComponent(id)}/asignar`, {
+      method: 'POST', body: JSON.stringify({ ventas, ...opciones }),
     }),
+  /** "Esto no lleva venta", con el porqué. Nota vacía = vuelve a "por revisar". */
+  anotarCobroBold: (id: string, nota: string) =>
+    api<{ ok: boolean }>(`/v1/sales/cobros-bold/${encodeURIComponent(id)}/nota`, { method: 'POST', body: JSON.stringify({ nota }) }),
   quitarCobroBold: (id: string) =>
     api<{ ok: boolean; ventas: string[] }>(`/v1/sales/cobros-bold/${encodeURIComponent(id)}/quitar`, { method: 'POST' }),
   /** Corrige a quién pertenece una venta ya registrada, sin anularla. */
@@ -3159,6 +3165,20 @@ export const whatsapp = {
 };
 
 /** Un pago que entró por Bold y la venta a la que pertenece. */
+export interface VentaSinPago {
+  id: string;
+  order_number: string;
+  cliente: string | null;
+  valor: number;
+  fecha: string;
+  metodo: string | null;
+}
+export interface PistaBold {
+  tipo: 'titular' | 'persona' | 'whatsapp' | 'venta' | 'anulada' | 'hermano' | 'sin_factura' | 'datafono';
+  texto: string;
+  detalle: string | null;
+  tel?: string;
+}
 export interface CobroBold {
   id: string;
   fecha: string;
@@ -3166,22 +3186,40 @@ export interface CobroBold {
   medio: string;
   datafono: boolean;
   cliente: string | null;
-  estado: 'cruzado' | 'posible' | 'sin_venta' | 'anulado';
+  correo: string | null;
+  aprobacion: string | null;
+  cuotas: number | null;
+  estado: 'cruzado' | 'incompleto' | 'posible' | 'sin_venta' | 'revisado' | 'anulado';
+  nota: string | null;
   ventas: { id: string; order_number: string; cliente: string | null; total: number }[];
   motivo: string | null;
   corrigio: string | null;
   cobro_venta: boolean;
   extra: number;
+  /** Se cobró y no se facturó. */
+  falta: number;
   por: string | null;
   deshacer: boolean;
-  candidatas: { id: string; order_number: string; cliente: string | null; valor: number; fecha: string; metodo: string | null }[];
+  investigacion: {
+    tipo: 'venta' | 'dos_pagos' | 'incompleta' | 'sin_facturar' | 'anulada' | 'procesado' | 'revisar' | 'sin_pistas';
+    conclusion: string;
+    confianza: 'alta' | 'media' | 'baja';
+    falta: number;
+    venta_id: string | null;
+    otros: string[];
+    persona: { nombre: string; tel: string } | null;
+    pistas: PistaBold[];
+    productos: { nombre: string; precio: number; por: string }[];
+  } | null;
 }
 export interface CobrosBold {
   items: CobroBold[];
+  ventas_sin_cobro: VentaSinPago[];
   total: number;
   cruzados: number;
   corregidas: number;
   por_revisar: number;
   monto_por_revisar: number;
+  sin_facturar: number;
   extra: number;
 }

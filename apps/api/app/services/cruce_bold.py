@@ -31,6 +31,7 @@ from app.models.sales import Order, Payment
 from app.services.pagos_correo import BOGOTA
 
 DIAS = 120
+DIAS_LISTA = 200  # hasta dónde se puede mirar hacia atrás en la pantalla
 CONCEPTO_RECARGO = "Recargo de datáfono"
 CONCEPTO_EXTRA = "Excedente de pago"
 RECARGO = 0.055  # lo más que se ha cobrado de más por pagar con tarjeta
@@ -174,6 +175,15 @@ def decidir(cobros: list[Cobro], ventas: list[VentaB]) -> list[CruceB]:
         con,
     )
 
+    # Dice Tarjeta, no tiene cobro y el valor es idéntico, aunque se registrara al otro día
+    fase(
+        lambda c, v: (
+            c.datafono and v.en_bold and c.monto == v.monto and dif(c, v) <= timedelta(hours=24)
+        ),
+        True,
+        "Mismo valor en el datáfono, registrada otro día",
+    )
+
     # Con duda: se propone y decide una persona
     fase(lambda c, v: dia(c, v) and c.monto == v.monto, False, "mismo valor, pero a otra hora")
     fase(
@@ -224,6 +234,17 @@ def describir(d: dict) -> tuple[bool, str, str]:
     )
 
 
+def huella(d: dict) -> str | None:
+    """Identifica la tarjeta entre cobros (6 primeros + 4 últimos). No sale de la API."""
+    pan = str((d.get("card") or {}).get("masked_pan") or "")
+    return pan if len(re.sub(r"\D", "", pan)) == 10 else None
+
+
+def correo_pagador(d: dict) -> str | None:
+    c = str(d.get("payer_email") or "")
+    return c if "@" in c and "XXX" not in c.upper() else None
+
+
 def _local(d: datetime) -> datetime:
     return d.astimezone(BOGOTA).replace(tzinfo=None) if d.tzinfo else d
 
@@ -240,7 +261,7 @@ async def cobros(db, dias: int = DIAS) -> list[dict]:
         await db.execute(
             text("""
         SELECT e.bold_payment_id AS id, e.amount AS monto, e.received_at, e.raw_payload->'data' AS d,
-               p.id AS pedido, p.sales_order_id AS venta, p.customer_id, p.origen, c.phone, c.full_name,
+               p.id AS pedido, p.sales_order_id AS venta, p.workflow_status AS paso, p.customer_id, p.origen, c.phone, c.full_name,
                EXISTS (SELECT 1 FROM portal.payment_events a WHERE a.signature_valid
                          AND a.event_type = 'VOID_APPROVED'
                          AND a.raw_payload->'data'->>'payment_id' = e.bold_payment_id) AS anulado
@@ -273,6 +294,14 @@ async def cobros(db, dias: int = DIAS) -> list[dict]:
                 "pedido": f.pedido,
                 "venta": f.venta,
                 "cliente": f.full_name,
+                "cliente_id": str(f.customer_id) if f.customer_id else None,
+                "tel": f.phone,
+                "procesado": f.paso == "delivered" and f.venta is None,
+                "tarjeta": huella(f.d or {}),
+                "titular": ((f.d or {}).get("card") or {}).get("cardholder_name"),
+                "aprobacion": (f.d or {}).get("approval_number"),
+                "cuotas": ((f.d or {}).get("card") or {}).get("installments"),
+                "correo": correo_pagador(f.d or {}),
                 "anulado": f.anulado,
             }
         )
@@ -281,7 +310,7 @@ async def cobros(db, dias: int = DIAS) -> list[dict]:
         await db.execute(
             text("""
         SELECT DISTINCT ON (m.referencia) m.referencia AS id, m.monto, m.fecha, m.descripcion,
-               p.id AS pedido, p.sales_order_id AS venta, p.customer_id, p.origen, c.phone, c.full_name
+               p.id AS pedido, p.sales_order_id AS venta, p.workflow_status AS paso, p.customer_id, p.origen, c.phone, c.full_name
         FROM finance.movimientos_correo m
         LEFT JOIN portal.portal_orders p ON p.bold_payment_id = m.referencia
         LEFT JOIN crm.customers c ON c.id = p.customer_id
@@ -307,9 +336,25 @@ async def cobros(db, dias: int = DIAS) -> list[dict]:
                 "pedido": f.pedido,
                 "venta": f.venta,
                 "cliente": f.full_name,
+                "cliente_id": str(f.customer_id) if f.customer_id else None,
+                "tel": f.phone,
+                "procesado": f.paso == "delivered" and f.venta is None,
+                "tarjeta": None,
+                "titular": None,
+                "aprobacion": None,
+                "cuotas": None,
+                "correo": None,
                 "anulado": False,
             }
         )
+    revisados = {
+        f.bold_payment_id: f.nota
+        for f in (
+            await db.execute(text("SELECT bold_payment_id, nota FROM portal.cobros_revisados"))
+        ).all()
+    }
+    for r in res:
+        r["nota"] = revisados.get(r["cobro"].id)
     return sorted(res, key=lambda r: r["cobro"].cuando, reverse=True)
 
 
@@ -319,12 +364,13 @@ async def amarrados(db) -> dict[str, list]:
     for f in (
         await db.execute(
             text("""
-        SELECT o.id, o.order_number, o.grand_total, o.metadata->'bold' AS b, c.full_name
+        SELECT o.id, o.order_number, o.grand_total, o.occurred_at, o.metadata->'bold' AS b, c.full_name
         FROM sales.orders o LEFT JOIN crm.customers c ON c.id = o.customer_id
         WHERE o.metadata->'bold'->>'id' IS NOT NULL AND o.status NOT IN ('cancelled', 'refunded')""")
         )
     ).all():
-        res.setdefault(f.b["id"], []).append(f)
+        for cid in (f.b["id"], *(f.b.get("otros") or [])):
+            res.setdefault(cid, []).append(f)
     return res
 
 
@@ -370,8 +416,20 @@ async def ventas_libres(db, dias: int = DIAS) -> list[VentaB]:
     ]
 
 
-async def aplicar(db, o: Order, c: Cobro, motivo: str, por: str, extra: int, pedido=None) -> None:
-    """Deja el cobro anotado en la venta y la corrige si hace falta. `o` viene con FOR UPDATE."""
+async def aplicar(
+    db,
+    o: Order,
+    c: Cobro,
+    motivo: str,
+    por: str,
+    extra: int,
+    pedido=None,
+    falta: int = 0,
+    otros: list[str] | None = None,
+) -> None:
+    """Deja el cobro anotado en la venta y la corrige si hace falta. `o` viene con FOR UPDATE.
+    `falta`: lo que se cobró y no se facturó. No es ingreso adicional: es una venta por hacer.
+    `otros`: más cobros que pagaron esta misma venta (`c.monto` ya los trae sumados)."""
     pagos = list((await db.execute(select(Payment).where(Payment.order_id == o.id))).scalars())
     saldo = Decimal(str(o.balance_due or 0))
     antes: dict = {"metodo": o.payment_method}
@@ -444,6 +502,8 @@ async def aplicar(db, o: Order, c: Cobro, motivo: str, por: str, extra: int, ped
         "corrigio": corrigio,
         "cobro": saldo > 0,
         "extra": max(extra, 0),
+        "falta": max(falta, 0),
+        "otros": otros or [],
         "por": por,
         "cruzado_en": datetime.now(UTC).isoformat(),
         "antes": antes,
@@ -507,7 +567,7 @@ async def pasada(db) -> dict:
     libres = [
         r["cobro"]
         for r in todos.values()
-        if not r["venta"] and not r["anulado"] and r["cobro"].id not in firmes
+        if not r["venta"] and not r["anulado"] and not r["nota"] and r["cobro"].id not in firmes
     ]
     res = {"amarradas": 0, "pagadas": 0, "corregidas": 0, "posibles": 0, "adicional": 0}
     propuestas: dict = {}
