@@ -139,6 +139,11 @@ def create_app() -> FastAPI:
 
         app.state.tarea_retencion = asyncio.create_task(retencion_chat.bucle())
 
+        # Clientes del admin → Google Contactos → celular y WhatsApp (28-dic-2026).
+        from app.services import google_contactos
+
+        app.state.tarea_contactos = asyncio.create_task(google_contactos.bucle())
+
         if bold.esta_configurado():
             app.state.tarea_conciliacion = asyncio.create_task(bucle_conciliacion())
         else:
@@ -146,7 +151,12 @@ def create_app() -> FastAPI:
 
     @app.on_event("shutdown")
     async def _shutdown() -> None:
-        for nombre in ("tarea_conciliacion", "tarea_pendientes", "tarea_retencion"):
+        for nombre in (
+            "tarea_conciliacion",
+            "tarea_pendientes",
+            "tarea_retencion",
+            "tarea_contactos",
+        ):
             tarea = getattr(app.state, nombre, None)
             if tarea is not None:
                 tarea.cancel()

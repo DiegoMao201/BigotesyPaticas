@@ -1,4 +1,5 @@
-"""Lee los contactos exportados del celular (.vcf) o de Google Contactos (.csv)."""
+"""Lee los contactos exportados del celular (.vcf) o de Google Contactos (.csv) y arma el nombre
+con que se guarda a un cliente: «Nombre cédula dirección (apodo)»."""
 
 from __future__ import annotations
 
@@ -6,6 +7,7 @@ import csv
 import io
 import quopri
 import re
+import unicodedata
 
 
 def telefono(crudo: str) -> str | None:
@@ -60,3 +62,47 @@ def leer(crudo: bytes) -> dict[str, str]:
     """{teléfono: nombre guardado}"""
     t = crudo.decode("utf-8-sig", "replace")
     return _vcf(t) if "BEGIN:VCARD" in t.upper() else _csv(t)
+
+
+def cedula(doc: str | None) -> str:
+    """La cédula si parece de verdad ('' para 1111, 123456 o un correo)."""
+    d = (doc or "").strip()
+    return d if re.fullmatch(r"\d{6,10}", d) and d not in "1234567890" and len(set(d)) > 2 else ""
+
+
+def _plano(s: str) -> str:
+    s = unicodedata.normalize("NFD", s.lower()).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9 ]", " ", s)
+
+
+def partes_nombre(
+    nombre: str, doc: str | None, direccion: str | None, actual: str = ""
+) -> tuple[str, str]:
+    """(nombre + cédula, dirección). El apodo útil que ya tenía («Kelly Peluqueria») se conserva."""
+    n = " ".join(
+        w.capitalize() if len(w) > 1 and w[1:] == w[1:].upper() else w[:1].upper() + w[1:]
+        for w in nombre.split()
+    )
+    d = " ".join((direccion or "").split())[:80].strip(" *-")
+    if (
+        actual
+        and not re.search(r"\d{6,}", actual)
+        and not _plano(actual).startswith(_plano(nombre).strip())
+        and set(_plano(actual).split()) - set(_plano(n).split())
+    ):
+        d = f"{d} ({actual})".strip()
+    return f"{n} {cedula(doc)}".strip(), d
+
+
+def otra_cedula(actual: str, doc: str | None) -> bool:
+    """El contacto trae una cédula distinta de la del sistema: no se toca, lo revisa Diego."""
+    m = re.search(r"(?<!\d)\d{7,10}(?!\d)", actual)
+    return bool(m and cedula(doc) and m[0] != cedula(doc))
+
+
+def completo(actual: str, doc: str | None, direccion: str | None) -> bool:
+    """Ya tiene la cédula y algo de dirección, aunque esté escrito a la manera de Angela."""
+    _, sep, resto = re.sub(r"\d{6,10}", "\0", actual, count=1).partition("\0")
+    return (not cedula(doc) or cedula(doc) in actual) and (
+        not (direccion or "").strip() or bool(sep and len(resto.strip()) > 4)
+    )
