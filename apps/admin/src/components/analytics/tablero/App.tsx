@@ -32,7 +32,7 @@ export function AppTab({ data }: { data: TbApp }) {
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi label="Personas que abrieron la app" valor={num(k.personas_app.valor)} delta={k.personas_app.delta_pct} nota="con su cuenta, en el período" />
-        <Kpi label="Veces que se abrió la app" valor={num(k.aperturas_app.valor)} delta={k.aperturas_app.delta_pct} nota={`${num(k.pantallas_por_apertura, 1)} pantallas por apertura`} />
+        <Kpi label="Veces que se abrió la app" valor={num(k.aperturas_app.valor)} delta={k.aperturas_app.delta_pct} nota={k.pantallas_por_apertura === null ? undefined : `${num(k.pantallas_por_apertura, 1)} pantallas por apertura`} />
         <Kpi label="Hicieron pedido desde la app" valor={num(e.compraron)} nota={`de ${num(e.abrieron)} que la abrieron`} />
         <Kpi label="Agendaron cita desde la app" valor={num(e.agendaron)} nota={`de ${num(e.abrieron)} que la abrieron`} />
       </div>

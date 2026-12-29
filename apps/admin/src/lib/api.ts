@@ -1665,7 +1665,7 @@ export interface TbApp {
   periodo: TbPeriodo;
   registro_desde: string;
   lectura: string;
-  kpis: { personas_app: TbKpi; personas: TbKpi; aperturas_app: TbKpi; pantallas_por_apertura: number };
+  kpis: { personas_app: TbKpi; personas: TbKpi; aperturas_app: TbKpi; pantallas_por_apertura: number | null };
   prueba: { meta: number; dias: number; con_app_14: number; primera_apertura: string | null };
   embudo: { abrieron: number; compraron: number; agendaron: number };
   serie: { dia: string; app: number; pwa: number; web: number }[];
