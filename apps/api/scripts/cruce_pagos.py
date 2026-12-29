@@ -40,7 +40,12 @@ async def main() -> None:
         r = await pasada(db)
         await db.commit()
         await contar_a_google(db)
-    if r["pagadas"] or r["confirmadas"] or any(r["bold"][k] for k in ("pagadas", "corregidas")):
+    if (
+        r["pagadas"]
+        or r["confirmadas"]
+        or r["corregidas"]
+        or any(r["bold"][k] for k in ("pagadas", "corregidas"))
+    ):
         logging.getLogger("cruce_pagos").info("pasada: %s", r)
 
 

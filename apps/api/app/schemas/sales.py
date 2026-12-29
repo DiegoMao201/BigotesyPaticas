@@ -118,4 +118,4 @@ class OrderOut(BaseModel):
     def cruce(self) -> dict | None:
         """El pago que el sistema encontró para esta venta (services/cruce_pagos.py)."""
         c = (self.metadata_ or {}).get("cruce")
-        return {k: v for k, v in c.items() if k != "claves"} if c else None
+        return {k: v for k, v in c.items() if k not in ("claves", "antes")} if c else None

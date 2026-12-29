@@ -532,6 +532,7 @@ export default function SalesPage() {
                       <div className="mt-1 text-[11px] font-semibold text-emerald-700 leading-tight">
                         ✓ {o.cruce.por === 'sistema' ? 'El sistema lo cruzó' : 'Cruce confirmado'}
                         <div className="font-normal">{FUENTE_CRUCE[o.cruce.fuente]}</div>
+                        {o.cruce.corrigio && <div className="font-normal">decía {o.cruce.corrigio}: corregida</div>}
                         {o.ingreso_adicional && <div>+{formatCurrency(o.ingreso_adicional.valor)} excedente</div>}
                       </div>
                     )}
@@ -588,6 +589,7 @@ export default function SalesPage() {
 function CruceDeVenta({ order, onListo }: { order: Order; onListo: () => void }) {
   const qc = useQueryClient();
   const c = order.cruce;
+  const anula = usePuede()('sales:refund');
   const mut = useMutation({
     mutationFn: (es: boolean) => sales.resolverCruce(order.id, es),
     onSuccess: (r, es) => {
@@ -613,6 +615,11 @@ function CruceDeVenta({ order, onListo }: { order: Order; onListo: () => void })
         <p className="mt-1 font-semibold">
           +{formatCurrency(order.ingreso_adicional.valor)} · {order.ingreso_adicional.concepto} (ingreso adicional en el margen de esta venta)
         </p>
+      )}
+      {pagada && c.corrigio && anula && (
+        <Button size="sm" variant="outline" className="mt-2" disabled={mut.isPending} onClick={() => mut.mutate(false)}>
+          No es: volver a {c.corrigio}
+        </Button>
       )}
       {!pagada && (c.sobra ?? 0) > 0 && (
         <p className="mt-1 text-xs">Si confirmas, los {formatCurrency(c.sobra ?? 0)} de más quedan como ingreso adicional de esta venta.</p>

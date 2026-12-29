@@ -345,6 +345,8 @@ export interface Order {
     motivo: string;
     por?: string;
     sobra?: number;
+    /** El medio que decía antes de que el sistema lo corrigiera. */
+    corrigio?: string;
   } | null;
   /** Cobro de Bold (datáfono o en línea) amarrado a esta venta. */
   bold?: {

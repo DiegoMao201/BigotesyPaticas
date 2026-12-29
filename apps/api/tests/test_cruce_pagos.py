@@ -13,6 +13,7 @@ from app.services.cruce_pagos import (
     decidir,
     fecha_de,
     leer_recibo,
+    mal_anotadas,
     mismo_nombre,
 )
 
@@ -147,3 +148,26 @@ def test_no_son_comprobantes_validos():
     assert leer_recibo("a", "1", ahora, "Foto de un bulto de comida, $ 68.000") is None
     assert leer_recibo("a", "1", ahora, "Comprobante: transferencia rechazada $ 68.000") is None
     assert leer_recibo("a", "1", ahora, "Comprobante Bold $192.000 Pedido BPX-20261201-aa") is None
+
+
+def test_efectivo_que_fue_transferencia():
+    ana, m = venta("Ana Ruiz", 50000), mov("ANA RUIZ PEREZ", 50000)
+    assert mal_anotadas([ana], [], [m], [], set()) == [(ana, m, None)]
+    # solo el valor no basta; con el comprobante de su chat, sí
+    otro = mov("PEDRO MORA", 50000)
+    assert mal_anotadas([ana], [], [otro], [], set()) == []
+    assert len(mal_anotadas([ana], [], [otro], [recibo("50.000")], set())) == 1
+    # esa transferencia ya explica otra venta, ya se usó, se descartó o es de otra semana
+    assert mal_anotadas([ana], [venta("Ana Ruiz", 50000)], [m], [], set()) == []
+    assert mal_anotadas([ana], [], [m], [], {m.clave}) == []
+    ana.rechazados = {m.clave}
+    assert mal_anotadas([ana], [], [m], [], set()) == []
+    lejos = mov("ANA RUIZ PEREZ", 50000, minutos=7 * 24 * 60)
+    assert mal_anotadas([venta("Ana Ruiz", 50000)], [], [lejos], [], set()) == []
+
+
+def test_efectivo_repetido_no_se_adivina():
+    m = mov("ANA RUIZ PEREZ", 50000)
+    a, b = venta("Ana Ruiz", 50000), venta("Ana Ruiz", 50000)
+    assert mal_anotadas([a, b], [], [m], [], set()) == []
+    assert mal_anotadas([a], [], [m, mov("ANA RUIZ PEREZ", 50000, 20, 2)], [], set()) == []

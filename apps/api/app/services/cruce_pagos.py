@@ -15,6 +15,7 @@ SE MARCA PAGADA SOLA únicamente con el valor EXACTO del saldo y además:
 - comprobante solo: a una cuenta nuestra, con fecha legible y no usado antes en otra venta.
 Si pagó un poco de más en los 3 días siguientes, también se marca y el sobrante queda como
 "Excedente de pago", ingreso adicional en el margen de esa venta.
+Una venta en Efectivo cuya transferencia sí llegó, con nombre o comprobante, se corrige sola.
 Todo lo demás (otro valor, otro nombre, dos ventas posibles) queda como `posible`: una propuesta
 en ámbar que Diego confirma o descarta. Un pago nunca se usa en dos ventas.
 
@@ -536,6 +537,43 @@ def decidir(
     return res
 
 
+def mal_anotadas(
+    efectivo: list[Venta],
+    otras: list[Venta],
+    movs: list[Mov],
+    recibos: list[Recibo],
+    usadas: set[str],
+) -> list[tuple[Venta, Mov, Recibo | None]]:
+    """Ventas anotadas en Efectivo que entraron por transferencia: mismo valor, esos días, y el
+    nombre del cliente en el banco o su comprobante en el chat. `otras` son las que ya dicen
+    Transferencia: su plata no puede explicar una de Efectivo. Parejas únicas o nada."""
+
+    def prueba(v: Venta, m: Mov) -> tuple[bool, Recibo | None]:
+        if (
+            m.monto != v.saldo
+            or m.clave in v.rechazados
+            or not timedelta(hours=-3) <= m.cuando - v.cuando <= timedelta(days=3)
+        ):
+            return False, None
+        r = _recibo_de(recibos, v.tel, m, usadas) if v.tel else None
+        suyo = any(mismo_nombre(n, m.quien) for n in v.nombres) or _palabras(m.quien) in [
+            _palabras(p) for p in v.pagadores
+        ]
+        return bool(suyo or r), r
+
+    pares = []
+    for m in movs:
+        if m.clave in usadas or any(prueba(o, m)[0] for o in otras):
+            continue
+        suyas = [(v, r) for v in efectivo for ok, r in [prueba(v, m)] if ok]
+        if len(suyas) == 1:
+            pares.append((suyas[0][0], m, suyas[0][1]))
+    veces: dict[uuid.UUID, int] = {}
+    for v, _, _ in pares:
+        veces[v.id] = veces.get(v.id, 0) + 1
+    return [p for p in pares if veces[p[0].id] == 1]
+
+
 # ───────────────────────── Base de datos ─────────────────────────
 
 
@@ -547,8 +585,10 @@ def _local(d: datetime) -> datetime:
     return d.astimezone(BOGOTA).replace(tzinfo=None) if d.tzinfo else d
 
 
-async def cargar(db) -> tuple[list[Venta], list[Mov], list[Recibo], list[Cobrada], set[str]]:
-    p = {"d": datetime.now(UTC) - timedelta(days=DIAS)}
+async def cargar(
+    db, dias: int = DIAS
+) -> tuple[list[Venta], list[Mov], list[Recibo], list[Cobrada], set[str]]:
+    p = {"d": datetime.now(UTC) - timedelta(days=dias)}
     filas = (
         await db.execute(
             text("""
@@ -750,6 +790,89 @@ async def _confirmar_con_banco(db, movs: list[Mov], usadas: set[str]) -> int:
     return n
 
 
+async def corregir_metodos(db) -> int:
+    """Lo que quedó en Efectivo pero el banco dice que fue transferencia, se corrige."""
+    from app.services.cruce_bold import DIAS as DIAS_ATRAS
+
+    _, movs, recibos, _, usadas = await cargar(db, DIAS_ATRAS)
+    # Un pago ya propuesto para una venta por cobrar espera a que Diego decida
+    for claves in (
+        await db.execute(
+            select(Order.metadata_["cruce"]["claves"]).where(
+                Order.metadata_["cruce"]["estado"].astext == "posible"
+            )
+        )
+    ).scalars():
+        usadas.update(claves or [])
+    efectivo, otras = [], []
+    for f in (
+        await db.execute(
+            text("""
+        SELECT o.id, o.order_number, o.grand_total, o.occurred_at, o.customer_id, o.payment_method,
+               o.metadata->'cruces_descartados' AS no, c.full_name, c.phone,
+               (SELECT count(*) FROM sales.payments p WHERE p.order_id = o.id) AS pagos,
+               (SELECT array_agg(w.nombre_perfil) FROM wa.conversaciones w
+                 WHERE w.canal = 'whatsapp' AND w.nombre_perfil IS NOT NULL
+                   AND length(regexp_replace(coalesce(c.phone, ''), '\\D', '', 'g')) >= 10
+                   AND right(w.telefono, 10) = right(regexp_replace(c.phone, '\\D', '', 'g'), 10)) AS perfiles
+        FROM sales.orders o JOIN crm.customers c ON c.id = o.customer_id
+        WHERE o.occurred_at >= :d AND o.status NOT IN ('cancelled', 'refunded')
+          AND o.balance_due <= 0 AND o.grand_total >= 1
+          AND coalesce(o.metadata->'cruce'->>'estado', '') <> 'pagada'
+          AND coalesce(o.metadata->'bold'->>'estado', '') <> 'cruzado'"""),
+            {"d": datetime.now(UTC) - timedelta(days=DIAS_ATRAS)},
+        )
+    ).all():
+        v = Venta(
+            f.id,
+            f.order_number,
+            str(f.customer_id),
+            [n for n in (f.full_name, *(f.perfiles or [])) if n],
+            _tel(f.phone),
+            round(f.grand_total),
+            _local(f.occurred_at),
+            set(f.no or []),
+        )
+        if f.payment_method == "Efectivo" and f.pagos == 1:
+            efectivo.append(v)
+        elif f.payment_method in ("Transferencia", "Nequi"):
+            otras.append(v)
+    n = 0
+    for v, m, r in mal_anotadas(efectivo, otras, movs, recibos, usadas):
+        o = (await db.execute(select(Order).where(Order.id == v.id).with_for_update())).scalar_one()
+        pagos = list((await db.execute(select(Payment).where(Payment.order_id == v.id))).scalars())
+        if (
+            o.status in ("cancelled", "refunded")
+            or len(pagos) != 1
+            or pagos[0].method != "Efectivo"
+        ):
+            continue  # la cambiaron en este instante
+        p = pagos[0]
+        metodo = "Nequi" if m.fuente == "Nequi" else "Transferencia"
+        o.metadata_ = {
+            **(o.metadata_ or {}),
+            "cruce": {
+                "estado": "pagada",
+                "fuente": "banco+whatsapp" if r else "banco",
+                "claves": [m.clave] + (r.claves if r else []),
+                "monto": m.monto,
+                "fecha": m.cuando.isoformat(timespec="minutes"),
+                "quien": m.quien,
+                "metodo": metodo,
+                "motivo": "Decía Efectivo y el banco avisó la transferencia",
+                "corrigio": "Efectivo",
+                "antes": {"pago": str(p.id), "referencia": p.reference},
+                "por": "sistema",
+                "cruzado_en": datetime.now(UTC).isoformat(),
+            },
+        }
+        p.method = o.payment_method = metodo
+        p.reference = p.reference or m.clave
+        p.updated_by = o.updated_by = "sistema"
+        n += 1
+    return n
+
+
 async def pasada(db) -> dict:
     """Una vuelta completa. Idempotente; quien llama hace commit."""
     # Una sola a la vez, aunque coincida con el arranque de otro contenedor
@@ -775,5 +898,7 @@ async def pasada(db) -> dict:
         res["posibles"] += c is not None
         if nueva != antes:
             o.metadata_ = {**(o.metadata_ or {}), "cruce": nueva}
+    await db.flush()
+    res["corregidas"] = await corregir_metodos(db)
     await db.flush()
     return {**res, "bold": bold}
