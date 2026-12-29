@@ -5,10 +5,10 @@ from __future__ import annotations
 import asyncio
 import uuid
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import text
 
-from app.deps import DBSession
+from app.deps import DBSession, interno_o_permiso
 from app.services.seo_notifications import notify_indexnow
 
 router = APIRouter(prefix="/blog", tags=["blog"])
@@ -138,9 +138,13 @@ async def get_post(slug: str, db: DBSession) -> dict:
     }
 
 
-@router.post("/posts", include_in_schema=False)
+@router.post(
+    "/posts",
+    include_in_schema=False,
+    dependencies=[Depends(interno_o_permiso("catalog:write"))],
+)
 async def create_post(payload: dict, db: DBSession) -> dict:
-    """Endpoint interno para el script de generación. Sin auth (solo accesible desde la red)."""
+    """Endpoint interno para el script de generación. Solo desde el propio servidor o con permiso."""
     post_id = uuid.uuid4()
     await db.execute(
         text("""
@@ -212,7 +216,11 @@ async def create_post(payload: dict, db: DBSession) -> dict:
     return {"id": str(post_id), "slug": slug, "seccion": seccion, "ok": True}
 
 
-@router.post("/posts/{slug}/publicar", include_in_schema=False)
+@router.post(
+    "/posts/{slug}/publicar",
+    include_in_schema=False,
+    dependencies=[Depends(interno_o_permiso("catalog:write"))],
+)
 async def publicar_post(slug: str, db: DBSession) -> dict:
     """Saca del borrador una landing y avisa a los buscadores.
 

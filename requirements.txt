@@ -1,20 +1,11 @@
 # =============================================================================
-# Producción — Streamlit legacy
-# Versiones pineadas para evitar regresiones por upgrades automáticos.
-# Removido: twilio (no se usa en el código actual).
+# Paquete `bp_common` y los scripts de esta raíz. La API tiene su propia lista en
+# apps/api/requirements.txt. La app vieja de Streamlit ya no existe (28-dic-2026).
 # =============================================================================
 
-streamlit==1.39.0
 pandas==2.2.3
 numpy==2.1.3
 gspread==6.1.4
 google-auth==2.35.0
 pytz==2024.2
-jinja2==3.1.4
-weasyprint==62.3
-reportlab==4.2.5
-xlsxwriter==3.2.0
 openpyxl==3.1.5
-plotly==5.24.1
-matplotlib==3.9.2
-

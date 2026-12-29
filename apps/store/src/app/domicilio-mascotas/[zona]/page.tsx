@@ -25,8 +25,8 @@ export function generateStaticParams() {
   return ZONAS.map((z) => ({ zona: z.slug }));
 }
 
-export function generateMetadata({ params }: { params: { zona: string } }): Metadata {
-  const z = zonaPorSlug(params.zona);
+export async function generateMetadata({ params }: { params: Promise<{ zona: string }> }): Promise<Metadata> {
+  const z = zonaPorSlug((await params).zona);
   if (!z) return {};
   const url = `${BASE}/domicilio-mascotas/${z.slug}`;
   const titulo = `Tienda de Mascotas con Domicilio en ${z.nombre}, ${z.ciudad}`;
@@ -62,8 +62,8 @@ const CATEGORIAS = [
   { slug: 'snacks', emoji: '🦴', label: 'Premios y golosinas' },
 ];
 
-export default function ZonaPage({ params }: { params: { zona: string } }) {
-  const z = zonaPorSlug(params.zona);
+export default async function ZonaPage({ params }: { params: Promise<{ zona: string }> }) {
+  const z = zonaPorSlug((await params).zona);
   if (!z) notFound();
 
   const url = `${BASE}/domicilio-mascotas/${z.slug}`;

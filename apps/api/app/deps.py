@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextvars import ContextVar
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -60,6 +60,31 @@ def require_permission(*permissions: str):
                 detail=f"Permiso requerido: {' o '.join(permissions)}",
             )
         return user
+
+    return _check
+
+
+def interno_o_permiso(*permissions: str):
+    """Para lo que escriben los scripts del propio contenedor (`http://localhost:8000`).
+
+    Todo lo que llega de afuera pasa por el proxy: trae otra IP y `X-Forwarded-For`. Eso
+    exige sesión con permiso. Hasta el 28-dic-2026 publicar en el blog estaba abierto.
+    """
+    con_permiso = require_permission(*permissions)
+
+    async def _check(
+        request: Request,
+        token: Annotated[str | None, Depends(oauth2_scheme)],
+        db: Annotated[AsyncSession, Depends(get_db)],
+    ) -> None:
+        h = request.headers
+        if (
+            request.client
+            and request.client.host in ("127.0.0.1", "::1")
+            and not any(x in h for x in ("x-forwarded-for", "x-real-ip", "forwarded", "cf-ray"))
+        ):
+            return
+        await con_permiso(await get_current_user(token, db))
 
     return _check
 

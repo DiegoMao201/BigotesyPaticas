@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import uuid
 from datetime import date, datetime
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import APIRouter, File, HTTPException, Response, UploadFile, status
-from pydantic import BaseModel
+from pydantic import AfterValidator, BaseModel
+from slugify import slugify
 from sqlalchemy import and_, select
 
 from app.api.v1.portal_auth import PortalUser
@@ -26,6 +29,20 @@ RECORD_TYPES = {"vacuna", "desparasitacion", "consulta", "cirugia", "otro"}
 # ── schemas ───────────────────────────────────────────────────────────
 
 
+# La foto solo puede ser la que se subió por `/photo`. Una dirección libre haría que el
+# servidor abriera la que el cliente quisiera al armar el carné (28-dic-2026).
+_FOTO_PROPIA = re.compile(r"/media/pets/[\w-]+\.(jpg|jpeg|png|webp)")
+
+
+def _solo_foto_propia(v: str | None) -> str | None:
+    if v and not _FOTO_PROPIA.fullmatch(v):
+        raise ValueError("Sube la foto desde el perfil de tu mascota")
+    return v or None
+
+
+FotoPropia = Annotated[str | None, AfterValidator(_solo_foto_propia)]
+
+
 class PetIn(BaseModel):
     name: str
     species: str
@@ -35,7 +52,7 @@ class PetIn(BaseModel):
     food_brand: str | None = None
     food_freq_days: int | None = None
     color_theme: str = "teal"
-    photo_url: str | None = None
+    photo_url: FotoPropia = None
     notes: str | None = None
 
 
@@ -48,7 +65,7 @@ class PetUpdate(BaseModel):
     food_brand: str | None = None
     food_freq_days: int | None = None
     color_theme: str | None = None
-    photo_url: str | None = None
+    photo_url: FotoPropia = None
     notes: str | None = None
 
 
@@ -293,36 +310,25 @@ async def upload_pet_photo(
     if len(contents) > _MAX_BYTES:
         raise HTTPException(status_code=413, detail="La imagen no debe superar 5 MB")
 
-    # Comprimir con Pillow si está disponible; si no, guardar original
-    ext = "jpg"
-    thumb_data: bytes | None = None
+    # Se vuelve a codificar siempre: así solo queda guardada una imagen de verdad.
+    from PIL import Image as PILImage
+
     try:
-        from PIL import Image as PILImage
-
         img = PILImage.open(io.BytesIO(contents)).convert("RGB")
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail="No pudimos leer esa imagen") from exc
 
-        # Thumbnail 150x150
-        thumb = img.copy()
-        thumb.thumbnail((150, 150), PILImage.LANCZOS)
-        tbuf = io.BytesIO()
-        thumb.save(tbuf, format="JPEG", quality=80, optimize=True)
-        thumb_data = tbuf.getvalue()
+    thumb = img.copy()
+    thumb.thumbnail((150, 150), PILImage.LANCZOS)
+    tbuf = io.BytesIO()
+    thumb.save(tbuf, format="JPEG", quality=80, optimize=True)
+    thumb_data = tbuf.getvalue()
 
-        # Imagen principal 800x800
-        img.thumbnail((800, 800), PILImage.LANCZOS)
-        buf = io.BytesIO()
-        img.save(buf, format="JPEG", quality=85, optimize=True)
-        data = buf.getvalue()
-        ext = "jpg"
-    except (ImportError, Exception):
-        # Pillow no disponible o imagen no válida — guardar original
-        thumb_data = None
-        data = contents
-        ext = (file.filename or "photo.jpg").rsplit(".", 1)[-1].lower()
-        if ext not in {"jpg", "jpeg", "png", "webp"}:
-            ext = "jpg"
-        if ext == "jpeg":
-            ext = "jpg"
+    img.thumbnail((800, 800), PILImage.LANCZOS)
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=85, optimize=True)
+    data = buf.getvalue()
+    ext = "jpg"
 
     # Guardar en disco
     _UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
@@ -330,16 +336,11 @@ async def upload_pet_photo(
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(data)
 
-    thumb_url: str | None = None
-    if thumb_data:
-        thumb_dest = _UPLOAD_DIR / f"pets/{pet_id}_thumb.jpg"
-        thumb_dest.write_bytes(thumb_data)
-        thumb_url = f"/media/pets/{pet_id}_thumb.jpg"
+    (_UPLOAD_DIR / f"pets/{pet_id}_thumb.jpg").write_bytes(thumb_data)
 
     # Actualizar URL en DB (servida por StaticFiles bajo /media/pets/)
     pet.photo_url = f"/media/pets/{pet_id}.{ext}"
-    if thumb_url:
-        pet.thumb_url = thumb_url
+    pet.thumb_url = f"/media/pets/{pet_id}_thumb.jpg"
     await db.commit()
     await db.refresh(pet)
     return _pet_out(pet)
@@ -441,7 +442,7 @@ def _make_jinja_env():
         except Exception:
             return str(d)
 
-    env = Environment(loader=FileSystemLoader(str(_TEMPLATES_DIR)), autoescape=False)
+    env = Environment(loader=FileSystemLoader(str(_TEMPLATES_DIR)), autoescape=True)
     env.filters["format_date"] = _fmt_date
     return env
 
@@ -455,7 +456,7 @@ async def carnet_pdf(
     """Genera carnet de salud en PDF A5 vertical con WeasyPrint + Jinja2."""
     import base64
 
-    from weasyprint import HTML  # type: ignore[import]
+    from app.services.pdf_seguro import html_a_pdf
 
     pet = await _get_own_pet(pet_id, customer, db)
     today = date.today()
@@ -469,25 +470,10 @@ async def carnet_pdf(
     # ── Foto mascota ──────────────────────────────────────────────────────
     photo_b64 = ""
     if pet.photo_url:
-        if pet.photo_url.startswith("http"):
-            # Foto en CDN/Spaces
-            try:
-                import httpx
-
-                async with httpx.AsyncClient(timeout=8) as client:
-                    resp = await client.get(pet.photo_url)
-                if resp.status_code == 200:
-                    photo_b64 = base64.b64encode(resp.content).decode()
-            except Exception:
-                pass
-        else:
-            # Foto local en /data/portal-uploads
-            try:
-                local_photo = _UPLOAD_DIR / pet.photo_url.removeprefix("/media/")
-                if local_photo.exists():
-                    photo_b64 = base64.b64encode(local_photo.read_bytes()).decode()
-            except Exception:
-                pass
+        # Se revisa otra vez: el dato pudo quedar guardado antes de la validación.
+        local_photo = _UPLOAD_DIR / pet.photo_url.removeprefix("/media/")
+        if _FOTO_PROPIA.fullmatch(pet.photo_url) and local_photo.is_file():
+            photo_b64 = base64.b64encode(local_photo.read_bytes()).decode()
 
     # ── QR code ───────────────────────────────────────────────────────────
     qr_b64 = ""
@@ -572,10 +558,9 @@ async def carnet_pdf(
         qr_b64=qr_b64,
     )
 
-    # base_url permite que las rutas relativas fonts/ y assets/ funcionen
-    pdf_bytes = HTML(string=html_str, base_url=str(_TEMPLATES_DIR)).write_pdf()
+    pdf_bytes = html_a_pdf(html_str)
 
-    safe_name = pet.name.lower().replace(" ", "_")
+    safe_name = slugify(pet.name) or "mascota"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",

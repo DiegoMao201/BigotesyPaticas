@@ -75,7 +75,7 @@ export const TEMPLATES: Template[] = [
     label: '⭐ Entregado + Calificar',
     build: (o) => {
       const orderId = o.id?.slice(-8).toUpperCase() ?? '';
-      return `Hola ${firstName(o)}! Tu pedido #${orderId} fue entregado con éxito ✅🐾\n\nEsperamos que tu mascota disfrute cada producto. ¿Nos regalas 2 minutos para calificar tu compra?\n\n👇 Entra al portal y gana *20 Puntos Bigotes* por cada reseña (30 si subes foto):\nhttps://portal.bigotesypaticas.com/orders/${o.id}/calificar\n\n¡Tu opinión ayuda a otras familias con mascotas! 🐶🐱\n\nBigotes y Paticas 🏠🐾`;
+      return `Hola ${firstName(o)}! Tu pedido #${orderId} fue entregado con éxito ✅🐾\n\nEsperamos que tu mascota disfrute cada producto. ¿Nos regalas 2 minutos para calificar tu compra?\n\n👇 Entra al portal y gana *20 Puntos Bigotes* por cada reseña (30 si subes foto):\nhttps://mi.bigotesypaticas.com/orders/${o.id}/calificar\n\n¡Tu opinión ayuda a otras familias con mascotas! 🐶🐱\n\nBigotes y Paticas 🏠🐾`;
     },
   },
 ];

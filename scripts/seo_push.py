@@ -35,8 +35,8 @@ CRITICAL_URLS = [
     f"{SITE}/veterinaria-domicilio-pereira",
     f"{SITE}/tienda-mascotas-dosquebradas",
     # Portal
-    "https://portal.bigotesypaticas.com/",
-    "https://portal.bigotesypaticas.com/login",
+    "https://mi.bigotesypaticas.com/",
+    "https://mi.bigotesypaticas.com/login",
     # Sitemap
     f"{SITE}/sitemap.xml",
 ]

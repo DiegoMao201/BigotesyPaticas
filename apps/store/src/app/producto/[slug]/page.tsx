@@ -25,10 +25,10 @@ export function generateStaticParams() {
   return [];
 }
 
-interface Props { params: { slug: string } }
+interface Props { params: Promise<{ slug: string }> }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const product = await storeApi.bySlug(params.slug);
+  const product = await storeApi.bySlug((await params).slug);
   // Un producto activo pero NO publicado (471 al 13-sep, casi todos sin foto)
   // no está en el catálogo ni en el sitemap, pero su URL respondía 200 con
   // "index, follow": Google los rastreaba como páginas huérfanas ("rastreada,
@@ -82,7 +82,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 const WA_NUMBER = process.env.NEXT_PUBLIC_WHATSAPP ?? '573206876633';
 
 export default async function ProductPage({ params }: Props) {
-  const product = await storeApi.bySlug(params.slug);
+  const product = await storeApi.bySlug((await params).slug);
   if (!product || !product.is_published) {
     // Solo redirigimos (308) cuando el slug fue renombrado y hay un mapeo real
     // a un producto vivo (tabla catalog.slug_redirects). Si no existe ese mapeo,
@@ -90,7 +90,7 @@ export default async function ProductPage({ params }: Props) {
     // esas URLs muertas a una página de categoría genérica es un "soft redirect"
     // que Google no indexa ("Página con redirección" en Search Console) — un 404
     // limpio permite que Google desindexe la URL correctamente.
-    const redir = await storeApi.slugRedirect(params.slug);
+    const redir = await storeApi.slugRedirect((await params).slug);
     // permanente (308) y no temporal (307): el slug cambió para siempre, y con 307 Google
     // conserva la URL vieja en el índice en vez de pasarle su posición a la nueva.
     if (redir) permanentRedirect(`/producto/${redir}`);

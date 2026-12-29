@@ -39,7 +39,7 @@ Nombre: Bigotes y Paticas
 Teléfono: +57 320 687 6633
 WhatsApp: https://wa.me/573206876633
 Sitio web: https://bigotesypaticas.com
-Portal: https://portal.bigotesypaticas.com
+Portal: https://mi.bigotesypaticas.com
 Email: contacto@bigotesypaticas.com
 Ciudad: Pereira, Risaralda, Colombia
 Zona de servicio: Pereira y Dosquebradas (zona urbana)

@@ -45,7 +45,7 @@ def test_app_starts() -> None:
     """El app FastAPI se construye sin errores."""
     from app.main import app
 
-    routes = [r.path for r in app.routes]
+    routes = app.openapi()["paths"]
     assert "/health" in routes
     assert "/v1/auth/login" in routes
     assert "/v1/products" in routes

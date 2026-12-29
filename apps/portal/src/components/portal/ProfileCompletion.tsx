@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Sparkles, ChevronRight, Loader2 } from 'lucide-react';
@@ -14,7 +15,6 @@ const FIELD_TYPES: Record<string, { type: string; placeholder: string }> = {
   birth_date: { type: 'date',   placeholder: '' },
   weight_kg:  { type: 'number', placeholder: '4.5' },
   breed:      { type: 'text',   placeholder: 'Ej: Labrador, Siamés...' },
-  photo_url:  { type: 'url',    placeholder: 'https://...' },
   food_brand: { type: 'text',   placeholder: 'Ej: Pro Plan, Hills...' },
 };
 
@@ -30,6 +30,7 @@ function parseFieldValue(field: string, raw: string): unknown {
 
 export function ProfileCompletion() {
   const qc = useQueryClient();
+  const router = useRouter();
   const [dismissed, setDismissed] = useState(false);
   const [activeField, setActiveField] = useState<MissingField | null>(null);
   const [inputVal, setInputVal] = useState('');
@@ -99,7 +100,12 @@ export function ProfileCompletion() {
               </div>
               <div className="flex items-center gap-1.5">
                 <button
-                  onClick={() => setActiveField(nextField)}
+                  onClick={() =>
+                    // La foto se sube desde el perfil de la mascota, no se pega una dirección.
+                    nextField.field === 'photo_url'
+                      ? router.push(`/pets/${nextField.entity_id}`)
+                      : setActiveField(nextField)
+                  }
                   className="text-white text-xs font-bold bg-white/20 px-3 py-1.5 rounded-lg hover:bg-white/30 transition-colors flex items-center gap-1"
                 >
                   Completar <ChevronRight className="h-3 w-3" />

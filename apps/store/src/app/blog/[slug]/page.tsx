@@ -13,7 +13,7 @@ export function generateStaticParams() {
   return [];
 }
 
-interface Props { params: { slug: string } }
+interface Props { params: Promise<{ slug: string }> }
 
 const CATEGORY_LABELS: Record<string, string> = {
   nutricion: '🥩 Nutrición',
@@ -26,7 +26,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const post = await storeApi.blogBySlug(params.slug);
+  const post = await storeApi.blogBySlug((await params).slug);
   if (!post) return { title: 'Artículo no encontrado | Bigotes y Paticas' };
 
   return {
@@ -60,7 +60,7 @@ function formatDate(iso: string) {
 }
 
 export default async function BlogPostPage({ params }: Props) {
-  const post = await storeApi.blogBySlug(params.slug);
+  const post = await storeApi.blogBySlug((await params).slug);
   if (!post) notFound();
   // 18-nov-2026: las noticias viven en /noticias/<slug>, pero la misma nota también
   // abría aquí con su propia canónica: dos URL iguales compitiendo ("Duplicada: el

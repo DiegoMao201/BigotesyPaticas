@@ -21,8 +21,8 @@ function waLink(phone: string, title: string) {
   return `https://wa.me/${withCountry}?text=${text}`;
 }
 
-export async function generateMetadata({ params }: { params: { id: string } }): Promise<Metadata> {
-  const ev = await storeApi.foundEventById(params.id);
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const ev = await storeApi.foundEventById((await params).id);
   if (!ev) return { title: 'Evento no encontrado — Bigotes y Paticas' };
   const url = `https://bigotesypaticas.com/mascotas-encontradas/${ev.id}`;
   if (ev.resolved) {
@@ -35,8 +35,8 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
   return { title, description, alternates: { canonical: url }, openGraph: { title, description, url, images: ev.cover_thumb_url ? [ev.cover_thumb_url] : undefined } };
 }
 
-export default async function FoundEventDetailPage({ params }: { params: { id: string } }) {
-  const ev = await storeApi.foundEventById(params.id);
+export default async function FoundEventDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const ev = await storeApi.foundEventById((await params).id);
   if (!ev) notFound();
 
   const url = `https://bigotesypaticas.com/mascotas-encontradas/${ev.id}`;

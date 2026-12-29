@@ -31,8 +31,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # ---- builder ----
 FROM base AS builder
-COPY apps/api/requirements.txt /tmp/requirements.txt
-RUN pip install --upgrade pip && pip install -r /tmp/requirements.txt
+COPY apps/api/requirements.txt apps/api/constraints.txt /tmp/
+RUN pip install --upgrade pip && pip install -r /tmp/requirements.txt -c /tmp/constraints.txt
 
 # ---- runtime ----
 FROM base AS runtime

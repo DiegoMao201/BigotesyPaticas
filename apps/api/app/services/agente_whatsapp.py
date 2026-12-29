@@ -1204,9 +1204,7 @@ async def t_pasar_a_diego(t: Turno, motivo: str, celular: str = "") -> dict:
             "ok": True,
             "nota": "El equipo ya tiene el aviso. " + _nota_paso(motivo),
         }
-    nombre = (
-        nombre_de_contacto(t.conv.datos) or t.conv.nombre_perfil or tel or t.conv.telefono
-    )
+    nombre = nombre_de_contacto(t.conv.datos) or t.conv.nombre_perfil or tel or t.conv.telefono
     await notify_admins(
         t.db,
         notif_type="whatsapp_handoff",

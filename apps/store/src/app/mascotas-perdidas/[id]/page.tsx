@@ -21,8 +21,8 @@ function waLink(phone: string, petName: string) {
   return `https://wa.me/${withCountry}?text=${text}`;
 }
 
-export async function generateMetadata({ params }: { params: { id: string } }): Promise<Metadata> {
-  const pet = await storeApi.lostPetById(params.id);
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const pet = await storeApi.lostPetById((await params).id);
   if (!pet) return { title: 'Reporte no encontrado — Bigotes y Paticas' };
   const url = `https://bigotesypaticas.com/mascotas-perdidas/${pet.id}`;
   if (pet.resolved) {
@@ -45,8 +45,8 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
   };
 }
 
-export default async function LostPetDetailPage({ params }: { params: { id: string } }) {
-  const pet = await storeApi.lostPetById(params.id);
+export default async function LostPetDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const pet = await storeApi.lostPetById((await params).id);
   if (!pet) notFound();
 
   const url = `https://bigotesypaticas.com/mascotas-perdidas/${pet.id}`;

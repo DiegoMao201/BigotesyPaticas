@@ -8,10 +8,10 @@ import { Calendar, ArrowLeft, ExternalLink } from 'lucide-react';
 
 export const revalidate = 900;
 
-interface Props { params: { slug: string } }
+interface Props { params: Promise<{ slug: string }> }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const post = await storeApi.newsBySlug(params.slug);
+  const post = await storeApi.newsBySlug((await params).slug);
   if (!post) return { title: 'Noticia no encontrada | Bigotes y Paticas' };
 
   const url = `https://bigotesypaticas.com/noticias/${post.slug}`;
@@ -42,7 +42,7 @@ function formatDate(iso: string) {
 }
 
 export default async function NoticiaPage({ params }: Props) {
-  const post = await storeApi.newsBySlug(params.slug);
+  const post = await storeApi.newsBySlug((await params).slug);
   if (!post) notFound();
 
   const url = `https://bigotesypaticas.com/noticias/${post.slug}`;

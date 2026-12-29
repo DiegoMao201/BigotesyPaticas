@@ -98,7 +98,7 @@ export function ProductReviews({
             <span className="font-semibold text-amber-700">hasta 30 Puntos Bigotes.</span>
           </p>
           <a
-            href={process.env.NEXT_PUBLIC_PORTAL_URL ?? 'https://portal.bigotesypaticas.com'}
+            href={process.env.NEXT_PUBLIC_PORTAL_URL ?? 'https://mi.bigotesypaticas.com'}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-block mt-2 px-5 py-2.5 bg-brand-600 text-white rounded-xl text-sm font-semibold hover:bg-brand-700 transition-colors"
@@ -121,7 +121,7 @@ export function ProductReviews({
           Reseñas de clientes{totalCount > 0 ? ` (${totalCount})` : ''}
         </h2>
         <a
-          href={process.env.NEXT_PUBLIC_PORTAL_URL ?? 'https://portal.bigotesypaticas.com'}
+          href={process.env.NEXT_PUBLIC_PORTAL_URL ?? 'https://mi.bigotesypaticas.com'}
           target="_blank"
           rel="noopener noreferrer"
           className="text-sm text-brand-600 font-semibold hover:underline"

@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _claude import HAIKU, claude_post, hay_claude
 
 MODEL = HAIKU  # 6-nov-2026: Claude Haiku 5.5 en Anthropic (antes Gemini por OpenRouter)
-API_BASE = os.environ.get("API_BASE_URL", "https://api.bigotesypaticas.com")
+API_BASE = os.environ.get("API_BASE_URL", "http://localhost:8000")
 
 DRY_RUN = "--dry-run" in sys.argv
 LIMIT = None

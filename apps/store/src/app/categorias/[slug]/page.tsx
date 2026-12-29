@@ -55,12 +55,13 @@ const FILTER_CHIPS: Record<string, FilterChip[]> = {
 };
 
 interface Props {
-  params: { slug: string };
-  searchParams: Record<string, string | string[] | undefined>;
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
 
-export async function generateMetadata({ params, searchParams }: Props) {
-  const slug = decodeURIComponent(params.slug);
+export async function generateMetadata({ params, searchParams: busqueda }: Props) {
+  const searchParams = await busqueda;
+  const slug = decodeURIComponent((await params).slug);
   const s = SLUG_STRATEGY[slug];
   const label = s?.label ?? slug.charAt(0).toUpperCase() + slug.slice(1);
 
@@ -80,8 +81,9 @@ export async function generateMetadata({ params, searchParams }: Props) {
   };
 }
 
-export default async function CategoryPage({ params, searchParams }: Props) {
-  const slug = decodeURIComponent(params.slug);
+export default async function CategoryPage({ params, searchParams: busqueda }: Props) {
+  const searchParams = await busqueda;
+  const slug = decodeURIComponent((await params).slug);
   const strategy = SLUG_STRATEGY[slug];
 
   // Advanced filter params from URL

@@ -59,7 +59,8 @@ out/
 .venv-1/
 .venv-api/
 project-secrets/
-pnpm-lock.yaml
+# La de la raíz es local; la de cada app sí va: fija lo que instala el despliegue.
+/pnpm-lock.yaml
 
 # Local assets (no subir a github, migrar a DO Spaces)
 local-assets/

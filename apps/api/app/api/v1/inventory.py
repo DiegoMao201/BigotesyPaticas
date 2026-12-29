@@ -33,7 +33,11 @@ class AdjustmentIn(BaseModel):
     notes: str | None = None
 
 
-@router.get("/stock/{product_id}", response_model=list[StockOut])
+@router.get(
+    "/stock/{product_id}",
+    response_model=list[StockOut],
+    dependencies=[Depends(require_permission("inventory:read"))],
+)
 async def get_stock(product_id: uuid.UUID, db: DBSession):
     rows = (await db.execute(select(Stock).where(Stock.product_id == product_id))).scalars().all()
     return [

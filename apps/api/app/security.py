@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from jose import JWTError, jwt
+import jwt
 from passlib.context import CryptContext
 
 from app.config import get_settings
@@ -64,6 +64,8 @@ def create_refresh_token(subject: str | int, *, extra_claims: dict[str, Any] | N
 
 def decode_token(token: str) -> dict[str, Any]:
     try:
-        return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
-    except JWTError as exc:
+        return jwt.decode(
+            token, settings.jwt_secret, algorithms=[settings.jwt_algorithm], leeway=10
+        )
+    except jwt.PyJWTError as exc:
         raise ValueError(f"Invalid token: {exc}") from exc

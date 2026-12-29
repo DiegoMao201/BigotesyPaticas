@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import text
 
-from app.deps import DBSession
+from app.deps import DBSession, interno_o_permiso
 
 router = APIRouter(prefix="/landings", tags=["seo-landings"])
 
@@ -73,7 +73,12 @@ async def get_landing(slug: str, db: DBSession):
     return _row(result._mapping)
 
 
-@router.post("", response_model=LandingOut, status_code=201)
+@router.post(
+    "",
+    response_model=LandingOut,
+    status_code=201,
+    dependencies=[Depends(interno_o_permiso("catalog:write"))],
+)
 async def upsert_landing(data: LandingCreate, db: DBSession):
     params = data.model_dump()
     params["enriched_by_ai"] = data.ai_model is not None

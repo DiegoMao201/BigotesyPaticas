@@ -21,8 +21,8 @@ function waLink(phone: string, title: string) {
   return `https://wa.me/${withCountry}?text=${text}`;
 }
 
-export async function generateMetadata({ params }: { params: { id: string } }): Promise<Metadata> {
-  const listing = await storeApi.adoptionListingById(params.id);
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const listing = await storeApi.adoptionListingById((await params).id);
   if (!listing) return { title: 'Publicación no encontrada' };
   const url = `https://bigotesypaticas.com/adopcion/${listing.id}`;
   if (listing.resolved) {
@@ -39,8 +39,8 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
   return { title, description, robots, alternates: { canonical: url }, openGraph: { title, description, url, images: listing.photos[0] ? [listing.photos[0]] : undefined } };
 }
 
-export default async function AdoptionListingDetailPage({ params }: { params: { id: string } }) {
-  const listing = await storeApi.adoptionListingById(params.id);
+export default async function AdoptionListingDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const listing = await storeApi.adoptionListingById((await params).id);
   if (!listing) notFound();
 
   const url = `https://bigotesypaticas.com/adopcion/${listing.id}`;

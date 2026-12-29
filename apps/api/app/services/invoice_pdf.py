@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import io
+from html import escape
 
 LOGO_PNG_B64 = (
     "iVBORw0KGgoAAAANSUhEUgAAAKAAAACgCAYAAACLz2ctAABLIklEQVR42u29d3xc1Zk+/rzn3HunqRdLtmTLZdzkbmFjY7BsMO6FJlqAZEnbzaZns7/NZhPH"
@@ -307,8 +308,8 @@ def render_invoice_html(*, order, customer_name: str, customer_doc: str) -> str:
         items_rows += f"""
         <tr>
           <td class="product-cell">
-            <div class="product-name">{item.name_snapshot}</div>
-            <span class="ref-chip">{_compact_ref(item.sku_snapshot or "")}</span>
+            <div class="product-name">{escape(item.name_snapshot or '')}</div>
+            <span class="ref-chip">{escape(_compact_ref(item.sku_snapshot or ""))}</span>
           </td>
           <td class="num">{item.quantity}</td>
           <td class="num">{_money(item.unit_price)}</td>
@@ -318,8 +319,8 @@ def render_invoice_html(*, order, customer_name: str, customer_doc: str) -> str:
 
     payments_rows = ""
     for pay in order.payments:
-        method = (pay.method or "").replace("_", " ").title()
-        ref = f" · {pay.reference}" if pay.reference else ""
+        method = escape((pay.method or "").replace("_", " ").title())
+        ref = f" · {escape(str(pay.reference))}" if pay.reference else ""
         payments_rows += f"""
         <div class="payment-row">
           <span>{method}{ref}</span>
@@ -356,7 +357,7 @@ def render_invoice_html(*, order, customer_name: str, customer_doc: str) -> str:
 
     notes_html = ""
     if order.notes:
-        notes_html = f'<div class="notes"><strong>Notas:</strong> {order.notes}</div>'
+        notes_html = f'<div class="notes"><strong>Notas:</strong> {escape(order.notes)}</div>'
 
     shipping_row = ""
     shipping_after_total = ""
@@ -365,7 +366,7 @@ def render_invoice_html(*, order, customer_name: str, customer_doc: str) -> str:
         # Envío por transportadora: lo pagó el cliente junto con el pedido, pero NO
         # hace parte del total de la venta (va al registro de envíos). Se imprime
         # discriminado debajo del total para que la factura y el cobro de Bold cuadren.
-        carrier = envio_meta.get("carrier_nombre") or "transportadora"
+        carrier = escape(str(envio_meta.get("carrier_nombre") or "transportadora"))
         shipping_after_total = (
             f'<tr><td style="color:#555">Envío por {carrier} (pagado por el cliente, aparte de la venta)</td>'
             f'<td class="num" style="color:#555">{_money(order.shipping_total)}</td></tr>'
@@ -386,7 +387,7 @@ def render_invoice_html(*, order, customer_name: str, customer_doc: str) -> str:
         discount_row = f'<tr><td class="discount-label">Descuentos</td><td class="num discount">-{_money(otros_descuentos)}</td></tr>'
     if bono:
         discount_row += (
-            f'<tr><td class="bono">🎁 Bono de bienvenida {bono.get("codigo", "")}</td>'
+            f'<tr><td class="bono">🎁 Bono de bienvenida {escape(str(bono.get("codigo") or ""))}</td>'
             f'<td class="num bono">-{_money(bono_valor)}</td></tr>'
         )
 
@@ -652,12 +653,12 @@ def render_invoice_html(*, order, customer_name: str, customer_doc: str) -> str:
     <div class="meta-grid">
         <div class="meta-card">
             <div class="meta-label">Cliente</div>
-            <div class="meta-value">{customer_name}</div>
-            <div class="meta-sub">{customer_doc or "Consumidor final"}</div>
+            <div class="meta-value">{escape(customer_name)}</div>
+            <div class="meta-sub">{escape(customer_doc) or "Consumidor final"}</div>
         </div>
         <div class="meta-card">
             <div class="meta-label">Canal · Estado</div>
-            <div class="meta-value">{order.channel}</div>
+            <div class="meta-value">{escape(order.channel or '')}</div>
             <div class="meta-sub">{order_status_label}</div>
         </div>
     </div>
@@ -712,6 +713,6 @@ def render_invoice_html(*, order, customer_name: str, customer_doc: str) -> str:
 
 def generate_invoice_pdf(html: str) -> bytes:
     """Renderiza el HTML a PDF real usando WeasyPrint (libs nativas ya en el Dockerfile)."""
-    from weasyprint import HTML
+    from app.services.pdf_seguro import html_a_pdf
 
-    return HTML(string=html).write_pdf()
+    return html_a_pdf(html)

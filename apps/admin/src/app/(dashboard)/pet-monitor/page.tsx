@@ -189,7 +189,7 @@ export default function PetMonitorPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Pet Monitor</h1>
-          <p className="text-sm text-gray-500 mt-0.5">
+          <p suppressHydrationWarning className="text-sm text-gray-500 mt-0.5">
             Última actualización: {lastRefresh.toLocaleTimeString('es-CO')}
             {isFetching && <Loader2 className="inline h-3 w-3 animate-spin ml-1" />}
           </p>

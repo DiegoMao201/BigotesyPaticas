@@ -44,7 +44,11 @@ from app.services import envia
 from app.services.portal_order_actions import queue_customer_notification
 
 log = logging.getLogger(__name__)
-router = APIRouter(prefix="/admin/portal/orders", tags=["admin-envios"])
+router = APIRouter(
+    prefix="/admin/portal/orders",
+    tags=["admin-envios"],
+    dependencies=[Depends(require_permission("crm:read"))],
+)
 
 
 def _guia_dict(g: Shipment | None) -> dict | None:
@@ -361,7 +365,12 @@ async def puntos(order_id: uuid.UUID, db: DBSession) -> dict:
 # la referencia y el total de Bold, la factura y el estado de la guía.
 # ══════════════════════════════════════════════════════════════════════════════
 
-router_registro = APIRouter(prefix="/admin/envios", tags=["admin-envios"])
+# Hasta el 28-dic-2026 este registro (cliente, ciudad, guía) respondía sin sesión.
+router_registro = APIRouter(
+    prefix="/admin/envios",
+    tags=["admin-envios"],
+    dependencies=[Depends(require_permission("crm:read"))],
+)
 
 
 async def _filas_registro(db: DBSession, desde: date | None, hasta: date | None) -> list[dict]:

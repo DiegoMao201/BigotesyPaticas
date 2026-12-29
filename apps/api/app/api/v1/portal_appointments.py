@@ -12,7 +12,6 @@ from pydantic import BaseModel
 from sqlalchemy import and_, select
 
 from app.api.v1.portal_auth import PortalUser
-from app.api.v1.portal_loyalty import POINTS_APPOINTMENT, award_points
 from app.deps import DBSession
 from app.models.crm import Customer
 from app.models.portal import AgendaBloqueo, Appointment
@@ -365,78 +364,3 @@ async def cancel_appointment(
     await db.commit()
     await db.refresh(appt)
     return _appt_out(appt)
-
-
-# ── acciones admin (approve / reschedule) ────────────────────────────────────
-
-
-class ApprovePayload(BaseModel):
-    new_scheduled_at: str | None = None  # si se reprograma al mismo tiempo
-
-
-@router.patch("/{appt_id}/approve", response_model=AppointmentOut)
-async def admin_approve(
-    appt_id: uuid.UUID,
-    payload: ApprovePayload | None = None,
-    db: DBSession = None,
-) -> AppointmentOut:
-    """Admin: aprobar cita (requiere auth de admin — la UI lo llama con credenciales admin)."""
-    appt = (
-        await db.execute(select(Appointment).where(Appointment.id == appt_id))
-    ).scalar_one_or_none()
-    if not appt:
-        raise HTTPException(status_code=404, detail="Cita no encontrada")
-    if payload and payload.new_scheduled_at:
-        appt.scheduled_at = datetime.fromisoformat(payload.new_scheduled_at)
-    appt.status = "confirmed"
-    await db.flush()
-    try:
-        from app.api.v1.portal_notifications import notify_customer
-
-        fecha_str = appt.scheduled_at.strftime("%d/%m/%Y a las %H:%M")
-        await notify_customer(
-            db,
-            appt.customer_id,
-            notif_type="appt_confirmed",
-            title="✅ Cita confirmada",
-            body=f"Tu {appt.service_type} del {fecha_str} está confirmada.",
-            data={"appointment_id": str(appt.id)},
-        )
-    except Exception:
-        pass
-    await db.commit()
-    await db.refresh(appt)
-    return _appt_out(appt)
-
-
-@router.patch("/{appt_id}/complete", response_model=AppointmentOut)
-async def complete_appointment(
-    appt_id: uuid.UUID,
-    price: float | None = None,
-    db: DBSession = None,
-    customer: Customer = PortalUser,
-) -> AppointmentOut:
-    appt = (
-        await db.execute(select(Appointment).where(Appointment.id == appt_id))
-    ).scalar_one_or_none()
-    if not appt:
-        raise HTTPException(status_code=404, detail="Cita no encontrada")
-    if appt.status == "completed":
-        raise HTTPException(status_code=409, detail="Cita ya completada")
-
-    appt.status = "completed"
-    if price is not None:
-        appt.price = price
-    await db.commit()
-
-    await award_points(
-        customer_id=appt.customer_id,
-        points=POINTS_APPOINTMENT,
-        reason="appointment",
-        reference_type="appointment",
-        reference_id=appt.id,
-        description=f"Cita completada: {appt.service_type}",
-        db=db,
-    )
-    await db.refresh(appt)
-    return _appt_out(appt, points=POINTS_APPOINTMENT)

@@ -20,7 +20,9 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   const permitida = pantallaPermitida(pathname, user);
 
   useEffect(() => {
-    if (!token) router.replace('/login');
+    // En el primer render `token` llega vacío (el HTML del servidor no conoce la sesión).
+    // Se mira la sesión guardada: sin esto, recargar cualquier pantalla mandaba al login.
+    if (!token && !useAuth.getState().token) router.replace('/login');
     // colaborador: si entra a una pantalla que no es suya (el inicio es /dashboard), va a la caja
     else if (user && !permitida) router.replace('/pos');
   }, [token, user, permitida, router]);

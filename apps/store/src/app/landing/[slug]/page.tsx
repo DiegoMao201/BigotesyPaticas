@@ -9,7 +9,7 @@ import { MapPin, Truck, ChevronRight } from 'lucide-react';
 
 export const revalidate = 3600; // 1 hora
 
-interface Props { params: { slug: string } }
+interface Props { params: Promise<{ slug: string }> }
 
 // 7-nov-2026 (Search Console, 90 días): «tienda de mascotas pereira» se repartía entre
 // CINCO páginas nuestras y «tienda de mascotas dosquebradas» entre tres. Estas dos landings
@@ -31,7 +31,7 @@ const MARCA_DE: Record<string, string> = {
 };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const landing = await storeApi.landingBySlug(params.slug);
+  const landing = await storeApi.landingBySlug((await params).slug);
   if (!landing) return { title: 'Página no encontrada | Bigotes y Paticas' };
 
   return {
@@ -48,7 +48,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function LandingPage({ params }: Props) {
-  const landing = await storeApi.landingBySlug(params.slug);
+  const landing = await storeApi.landingBySlug((await params).slug);
   if (!landing) notFound();
 
   const marca = MARCA_DE[landing.slug];

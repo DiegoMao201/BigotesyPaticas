@@ -5,8 +5,8 @@
 -r requirements.txt
 
 # Test
-pytest==8.3.3
-pytest-cov==5.0.0
+pytest==9.0.3
+pytest-cov==7.0.0
 
 # Lint / format / typing
 ruff==0.7.4
@@ -16,7 +16,7 @@ mypy==1.13.0
 pre-commit==4.0.1
 
 # Backup utilities
-pyarrow==17.0.0          # parquet exports
+pyarrow==23.0.1          # parquet exports
 boto3==1.35.60           # S3/Spaces client (opcional)
 
 # Utilidades dev

@@ -78,7 +78,7 @@ async def webhook_bold(request: Request, db: DBSession, tareas: BackgroundTasks)
     raw = await request.body()
     if len(raw) > MAX_CUERPO:
         log.warning("BOLD · webhook descartado por tamaño: %s bytes", len(raw))
-        return Response(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
+        return Response(status_code=status.HTTP_413_CONTENT_TOO_LARGE)
 
     firma = request.headers.get("x-bold-signature", "")
     valido, con_llave = bold.verificar_webhook(raw, firma)

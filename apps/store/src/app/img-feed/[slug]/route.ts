@@ -38,9 +38,9 @@ function slugValido(s: string): boolean {
 
 export async function GET(
   _req: Request,
-  { params }: { params: { slug: string } },
+  { params }: { params: Promise<{ slug: string }> },
 ) {
-  const slug = params.slug.replace(/\.(jpg|jpeg|webp|png)$/i, '');
+  const slug = (await params).slug.replace(/\.(jpg|jpeg|webp|png)$/i, '');
   const origen = `${CDN}/${slug}/main.webp`;
 
   if (!slugValido(slug)) {
