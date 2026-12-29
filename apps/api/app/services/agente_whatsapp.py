@@ -75,6 +75,15 @@ CFG: contextvars.ContextVar[dict] = contextvars.ContextVar("wa_cfg", default={})
 EMOJI = re.compile("[\U0001f300-\U0001faff\u2600-\u27bf\u2b50\u2764]")
 
 
+def nombre_de_contacto(datos: dict | None) -> str:
+    """Los contactos se guardan «Nombre cédula dirección (apodo)». A la IA y a los avisos solo va
+    el nombre y el apodo: la cédula y la dirección no salen del sistema."""
+    crudo = (datos or {}).get("contacto") or ""
+    nombre, *resto = re.split(r"\s*\d{6,}", crudo, maxsplit=1)
+    apodo = re.search(r"\([^()]*\)\s*$", resto[0]) if resto else None
+    return f"{nombre} {apodo[0] if apodo else ''}".strip()
+
+
 def fuera_de_horario(ahora: datetime | None = None, aj: dict | None = None) -> bool:
     """Diego, 28-dic-2026: el agente contesta *"después de las 7 de la noche y antes de las 8 am
     y de 12 a 2"*, y *"todo el día los domingos y los festivos"*, y los días que él marque cerrados en el admin (`aj["dias_cerrados"]`). El resto
@@ -1195,7 +1204,9 @@ async def t_pasar_a_diego(t: Turno, motivo: str, celular: str = "") -> dict:
             "ok": True,
             "nota": "El equipo ya tiene el aviso. " + _nota_paso(motivo),
         }
-    nombre = (t.conv.datos or {}).get("contacto") or t.conv.nombre_perfil or tel or t.conv.telefono
+    nombre = (
+        nombre_de_contacto(t.conv.datos) or t.conv.nombre_perfil or tel or t.conv.telefono
+    )
     await notify_admins(
         t.db,
         notif_type="whatsapp_handoff",
@@ -2538,7 +2549,7 @@ async def responder(
                     FUERA_TXT if fuera else "",
                     f"En el celular de la tienda este número está guardado como «{contacto}». Es una nota interna: no se la "
                     "digas ni lo saludes con eso; te sirve para saber si es cliente, proveedor, familiar o amigo."
-                    if not web and (contacto := (conv.datos or {}).get("contacto"))
+                    if not web and (contacto := nombre_de_contacto(conv.datos))
                     else "",
                     "" if web else await pizarra(db, hasta),
                     await _ficha_cliente(db, conv),
@@ -3029,7 +3040,7 @@ async def _atender(conv_id: uuid.UUID, mensaje_id: uuid.UUID) -> None:
             await notify_admins(
                 db,
                 notif_type="whatsapp_handoff",
-                title=f"⚠️ WhatsApp sin responder: {(conv.datos or {}).get('contacto') or conv.nombre_perfil or conv.telefono}",
+                title=f"⚠️ WhatsApp sin responder: {nombre_de_contacto(conv.datos) or conv.nombre_perfil or conv.telefono}",
                 body=conv.motivo_humano,
                 data={"conversacion_id": str(conv.id)},
             )
