@@ -20,7 +20,7 @@ export function origenVisita(): OrigenVisita {
     if (ya === 'app' || ya === 'pwa' || ya === 'web') return ya;
     const utm = new URLSearchParams(window.location.search).get('utm_source');
     const origen: OrigenVisita =
-      utm === 'app' || document.referrer.startsWith('android-app://com.bigotesypaticas.app')
+      utm === 'app' || utm === 'app_ios' || document.referrer.startsWith('android-app://com.bigotesypaticas.app')
         ? 'app'
         : utm === 'pwa' || window.matchMedia('(display-mode: standalone)').matches
           ? 'pwa'

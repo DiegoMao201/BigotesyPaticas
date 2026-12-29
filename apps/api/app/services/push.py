@@ -19,6 +19,8 @@ import copy
 import json
 import logging
 import os
+import re
+import time
 import uuid
 
 log = logging.getLogger("push")
@@ -43,7 +45,7 @@ _PREF = {
 
 
 def activo() -> bool:
-    return bool(VAPID_PUBLIC and VAPID_PRIVATE)
+    return bool((VAPID_PUBLIC and VAPID_PRIVATE) or (APNS_KEY and APNS_KEY_ID and APNS_TEAM_ID))
 
 
 def url_para(tipo: str, data: dict | None) -> str:
@@ -62,8 +64,83 @@ def url_para(tipo: str, data: dict | None) -> str:
     return "/dashboard"
 
 
+# ── iPhone (APNs) ──────────────────────────────────────────────────────────────
+# La app de iPhone no usa Web Push: Apple entrega por su propio servicio, firmado con la llave
+# .p8 de la cuenta de desarrollador (solo en variables de Coolify, nunca en el repo). La
+# dirección completa del celular se guarda como `endpoint`, igual que las demás, y por eso
+# registrar, dar de baja y limpiar celulares muertos funcionan sin tablas ni código aparte.
+APNS_KEY = os.getenv("APNS_KEY_P8", "").replace("\\n", "\n")
+APNS_KEY_ID = os.getenv("APNS_KEY_ID", "")
+APNS_TEAM_ID = os.getenv("APPLE_TEAM_ID", "")
+APNS_TOPIC = "com.bigotesypaticas.app"
+_APNS_RE = re.compile(r"https://api\.(?:sandbox\.)?push\.apple\.com/3/device/[0-9a-f]{64,200}")
+
+_firma_guardada: tuple[float, str] = (0.0, "")
+
+
+def es_apple(endpoint: str) -> bool:
+    return bool(_APNS_RE.fullmatch(endpoint))
+
+
+def _firma_apple() -> str:
+    """Apple pide renovar la firma entre 20 y 60 minutos."""
+    global _firma_guardada
+    import jwt
+
+    ahora = time.time()
+    if ahora - _firma_guardada[0] > 40 * 60:
+        firma = jwt.encode(
+            {"iss": APNS_TEAM_ID, "iat": int(ahora)},
+            APNS_KEY,
+            algorithm="ES256",
+            headers={"kid": APNS_KEY_ID},
+        )
+        _firma_guardada = (ahora, firma)
+    return _firma_guardada[1]
+
+
+def _enviar_apple(endpoint: str, cuerpo: str) -> int | None:
+    if not (APNS_KEY and APNS_KEY_ID and APNS_TEAM_ID):
+        return 0
+    import httpx
+
+    d = json.loads(cuerpo)
+    if d["tag"] in ("promo", "promos"):
+        return 0  # Apple solo admite promociones con permiso expreso (4.5.4) y hoy no se pide
+    try:
+        with httpx.Client(http2=True, timeout=10) as c:
+            r = c.post(
+                endpoint,
+                headers={
+                    "authorization": f"bearer {_firma_apple()}",
+                    "apns-topic": APNS_TOPIC,
+                    "apns-push-type": "alert",
+                    "apns-priority": "10",
+                    "apns-expiration": str(int(time.time()) + 86400),
+                },
+                json={
+                    "aps": {
+                        "alert": {"title": d["title"], "body": d["body"]},
+                        "sound": "default",
+                        "thread-id": d["tag"],
+                    },
+                    "url": d["url"],
+                },
+            )
+        if r.status_code == 200:
+            return None
+        motivo = (r.json() if r.content else {}).get("reason", "")
+        log.warning("push apple: %s %s", r.status_code, motivo)
+        return 410 if motivo in ("BadDeviceToken", "Unregistered") else r.status_code
+    except Exception as e:
+        log.warning("push apple: error enviando: %s", e)
+        return 0
+
+
 def _enviar_uno(sub: dict, cuerpo: str) -> int | None:
-    """Devuelve el código HTTP si el navegador rechazó la suscripción, None si salió."""
+    """Devuelve el código HTTP si rechazaron la suscripción, None si salió."""
+    if es_apple(sub["endpoint"]):
+        return _enviar_apple(sub["endpoint"], cuerpo)
     from pywebpush import WebPushException, webpush
 
     try:

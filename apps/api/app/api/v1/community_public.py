@@ -334,6 +334,7 @@ async def public_quick_adoption_post(
         raise HTTPException(
             status_code=428, detail="Para publicar, lee y acepta las reglas de la comunidad."
         )
+    cm.exigir_texto_limpio(reporter_name, message)
 
     photo_bytes: bytes | None = None
     if photo is not None:
@@ -599,6 +600,7 @@ async def public_create_comment(
     name, text_body, err = lc.clean_comment(payload.author_name, payload.body)
     if err:
         raise HTTPException(status_code=422, detail=err)
+    cm.exigir_texto_limpio(name, text_body)
 
     ip_hash = lc.hash_ip(_client_ip(request))
     if ip_hash:

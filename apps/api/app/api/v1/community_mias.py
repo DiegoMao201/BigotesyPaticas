@@ -335,6 +335,7 @@ async def comentar(
     nombre, texto, error = lc.clean_comment(_primer_nombre(cliente.full_name), payload.texto)
     if error:
         raise HTTPException(422, error)
+    cm.exigir_texto_limpio(texto)
 
     recientes = (
         await db.execute(

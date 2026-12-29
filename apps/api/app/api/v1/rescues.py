@@ -187,6 +187,7 @@ async def report_rescue_event(
     payload: RescueEventIn, db: DBSession, customer: Customer = PortalUser
 ) -> dict:
     cm.exigir_puede_publicar(customer, payload.acepta_reglas)
+    cm.exigir_texto_limpio(payload.title, payload.description, payload.address)
     event = RescueEvent(
         reporter_customer_id=customer.id,
         title=payload.title,
@@ -246,6 +247,8 @@ async def upload_rescue_animals(
             raise HTTPException(
                 status_code=422, detail="descriptions debe ser un JSON array de strings"
             ) from err
+
+    cm.exigir_texto_limpio(*(str(d) for d in desc_list))
 
     contents_list: list[bytes] = []
     for f in files:

@@ -245,18 +245,20 @@ async def push_subscribe(
 ) -> dict:
     import copy
 
+    from app.services.push import es_apple
+
     sub = payload.subscription
     if (
         not isinstance(sub.get("endpoint"), str)
         or not sub["endpoint"].startswith("https://")
-        or not (sub.get("keys") or {}).get("p256dh")
+        or not (es_apple(sub["endpoint"]) or (sub.get("keys") or {}).get("p256dh"))
     ):
         raise HTTPException(status_code=422, detail="Suscripción inválida")
     extra = copy.deepcopy(customer.extra or {})
     subs = [s for s in extra.get("push", []) if s["sub"]["endpoint"] != sub["endpoint"]]
     subs.append(
         {
-            "sub": {"endpoint": sub["endpoint"], "keys": sub["keys"]},
+            "sub": {"endpoint": sub["endpoint"], "keys": sub.get("keys") or {}},
             "equipo": (payload.equipo or "Celular")[:40],
             "desde": datetime.now(UTC).isoformat(),
         }

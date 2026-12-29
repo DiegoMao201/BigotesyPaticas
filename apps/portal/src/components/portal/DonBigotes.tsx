@@ -17,6 +17,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { Send, X, ShoppingCart, Check } from 'lucide-react';
 import { usePortalCart } from '@/lib/cart-store';
+import { useAppIphone } from '@/lib/app-iphone';
 
 interface Producto {
   n: number;
@@ -131,6 +132,11 @@ export function DonBigotes() {
   const [texto, setTexto] = useState('');
   const [error, setError] = useState('');
   const [nombre, setNombre] = useState('');
+  // Apple exige permiso explícito antes de pasarle datos a una IA de otra empresa (regla 5.1.2).
+  const iphone = useAppIphone();
+  const [permisoIA, setPermisoIA] = useState(false);
+  useEffect(() => { try { setPermisoIA(!!localStorage.getItem('bp_permiso_ia')); } catch { /* se pregunta */ } }, []);
+  const faltaPermiso = iphone && !permisoIA;
   // El nombre se presenta una vez por visita y después queda solo la cara: un botón
   // flotante con texto encima de la página tapaba tarjetas y botones (27-dic-2026).
   const [etiqueta, setEtiqueta] = useState(false);
@@ -169,7 +175,7 @@ export function DonBigotes() {
 
   async function enviar(t?: string) {
     const msg = (t ?? texto).trim();
-    if (!msg || pensando) return;
+    if (!msg || pensando || faltaPermiso) return;
     setTexto('');
     setError('');
     setMensajes((m) => [...m, { id: 'tmp', de: 'cliente', tipo: 'text', texto: msg, productos: null, at: new Date().toISOString() }]);
@@ -237,7 +243,7 @@ export function DonBigotes() {
             <button onClick={() => setAbierto(false)} aria-label="Cerrar" className="p-1"><X className="h-5 w-5" /></button>
           </div>
           <div className="flex-1 overflow-y-auto px-3 py-4 space-y-3">
-            {mensajes.length === 0 && (
+            {mensajes.length === 0 && !faltaPermiso && (
               <div className="space-y-3">
                 <div className="rounded-2xl rounded-tl-sm bg-white px-3 py-2 shadow-sm max-w-[85%]">
                   <Texto t={`¡Hola${nombre ? `, ${nombre}` : ''}! Soy Don Bigotes 🐾 Te ayudo con la comida de siempre, lo que tu peludo necesite o una cita de baño. ¿Qué buscamos hoy?`} />
@@ -279,7 +285,24 @@ export function DonBigotes() {
             {error && <p className="text-xs text-red-600 text-center">{error}</p>}
             <div ref={fin} />
           </div>
-          <div className="p-3 bg-white border-t border-gray-100 flex gap-2">
+          {faltaPermiso && (
+            <div className="bg-white border-t border-gray-100 p-4 space-y-3">
+              <p className="text-sm font-bold text-gray-900">Antes de escribirle a Don Bigotes</p>
+              <p className="text-[13px] leading-relaxed text-gray-600">
+                Don Bigotes responde con inteligencia artificial de <strong>Anthropic</strong> (Estados Unidos). Para atenderte
+                le enviamos lo que escribas, tu nombre, tus mascotas y tus compras. No le enviamos tu cédula ni tu dirección.{' '}
+                <a href="https://bigotesypaticas.com/politica-privacidad" target="_blank" rel="noreferrer" className="font-semibold text-[#187f77] underline">Ver la política</a>
+              </p>
+              <button
+                onClick={() => { try { localStorage.setItem('bp_permiso_ia', new Date().toISOString()); } catch { /* vale por esta vez */ } setPermisoIA(true); }}
+                className="w-full rounded-full bg-[#187f77] py-3 text-sm font-bold text-white"
+              >
+                Acepto y quiero chatear
+              </button>
+              <button onClick={() => setAbierto(false)} className="w-full py-1 text-sm font-semibold text-gray-500">Ahora no</button>
+            </div>
+          )}
+          <div className={faltaPermiso ? 'hidden' : 'p-3 bg-white border-t border-gray-100 flex gap-2'}>
             <input
               value={texto}
               onChange={(e) => setTexto(e.target.value)}
@@ -293,7 +316,7 @@ export function DonBigotes() {
               <Send className="h-4 w-4" />
             </button>
           </div>
-          <p className="text-[10px] text-gray-400 text-center pb-2 bg-white">
+          <p className="text-[10px] text-gray-400 text-center pb-[max(0.5rem,env(safe-area-inset-bottom))] bg-white">
             Don Bigotes es un asistente virtual. Para salud, siempre confirma con tu veterinario.
           </p>
         </div>

@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { activarPasskey, passkeysDisponibles } from '@/lib/passkeys';
 import { useAuthStore } from '@/lib/auth-store';
 import { tomarTurno } from '@/lib/turno';
+import { useAppIphone } from '@/lib/app-iphone';
 
 type Llave = { id: string; nombre: string | null; creada: string | null; usada: string | null };
 const lista = () => fetch('/api/v1/portal/auth/passkeys', { credentials: 'include' }).then((r) => (r.ok ? r.json() : [])) as Promise<Llave[]>;
@@ -23,6 +24,7 @@ function nombreEquipo() {
 
 /** Tarjeta del perfil: activar/quitar la huella o Face ID de cada celular. */
 export function HuellaPerfil() {
+  const con = useAppIphone() ? 'Face ID' : 'huella o Face ID';
   const qc = useQueryClient();
   const [soporta, setSoporta] = useState(false);
   const { data: llaves = [] } = useQuery({ queryKey: ['passkeys'], queryFn: lista });
@@ -31,7 +33,7 @@ export function HuellaPerfil() {
   async function activar() {
     try {
       await activarPasskey(nombreEquipo());
-      toast.success('Listo: la próxima vez entras con tu huella o Face ID');
+      toast.success(`Listo: la próxima vez entras con ${con}`);
       qc.invalidateQueries({ queryKey: ['passkeys'] });
     } catch (e) {
       const m = (e as Error).message || '';
@@ -49,7 +51,7 @@ export function HuellaPerfil() {
       <div className="flex items-center gap-3">
         <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gray-900 text-white"><Fingerprint className="h-5 w-5" /></div>
         <div className="flex-1">
-          <p className="text-sm font-bold">Entrar con huella o Face ID</p>
+          <p className="text-sm font-bold">Entrar con {con}</p>
           <p className="text-xs text-muted">Más rápido y más seguro que la cédula: la llave nunca sale de tu celular.</p>
         </div>
       </div>
@@ -70,6 +72,7 @@ export function HuellaPerfil() {
 
 /** Ofrece activar la huella UNA vez, después del login, si el celular la soporta. */
 export function HuellaOferta() {
+  const con = useAppIphone() ? 'Face ID' : 'tu huella o Face ID';
   const qc = useQueryClient();
   const terminos = useAuthStore((s) => s.customer?.terms_accepted_at);
   const [abierto, setAbierto] = useState(false);
@@ -110,7 +113,7 @@ export function HuellaOferta() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gray-900 text-white"><Fingerprint className="h-8 w-8" /></div>
-            <h2 className="mt-4 font-display text-xl font-bold">Entra con tu huella o Face ID</h2>
+            <h2 className="mt-4 font-display text-xl font-bold">Entra con {con}</h2>
             <p className="mt-2 text-sm text-gray-600">Sin escribir la cédula cada vez. Es más seguro: nadie puede entrar a tu cuenta aunque sepa tus datos.</p>
             <button onClick={activar} className="mt-5 w-full rounded-full bg-gray-900 py-3.5 text-sm font-bold text-white">Activar</button>
             <button onClick={cerrar} className="mt-2 w-full py-3 text-sm font-semibold text-gray-500">Ahora no</button>

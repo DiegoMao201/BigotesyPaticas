@@ -16,6 +16,7 @@ Decisiones:
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import copy
 import hashlib
@@ -57,6 +58,9 @@ ORIGENES = [
 GOOGLE_CLIENT_IDS = [
     c.strip() for c in os.getenv("GOOGLE_OAUTH_CLIENT_IDS", "").split(",") if c.strip()
 ]
+
+# La app de iPhone entra con su propio identificador (público): también va en GOOGLE_OAUTH_CLIENT_IDS.
+GOOGLE_IOS_CLIENT_ID = os.getenv("GOOGLE_IOS_CLIENT_ID", "").strip()
 
 
 # ── firma de estados (reto, vínculo con Google) ────────────────────────
@@ -314,7 +318,17 @@ class GoogleLinkIn(BaseModel):
 @router.get("/google/config")
 async def google_config() -> dict:
     """El portal muestra el botón de Google solo si hay un client ID configurado."""
-    return {"client_id": GOOGLE_CLIENT_IDS[0] if GOOGLE_CLIENT_IDS else None}
+    from app.services import apple_id
+
+    apple = apple_id.activo()
+    return {
+        "client_id": GOOGLE_CLIENT_IDS[0] if GOOGLE_CLIENT_IDS else None,
+        "apple": apple,
+        # Apple (4.8) no admite Google en el iPhone si no está también "Continuar con Apple".
+        "ios_client_id": GOOGLE_IOS_CLIENT_ID
+        if apple and GOOGLE_IOS_CLIENT_ID in GOOGLE_CLIENT_IDS
+        else None,
+    }
 
 
 @router.post("/google")
@@ -335,15 +349,32 @@ async def google_login(payload: GoogleIn, response: Response, db: DBSession) -> 
         raise HTTPException(status_code=401, detail="Google no confirmó tu cuenta")
     sub, email = info["sub"], (info.get("email") or "").lower()
 
+    return await _entrar_o_unir(
+        db,
+        response,
+        {"google_sub": sub},
+        email if info.get("email_verified") else "",
+        info.get("name") or "",
+        "g",
+        email,
+    )
+
+
+async def _entrar_o_unir(
+    db, response: Response, llaves: dict, correo: str, nombre: str, tipo: str, visible: str = ""
+) -> dict:
+    """Google y Apple ya dijeron quién es. `llaves` = lo que se guarda en el cliente (la primera
+    lo identifica); `correo` = solo si está verificado y es suyo de verdad."""
+    campo, valor = next(iter(llaves.items()))
     c = (
-        await db.execute(select(Customer).where(Customer.extra["google_sub"].astext == sub))
+        await db.execute(select(Customer).where(Customer.extra[campo].astext == valor))
     ).scalar_one_or_none()
-    if c is None and email and info.get("email_verified"):
+    if c is None and correo:
         por_correo = (
             (
                 await db.execute(
                     select(Customer).where(
-                        and_(Customer.email == email, Customer.deleted_at == None)
+                        and_(Customer.email == correo, Customer.deleted_at == None)
                     )
                 )
             )
@@ -352,24 +383,56 @@ async def google_login(payload: GoogleIn, response: Response, db: DBSession) -> 
         )
         if len(por_correo) == 1:
             c = por_correo[0]
-            extra = dict(c.extra or {})
-            extra["google_sub"] = sub
-            c.extra = extra
     if c is not None:
         if not _activo(c):
             raise HTTPException(
                 status_code=403, detail="Esta cuenta se cerró porque pediste eliminarla."
             )
+        c.extra = {**(c.extra or {}), **llaves}
         return await _emitir_sesion(db, response, c)
     # Primera vez: unir con la cédula (llave de facturas y puntos), una sola vez.
     return {
         "status": "link_required",
         "link_token": _firmar(
-            {"t": "g", "sub": sub, "email": email, "name": info.get("name", "")}, ttl=900
+            {"t": tipo, "llaves": llaves, "email": correo, "name": nombre}, ttl=900
         ),
-        "email": email,
-        "name": info.get("name"),
+        "email": visible or correo,
+        "name": nombre or None,
     }
+
+
+# ── APPLE (solo la app de iPhone) ──────────────────────────────────────
+class AppleIn(BaseModel):
+    credential: str
+    nonce: str
+    codigo: str | None = None
+    nombre: str | None = None
+
+
+@router.post("/apple")
+async def apple_login(
+    payload: AppleIn, request: Request, response: Response, db: DBSession
+) -> dict:
+    from app.api.v1.portal_codigo import frenar_ip
+    from app.services import apple_id
+
+    if not apple_id.activo():
+        raise HTTPException(status_code=503, detail="Entrar con Apple aún no está activo")
+    frenar_ip(request)
+    try:
+        info = await asyncio.to_thread(apple_id.verificar, payload.credential, payload.nonce)
+    except Exception as e:
+        raise HTTPException(status_code=401, detail="Apple no confirmó tu cuenta") from e
+    # "Ocultar mi correo" da una dirección de paso: no se guarda como correo del cliente.
+    de_paso = str(info.get("is_private_email", "")).lower() == "true"
+    verificado = str(info.get("email_verified", "")).lower() == "true"
+    correo = (info.get("email") or "").lower() if verificado and not de_paso else ""
+    llaves = {"apple_sub": info["sub"]}
+    revocacion = await apple_id.llave_de_revocacion(payload.codigo)
+    if revocacion:
+        llaves["apple_revocar"] = revocacion
+    nombre = " ".join((payload.nombre or "").split())[:120]
+    return await _entrar_o_unir(db, response, llaves, correo, nombre, "a")
 
 
 @router.post("/google/link")
@@ -386,7 +449,7 @@ async def google_unir(
 
     frenar_ip(request)
     st = _leer(payload.link_token)
-    if st.get("t") != "g":
+    if st.get("t") not in ("g", "a") or not st.get("llaves"):
         raise HTTPException(status_code=400, detail="Solicitud inválida")
     doc, tel = payload.document_id.strip(), payload.phone.strip()
     correo_g = (st.get("email") or "").lower()
@@ -405,20 +468,19 @@ async def google_unir(
             sumar_fallo(c)
             await db.commit()
             raise HTTPException(status_code=401, detail=telefono_no_coincide(c))
-        # 8-nov-2026: si la cuenta ya tiene OTRO correo, Google no basta: se manda código a
+        # 8-nov-2026: si la cuenta ya tiene OTRO correo, Google o Apple no bastan: se manda código a
         # ese correo (si no, cualquiera con la cédula y el teléfono uniría su propio Google).
         if c.email and c.email.lower() != correo_g:
-            return await paso_seguro(db, request, response, c, None, {"gsub": st["sub"]})
+            return await paso_seguro(db, request, response, c, None, {"llaves": st["llaves"]})
     else:
         c = Customer(full_name=st.get("name") or "", document_id=doc, phone=tel, extra={})
         db.add(c)
         await db.flush()
-    extra = dict(c.extra or {})
-    extra["google_sub"] = st["sub"]
+    extra = {**(c.extra or {}), **st["llaves"]}
     if correo_g:
         if not c.email:
             c.email = correo_g
-        extra["correo_verificado"] = correo_g  # Google ya verificó ese correo
+        extra["correo_verificado"] = correo_g  # Google o Apple ya lo verificaron
     extra.pop("acceso_fallos", None)
     c.extra = extra
     return await _emitir_sesion(db, response, c)

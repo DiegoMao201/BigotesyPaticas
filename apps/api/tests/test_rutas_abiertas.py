@@ -37,7 +37,7 @@ PUBLICAS = {
     "POST /v1/portal/auth/signup", "POST /v1/portal/auth/login", "POST /v1/portal/auth/logout",
     "POST /v1/portal/auth/delete-request", "GET /v1/portal/auth/google/config",
     "POST /v1/portal/auth/passkey/login/options", "POST /v1/portal/auth/passkey/login/verify",
-    "POST /v1/portal/auth/google", "POST /v1/portal/auth/google/link", "POST /v1/portal/auth/login/correo",
+    "POST /v1/portal/auth/google", "POST /v1/portal/auth/apple", "POST /v1/portal/auth/google/link", "POST /v1/portal/auth/login/correo",
     "POST /v1/portal/auth/login/reenviar", "POST /v1/portal/auth/login/verificar",
     "GET /v1/public/grooming/availability", "POST /v1/public/grooming/book", "POST /v1/public/orders",
     "GET /v1/public/shipping/departamentos", "POST /v1/public/shipping/quote", "POST /v1/public/pago-libre",

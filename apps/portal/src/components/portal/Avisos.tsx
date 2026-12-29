@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { BellRing, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { activarPush, estadoPush, probarPush, type EstadoPush } from '@/lib/push';
+import { enAppIphone, pedirAlIphone } from '@/lib/app-iphone';
+import { activarPush, estadoPush, probarPush, renovarAvisosApple, type EstadoPush } from '@/lib/push';
 import { useAuthStore } from '@/lib/auth-store';
 import { tomarTurno } from '@/lib/turno';
 
@@ -12,7 +13,8 @@ async function activarConMensaje(): Promise<EstadoPush> {
   try {
     const e = await activarPush();
     if (e === 'activo') toast.success('Listo: te avisaremos aunque la app esté cerrada');
-    if (e === 'bloqueado') toast.error('Los avisos están bloqueados', { description: 'Actívalos en Ajustes del celular → Apps → Bigotes y Paticas → Notificaciones.' });
+    if (e === 'bloqueado') toast.error('Los avisos están bloqueados', { description: 'Actívalos en Ajustes del celular → Apps → Bigotes y Paticas → Notificaciones.',
+      ...(enAppIphone() && { action: { label: 'Abrir', onClick: () => { pedirAlIphone('ajustes').catch(() => {}); } } }) });
     return e;
   } catch (err) {
     toast.error((err as Error).message);
@@ -70,12 +72,14 @@ export function AvisosOferta() {
   const terminos = useAuthStore((s) => s.customer?.terms_accepted_at);
   const [abierto, setAbierto] = useState(false);
 
+  useEffect(() => { renovarAvisosApple().catch(() => {}); }, []);
+
   useEffect(() => {
     if (!terminos) return;
     let vivo = true;
     (async () => {
       try { if (localStorage.getItem('bp_avisos_ofrecidos')) return; } catch { return; }
-      if ((await estadoPush()) !== 'apagado' || Notification.permission !== 'default') return;
+      if ((await estadoPush()) !== 'apagado' || (enAppIphone() ? (await pedirAlIphone<string>('avisos.estado')) !== 'sin_pedir' : Notification.permission !== 'default')) return;
       setTimeout(() => { if (vivo && tomarTurno('avisos')) setAbierto(true); }, 2000);
     })();
     return () => { vivo = false; };

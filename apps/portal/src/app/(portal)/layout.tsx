@@ -5,6 +5,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { auth, type MeResponse } from '@/lib/api';
 import { useAuthStore } from '@/lib/auth-store';
+import { useAppIphone } from '@/lib/app-iphone';
 import { BottomNav } from '@/components/ui/bottom-nav';
 import { SOSButton } from '@/components/ui/sos-button';
 import { CartButton } from '@/components/cart/CartButton';
@@ -59,16 +60,28 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
 
   // Solo un 401 significa "no hay sesión". Un fallo de red no debe sacar a nadie de la app.
   const sinSesion = (error as { status?: number } | null)?.status === 401;
+  // App de iPhone: la tienda se puede mirar sin cuenta; se pide al confirmar el pedido.
+  const iphone = useAppIphone();
+  const invitado = sinSesion && enTienda && iphone;
 
   useEffect(() => {
     if (data) setCustomer(data);
     // recuerda a dónde iba (p. ej. el QR de citas) para volver ahí después de entrar
     if (sinSesion) {
       clear();
+      if (invitado) return;
       router.replace(`/login?next=${encodeURIComponent(pathname || '/dashboard')}`);
     }
-  }, [data, sinSesion, setCustomer, clear, router, pathname]);
+  }, [data, sinSesion, invitado, setCustomer, clear, router, pathname]);
 
+  if (invitado) {
+    return (
+      <div className="min-h-[100dvh]">
+        {children}
+        <BottomNav />
+      </div>
+    );
+  }
   if (sinSesion) return null;
   if (!data && !guardado) {
     // Sin señal o la API caída y sin sesión guardada: se dice y se deja reintentar.

@@ -1,10 +1,10 @@
 'use client';
 import Script from 'next/script';
-import { useCargaDiferida } from '@/lib/useCargaDiferida';
+import { abiertaDesdeIphone, useCargaDiferida } from '@/lib/useCargaDiferida';
 
 export function MetaPixel() {
   const pixelId = process.env.NEXT_PUBLIC_META_PIXEL_ID;
-  const cargar = useCargaDiferida();
+  const cargar = useCargaDiferida() && !abiertaDesdeIphone();
 
   if (!pixelId || pixelId === 'PENDIENTE_DIEGO_CREA_BM') return null;
 

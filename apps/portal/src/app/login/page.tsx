@@ -10,9 +10,11 @@ import { auth, pets, referral as referralApi, type LoginResponse } from '@/lib/a
 import { useAuthStore } from '@/lib/auth-store';
 import { cn } from '@/lib/utils';
 import Image from 'next/image';
+import Link from 'next/link';
 import { Logo } from '@/components/brand/Logo';
 import { AccesoRapido } from '@/components/auth/AccesoRapido';
 import { google as googleApi } from '@/lib/passkeys';
+import { useAppIphone } from '@/lib/app-iphone';
 import { PasoCodigo, PasoCorreo } from '@/components/auth/PasoCodigo';
 
 const VIDEO_MP4  = process.env.NEXT_PUBLIC_LOGIN_VIDEO_MP4  ?? '';
@@ -34,6 +36,7 @@ const PAWS = [
 
 function LoginPageInner() {
   const router    = useRouter();
+  const iphone    = useAppIphone();
   const qc        = useQueryClient();
   const { setCustomer } = useAuthStore();
   const searchParams    = useSearchParams();
@@ -50,9 +53,13 @@ function LoginPageInner() {
   const [expanded,  setExpanded]  = useState(false);
   // Primera vez con Google: se une con la cédula una sola vez (8-nov-2026)
   const [linkToken, setLinkToken] = useState<string | null>(null);
+  const [linkCon, setLinkCon] = useState('Google');
   // Código al correo en un celular nuevo (8-nov-2026)
   const [reto, setReto] = useState<string | null>(null);
   const [hint, setHint] = useState('');
+
+  // En el iPhone, con el teclado abierto solo cabe lo que se está llenando.
+  const escribiendo = iphone && expanded;
 
   const [doc,   setDoc]   = useState('');
   const [phone, setPhone] = useState('');
@@ -154,8 +161,8 @@ function LoginPageInner() {
       {/* Overlay teal con atmósfera */}
       <div className="absolute inset-0 bg-gradient-to-b from-[#187f77]/45 via-[#187f77]/35 to-[#0d4a45]/70" />
 
-      {/* Mute */}
-      <button
+      {/* Mute (en la app de iPhone no hay video que silenciar) */}
+      {!iphone && <button
         onClick={() => {
           if (videoRef.current) { videoRef.current.muted = !muted; setMuted(!muted); }
         }}
@@ -163,7 +170,7 @@ function LoginPageInner() {
         aria-label={muted ? 'Activar sonido' : 'Silenciar'}
       >
         {muted ? '🔇' : '🔊'}
-      </button>
+      </button>}
 
       {/* Huellas flotantes */}
       {PAWS.map((p, i) => (
@@ -270,7 +277,7 @@ function LoginPageInner() {
                       className="flex flex-col gap-3 overflow-hidden"
                     >
                       <p className="text-gray-400 text-sm -mt-1">
-                        {linkToken ? 'Último paso: tu cédula y teléfono, para unir Google con tus compras y puntos.' : 'Usa tu cédula y teléfono registrado en la tienda.'}
+                        {linkToken ? `Último paso: tu cédula y teléfono, para unir ${linkCon} con tus compras y puntos.` : 'Usa tu cédula y teléfono registrado en la tienda.'}
                       </p>
 
                       <div className="relative">
@@ -320,17 +327,24 @@ function LoginPageInner() {
                   )}
                 </motion.button>
 
-                {!linkToken && (
+                {!linkToken && !escribiendo && (
                   <AccesoRapido
                     onLogin={(r) => { manejar(r).catch((e) => toast.error(e.message)); }}
-                    onLinkRequerido={(t) => {
+                    onLinkRequerido={(t, con) => {
+                      setLinkCon(con);
                       setLinkToken(t);
                       setExpanded(true);
-                      toast('Une tu cuenta de Google', { description: 'Escribe tu cédula y teléfono una sola vez; la próxima entras con un toque.' });
+                      toast(`Une tu cuenta de ${con}`, { description: 'Escribe tu cédula y teléfono una sola vez; la próxima entras con un toque.' });
                     }}
                   />
                 )}
 
+                {escribiendo ? (
+                  <button type="button" onClick={() => { volver(); setExpanded(false); }} className="py-2 text-sm font-semibold text-gray-500">
+                    Otras formas de entrar
+                  </button>
+                ) : (
+                <>
                 <p className="text-center text-xs text-gray-400 mt-1">
                   ¿Primera vez?{' '}
                   <a href={destino !== '/dashboard' ? `/registro?next=${encodeURIComponent(destino)}` : '/registro'} className="text-primary-700 font-semibold">
@@ -339,13 +353,21 @@ function LoginPageInner() {
                 </p>
 
                 <div className="border-t border-gray-100 mt-2 pt-3 text-center">
+                  {iphone ? (
+                    <Link href="/orders/new" className="inline-flex py-1 text-sm font-semibold text-primary-700">
+                      Ver la tienda sin cuenta
+                    </Link>
+                  ) : (
                   <a
                     href="https://bigotesypaticas.com"
                     className="inline-flex items-center gap-1.5 text-xs text-gray-400 hover:text-primary-700 transition-colors"
                   >
                     ← Volver a la tienda
                   </a>
+                  )}
                 </div>
+                </>
+                )}
               </motion.form>
             ) : step === 'correo' && reto ? (
               <PasoCorreo

@@ -30,7 +30,7 @@ export function CartBar() {
             exit={{ y: 80, opacity: 0 }}
             transition={{ type: 'spring', stiffness: 420, damping: 34 }}
             whileTap={{ scale: 0.98 }}
-            className="fixed inset-x-3 bottom-[78px] z-40 mx-auto flex max-w-[406px] items-center gap-3 rounded-2xl bg-gray-900 px-4 py-3 text-white shadow-[0_12px_32px_rgba(0,0,0,.28)] short:bottom-[58px]"
+            className="barra-carrito fixed inset-x-3 bottom-[78px] z-40 mx-auto flex max-w-[406px] items-center gap-3 rounded-2xl bg-gray-900 px-4 py-3 text-white shadow-[0_12px_32px_rgba(0,0,0,.28)] short:bottom-[58px]"
             aria-label="Ver carrito"
           >
             <span className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-white/10">

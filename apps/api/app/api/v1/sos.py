@@ -151,6 +151,8 @@ async def report_lost_pet(
         )
     cm.exigir_puede_publicar(customer, payload.acepta_reglas)
 
+    cm.exigir_texto_limpio(payload.pet_name, payload.breed, payload.color, payload.description)
+
     event = SOSEvent(
         pet_id=payload.pet_id,
         reporter_customer_id=customer.id,
@@ -330,6 +332,7 @@ async def report_sighting(
             status_code=403, detail="No es posible enviar avistamientos a este reporte."
         )
 
+    cm.exigir_texto_limpio(payload.note)
     sighting = SOSSighting(
         sos_event_id=sos_id,
         spotter_customer_id=customer.id,

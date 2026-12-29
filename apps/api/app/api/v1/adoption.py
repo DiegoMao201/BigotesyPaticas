@@ -83,6 +83,9 @@ async def create_adoption_listing(
         )
     cm.exigir_puede_publicar(customer, payload.acepta_reglas)
 
+    cm.exigir_texto_limpio(
+        payload.title, payload.description, payload.breed, payload.address, payload.delivery_notes
+    )
     listing = AdoptionListing(
         reporter_customer_id=customer.id,
         post_type=payload.post_type,

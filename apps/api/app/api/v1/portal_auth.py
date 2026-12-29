@@ -138,7 +138,9 @@ class SignupRequest(BaseModel):
 
 
 @router.post("/signup", response_model=LoginResponse)
-async def signup(payload: SignupRequest, response: Response, db: DBSession) -> LoginResponse:
+async def signup(
+    payload: SignupRequest, request: Request, response: Response, db: DBSession
+) -> LoginResponse:
     """Auto-registro de cliente nuevo desde la tienda o el portal."""
     doc = payload.document_id.strip()
     phone = _normalize_phone(payload.phone.strip())
@@ -222,18 +224,19 @@ async def signup(payload: SignupRequest, response: Response, db: DBSession) -> L
     # Meta Conversion API — CompleteRegistration
     from app.services import meta_conversion_api as capi
 
-    capi.send_event(
-        "CompleteRegistration",
-        user_data={
-            "email": customer.email,
-            "phone": customer.phone,
-            "external_id": str(customer.id),
-            "first_name": customer.full_name.split()[0] if customer.full_name else "",
-        },
-        custom_data={"content_name": "portal_signup", "status": True},
-        event_id=f"signup_{customer.id}",
-        event_source_url="https://mi.bigotesypaticas.com/registro",
-    )
+    if not capi.desde_app_iphone(request):
+        capi.send_event(
+            "CompleteRegistration",
+            user_data={
+                "email": customer.email,
+                "phone": customer.phone,
+                "external_id": str(customer.id),
+                "first_name": customer.full_name.split()[0] if customer.full_name else "",
+            },
+            custom_data={"content_name": "portal_signup", "status": True},
+            event_id=f"signup_{customer.id}",
+            event_source_url="https://mi.bigotesypaticas.com/registro",
+        )
 
     return LoginResponse(
         status="new",
@@ -597,6 +600,10 @@ _MSG_ELIMINACION = (
 
 async def _cerrar_cuenta(db, customer: Customer, origen: str) -> None:
     extra = dict(customer.extra or {})
+    from app.services import apple_id
+
+    # Apple exige retirar el permiso cuando se elimina la cuenta.
+    await apple_id.revocar(extra.pop("apple_revocar", None))
     extra["eliminacion"] = {"solicitada_en": datetime.now(UTC).isoformat(), "origen": origen}
     customer.extra = extra
     customer.last_lat = None

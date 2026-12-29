@@ -1,5 +1,8 @@
 'use client';
 
+import { BloqueoApp } from '@/components/portal/BloqueoApp';
+import { enAppIphone } from '@/lib/app-iphone';
+import { apagarPush } from '@/lib/push';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -42,6 +45,8 @@ export default function ProfilePage() {
   async function handleLogout() {
     setLoggingOut(true);
     try {
+      // En la app de iPhone el aviso va al aparato: si no se suelta, seguiría recibiendo los de esta cuenta.
+      if (enAppIphone()) await apagarPush().catch(() => {});
       await auth.logout();
     } catch {}
     clear();
@@ -101,6 +106,7 @@ export default function ProfilePage() {
           <CorreoFila />
         </div>
         <div className="mt-3"><HuellaPerfil /></div>
+        <BloqueoApp />
       </div>
 
       {/* Preferencias de notificación */}

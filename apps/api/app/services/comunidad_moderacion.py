@@ -8,6 +8,8 @@ todo eso para que sos.py, rescues.py, adoption.py y community_public.py lo usen 
 
 from __future__ import annotations
 
+import re
+import unicodedata
 import uuid
 from datetime import UTC, datetime
 
@@ -96,6 +98,33 @@ def ip_cliente(request: Request) -> str | None:
 
 
 # ── Reglas y suspensión ─────────────────────────────────────────────────────
+
+
+# Insultos y contenido sexual que no se publican. Se comparan palabras completas y sin tildes.
+# A propósito NO están "perra", "zorra", "cola", "gata" ni "gonorrea": en una comunidad de
+# mascotas son palabras normales o enfermedades reales. Lo demás lo cubren los reportes.
+_VETADAS = re.compile(
+    r"\b(?:"
+    r"hij(?:o|a)s? ?de ?(?:la )?(?:gran )?put[ao]s?|hijue?put\w*|jueput\w*|hpt?as?|hp|"
+    r"put(?:a|o|as|os|ita|itas)|malparid\w*|mal parid[ao]s?|pirob[ao]s?|caremond\w*|carechimb\w*|"
+    r"maric(?:a|as|on|ones|adas?)|mierdas?|verga|culiad\w*|mamague\w*|"
+    r"porno\w*|xxx|nudes|sexo oral"
+    r")\b"
+)
+
+
+def exigir_texto_limpio(*textos: str | None) -> None:
+    """Frena lo ofensivo ANTES de publicarlo; el cliente puede corregir y volver a enviar."""
+    for t in textos:
+        plano = "".join(
+            c
+            for c in unicodedata.normalize("NFD", (t or "").lower())
+            if not unicodedata.combining(c)
+        )
+        if _VETADAS.search(plano):
+            raise HTTPException(
+                422, "Tu texto tiene palabras ofensivas. Cámbialas para poder publicarlo."
+            )
 
 
 def acepto_reglas(cliente: Customer) -> bool:

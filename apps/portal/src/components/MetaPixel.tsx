@@ -12,7 +12,9 @@ export function MetaPixel() {
         id="meta-pixel"
         strategy="afterInteractive"
         dangerouslySetInnerHTML={{
+          // En la app de iPhone no hay rastreo publicitario (reglas de Apple y política de privacidad).
           __html: `
+            if(navigator.userAgent.indexOf('BigotesApp-iOS/')<0){
             !function(f,b,e,v,n,t,s)
             {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
             n.callMethod.apply(n,arguments):n.queue.push(arguments)};
@@ -23,6 +25,7 @@ export function MetaPixel() {
             'https://connect.facebook.net/en_US/fbevents.js');
             fbq('init', '${pixelId}');
             fbq('track', 'PageView');
+            }
           `,
         }}
       />

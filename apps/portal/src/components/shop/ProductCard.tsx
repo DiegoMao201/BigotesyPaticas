@@ -70,7 +70,7 @@ export function ProductCard({ p, onOpen }: { p: ShopProduct; onOpen: (p: ShopPro
           {p.brand && p.brand.toLowerCase() !== 'varios' ? p.brand : ''}
         </p>
         <p className="text-[13px] font-medium leading-snug text-foreground line-clamp-2 min-h-[2.4em]">{p.name}</p>
-        <div className="mt-auto flex items-end justify-between gap-2 pt-1">
+        <div className="mt-auto flex flex-wrap items-end justify-between gap-2 pt-1">
           <div className="leading-tight">
             <p className="text-[15px] font-extrabold tracking-tight text-foreground">{formatCOP(p.price)}</p>
             {descuento && (
@@ -102,7 +102,7 @@ export function ProductCard({ p, onOpen }: { p: ShopProduct; onOpen: (p: ShopPro
                   animate={{ width: 92, opacity: 1 }}
                   exit={{ width: 36, opacity: 0 }}
                   transition={{ type: 'spring', stiffness: 480, damping: 34 }}
-                  className="flex h-9 shrink-0 items-center justify-between overflow-hidden rounded-full bg-primary-700 text-white"
+                  className="ml-auto flex h-9 shrink-0 items-center justify-between overflow-hidden rounded-full bg-primary-700 text-white"
                 >
                   <button type="button" onClick={() => updateQuantity(p.id, qty - 1)} className="flex h-9 w-8 items-center justify-center" aria-label="Quitar uno">
                     <Minus className="h-4 w-4" strokeWidth={2.6} />

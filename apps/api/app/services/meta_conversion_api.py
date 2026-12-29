@@ -8,6 +8,7 @@ import os
 from datetime import datetime
 
 import requests
+from fastapi import Request
 
 log = logging.getLogger(__name__)
 
@@ -15,6 +16,12 @@ _PIXEL_ID = os.environ.get("META_PIXEL_ID", "")
 _ACCESS_TOKEN = os.environ.get("META_ACCESS_TOKEN", "")
 _TEST_CODE = os.environ.get("META_TEST_EVENT_CODE", "")
 _BASE = "https://graph.facebook.com/v18.0"
+
+
+def desde_app_iphone(request: Request) -> bool:
+    """La app de iPhone no comparte datos con Meta: Apple lo trata como rastreo y exigiría
+    pedir permiso (regla 5.1.2). Se reconoce por el agente que agrega la app."""
+    return "BigotesApp-iOS/" in request.headers.get("user-agent", "")
 
 
 def _hash(value: str | None) -> str | None:

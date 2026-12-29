@@ -95,8 +95,16 @@ export async function entrarConPasskey<T>() {
   });
 }
 
+export type ConfigAcceso = { client_id: string | null; apple?: boolean; ios_client_id?: string | null };
+
+/** Lo que devuelve la hoja de Apple del iPhone. `nonce` es el original; Apple solo ve su huella. */
+export type CredencialApple = { credential: string; nonce: string; codigo?: string; nombre?: string };
+export const apple = {
+  login: <T>(c: CredencialApple) => post<T>('/apple', c),
+};
+
 export const google = {
-  config: () => fetch(`${BASE}/google/config`).then((r) => r.json() as Promise<{ client_id: string | null }>),
+  config: () => fetch(`${BASE}/google/config`).then((r) => r.json() as Promise<ConfigAcceso>),
   login: <T>(credential: string) => post<T>('/google', { credential }),
   link: <T>(link_token: string, document_id: string, phone: string) => post<T>('/google/link', { link_token, document_id, phone }),
 };

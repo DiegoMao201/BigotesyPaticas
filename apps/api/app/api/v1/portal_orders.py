@@ -6,7 +6,7 @@ import json
 import uuid
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import and_, func, select
@@ -141,6 +141,7 @@ async def list_orders(
 @router.post("", response_model=OrderOut, status_code=status.HTTP_201_CREATED)
 async def create_order(
     payload: OrderIn,
+    request: Request,
     db: DBSession,
     customer: Customer = PortalUser,
 ) -> OrderOut:
@@ -191,7 +192,7 @@ async def create_order(
             )
 
     # Meta Conversion API — Purchase event
-    if order.unit_price:
+    if order.unit_price and not capi.desde_app_iphone(request):
         total_value = order.unit_price * order.quantity
         capi.send_event(
             "Purchase",

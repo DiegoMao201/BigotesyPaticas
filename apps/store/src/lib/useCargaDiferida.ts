@@ -2,6 +2,20 @@
 import { useEffect, useState } from 'react';
 
 /**
+ * Páginas nuestras que abre la app de iPhone (pagar, política…) llegan con `?origen=app_ios`:
+ * ahí no se cargan ni el píxel de Meta ni la etiqueta de Google. Se recuerda en la visita
+ * para que tampoco se carguen al pasar a otra página.
+ */
+export function abiertaDesdeIphone(): boolean {
+  try {
+    if (new URLSearchParams(window.location.search).get('origen') === 'app_ios') sessionStorage.setItem('bp_app_ios', '1');
+    return sessionStorage.getItem('bp_app_ios') === '1';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * true cuando el visitante toca, hace scroll o teclea, o a los `ms` de cargar la
  * página, lo que pase primero.
  *

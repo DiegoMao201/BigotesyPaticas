@@ -263,3 +263,11 @@ body.escribiendo .bottom-nav {
   pointer-events: none;
   transition: opacity 0.12s ease-out;
 }
+
+
+/* App de iPhone (dic-2026): la barra inferior es nativa. La web queda montada y transparente
+   porque PuenteIphone la usa para saber si hay algo encima. */
+.app-ios .bottom-nav { opacity: 0; }
+.app-ios .bottom-nav > div { min-height: 50px; }
+.app-ios .barra-carrito { bottom: calc(env(safe-area-inset-bottom, 0px) + 62px); }
+.app-ios { -webkit-touch-callout: none; }

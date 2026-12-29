@@ -313,7 +313,7 @@ async def login_correo(payload: CorreoIn, request: Request, db: DBSession) -> di
     await _correo_libre(db, correo, c)
     _mandar(c, correo, pendiente=True)
     await db.commit()
-    return respuesta_codigo(c, correo, {k: v for k, v in st.items() if k == "gsub"})
+    return respuesta_codigo(c, correo, {k: v for k, v in st.items() if k == "llaves"})
 
 
 @router.post("/login/reenviar")
@@ -352,10 +352,8 @@ async def login_verificar(
         extra = copy.deepcopy(c.extra or {})
         extra["correo_verificado"] = c.email.lower()
         c.extra = extra
-    if st.get("gsub"):
-        extra = copy.deepcopy(c.extra or {})
-        extra["google_sub"] = st["gsub"]
-        c.extra = extra
+    if st.get("llaves"):  # venía de unir Google o Apple
+        c.extra = {**copy.deepcopy(c.extra or {}), **st["llaves"]}
     return await _emitir_sesion(db, response, c)
 
 
@@ -411,5 +409,6 @@ async def mi_seguridad(customer: Customer = PortalUser) -> dict:
         "correo_verificado": bool(customer.email)
         and extra.get("correo_verificado") == (customer.email or "").lower(),
         "google": bool(extra.get("google_sub")),
+        "apple": bool(extra.get("apple_sub")),
         "huellas": len(extra.get("passkeys", [])),
     }

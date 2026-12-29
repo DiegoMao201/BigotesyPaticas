@@ -1,6 +1,6 @@
 'use client';
 import Script from 'next/script';
-import { useCargaDiferida } from '@/lib/useCargaDiferida';
+import { abiertaDesdeIphone, useCargaDiferida } from '@/lib/useCargaDiferida';
 
 declare global {
   interface Window {
@@ -17,7 +17,7 @@ const ADS_ID = 'AW-17938999985';
 
 export function GoogleAnalytics() {
   const GA_ID = process.env.NEXT_PUBLIC_GA4_ID;
-  const cargar = useCargaDiferida();
+  const cargar = useCargaDiferida() && !abiertaDesdeIphone();
   if (!GA_ID) return null;
 
   return (
