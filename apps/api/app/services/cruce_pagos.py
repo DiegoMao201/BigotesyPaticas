@@ -18,8 +18,8 @@ Si pagó un poco de más en los 3 días siguientes, también se marca y el sobra
 Todo lo demás (otro valor, otro nombre, dos ventas posibles) queda como `posible`: una propuesta
 en ámbar que Diego confirma o descarta. Un pago nunca se usa en dos ventas.
 
-La señal vive en `orders.metadata.cruce`; no toca ventas anuladas ni pagos de Bold (tienen su
-propio camino en cobros_a_ventas.py).
+La señal vive en `orders.metadata.cruce`; no toca ventas anuladas. Los pagos de Bold los cruza
+cruce_bold.py al comienzo de cada pasada.
 """
 
 from __future__ import annotations
@@ -555,7 +555,7 @@ async def cargar(db) -> tuple[list[Venta], list[Mov], list[Recibo], list[Cobrada
         SELECT o.id, o.order_number, o.balance_due, o.grand_total, o.occurred_at, o.customer_id,
                o.metadata AS meta, c.full_name, c.phone,
                (SELECT array_agg(round(p.amount)::int) FROM sales.payments p WHERE p.order_id = o.id
-                   AND coalesce(p.reference, '') !~ '^(correo|wa):'
+                   AND coalesce(p.reference, '') !~ '^(correo|wa|bold):'
                    AND (p.method ~* 'transfer|nequi' OR o.metadata->>'marked_paid_at' IS NOT NULL)) AS cobros,
                (SELECT array_agg(w.nombre_perfil) FROM wa.conversaciones w
                  WHERE w.canal = 'whatsapp' AND w.nombre_perfil IS NOT NULL
@@ -754,6 +754,9 @@ async def pasada(db) -> dict:
     """Una vuelta completa. Idempotente; quien llama hace commit."""
     # Una sola a la vez, aunque coincida con el arranque de otro contenedor
     await db.execute(text("SELECT pg_advisory_xact_lock(hashtext('cruce_pagos'))"))
+    from app.services import cruce_bold
+
+    bold = await cruce_bold.pasada(db)  # primero la tarjeta: esas ventas ya no buscan transferencia
     ventas, movs, recibos, cobradas, usadas = await cargar(db)
     res = {"pagadas": 0, "posibles": 0, "confirmadas": await _confirmar_con_banco(db, movs, usadas)}
     cruces = {v.id: c for c in decidir(ventas, movs, recibos, cobradas, usadas) for v in c.ventas}
@@ -773,4 +776,4 @@ async def pasada(db) -> dict:
         if nueva != antes:
             o.metadata_ = {**(o.metadata_ or {}), "cruce": nueva}
     await db.flush()
-    return res
+    return {**res, "bold": bold}

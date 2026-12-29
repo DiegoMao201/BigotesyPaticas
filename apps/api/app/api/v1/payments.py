@@ -143,7 +143,9 @@ async def webhook_bold(request: Request, db: DBSession, tareas: BackgroundTasks)
         log.error("BOLD · webhook válido pero sin payment_id · tipo=%s", tipo)
         return Response(status_code=status.HTTP_200_OK)
 
-    nuevo = await _registrar_evento(db, payment_id, tipo, referencia, cuerpo, True, monto)
+    nuevo = await _registrar_evento(
+        db, _clave_evento(tipo, payment_id), tipo, referencia, cuerpo, True, monto
+    )
     if not nuevo:
         # Reintento de algo ya procesado. No es un error: es Bold haciendo su
         # trabajo. 200 para que deje de reintentar.
@@ -153,6 +155,12 @@ async def webhook_bold(request: Request, db: DBSession, tareas: BackgroundTasks)
     log.info("BOLD · evento %s · ref=%s · firma válida con '%s'", tipo, referencia, con_llave)
     tareas.add_task(_procesar, payment_id, tipo, referencia, monto, datos)
     return Response(status_code=status.HTTP_200_OK)
+
+
+def _clave_evento(tipo: str, payment_id: str) -> str:
+    """Bold no documenta si una anulación trae el id de la venta original. Si lo trae, chocaría
+    con la venta ya registrada y se perdería como "reintento": por eso lleva clave propia."""
+    return f"{tipo}:{payment_id}" if tipo.startswith("VOID_") else payment_id
 
 
 async def _registrar_evento(
@@ -206,6 +214,8 @@ async def _procesar(
     """
     from app.db import AsyncSessionLocal
 
+    evento = _clave_evento(tipo, payment_id)
+
     async with AsyncSessionLocal() as db:
         pedido = (
             await db.execute(select(PortalOrder).where(PortalOrder.order_reference == referencia))
@@ -220,10 +230,10 @@ async def _procesar(
             presencial = (datos or {}).get("integration", "").upper() == "POS"
             if presencial or not referencia:
                 log.info("BOLD · %s del datáfono (%s) — sin pedido web que tocar", tipo, payment_id)
-                await _cerrar_evento(db, payment_id, error=None if presencial else "sin referencia")
+                await _cerrar_evento(db, evento, error=None if presencial else "sin referencia")
                 return
             log.error("BOLD · %s: no existe pedido con referencia %s", tipo, referencia)
-            await _cerrar_evento(db, payment_id, error="pedido inexistente")
+            await _cerrar_evento(db, evento, error="pedido inexistente")
             return
 
         if tipo == "SALE_APPROVED":
@@ -231,21 +241,21 @@ async def _procesar(
         elif tipo == "SALE_REJECTED":
             await _marcar(db, pedido, "failed", payment_id)
             log.info("BOLD · pago rechazado · %s", referencia)
-            await _cerrar_evento(db, payment_id)
+            await _cerrar_evento(db, evento)
         elif tipo == "VOID_REJECTED":
             # Se intentó anular y el intento falló: el pago SIGUE siendo válido y el
             # pedido no se toca. Queda escrito porque un intento de anulación es algo
             # que conviene poder mirar después.
             log.warning("BOLD · intento de anulación RECHAZADO en %s", referencia)
-            await _cerrar_evento(db, payment_id)
+            await _cerrar_evento(db, evento)
         elif tipo == "VOID_APPROVED":
             await _marcar(db, pedido, "voided", payment_id)
             # Puede ser un pedido YA DESPACHADO: esto no es una notificación más.
             log.warning("BOLD · ANULACIÓN de %s — revisar si ya se entregó", referencia)
-            await _cerrar_evento(db, payment_id)
+            await _cerrar_evento(db, evento)
         else:
             log.info("BOLD · evento %s sin acción definida (%s)", tipo, referencia)
-            await _cerrar_evento(db, payment_id)
+            await _cerrar_evento(db, evento)
 
 
 async def _aprobar(

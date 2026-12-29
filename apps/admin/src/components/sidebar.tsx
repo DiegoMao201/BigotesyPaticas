@@ -74,6 +74,7 @@ const NAV_GROUPS = [
       { href: '/pos', label: 'Punto de Venta', icon: ShoppingBag, highlight: true },
       { href: '/whatsapp', label: 'WhatsApp', icon: MessageCircle, highlight: true },
       { href: '/sales', label: 'Ventas', icon: ShoppingCart },
+      { href: '/pagos-bold', label: 'Pagos con tarjeta', icon: CreditCard, highlight: true },
       { href: '/customers', label: 'Clientes', icon: Users },
       { href: '/partners', label: 'Aliados', icon: Handshake, highlight: true },
     ],

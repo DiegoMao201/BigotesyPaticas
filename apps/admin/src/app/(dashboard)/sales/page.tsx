@@ -91,7 +91,7 @@ function OrderDetailModal({ order, onClose, onCancelDone, onPaymentDone }: { ord
   });
 
   const markPaidMut = useMutation({
-    mutationFn: () => sales.markPaid(order.id, { method: order.payment_method || 'Efectivo', notes: 'Marcada como pagada desde Admin' }),
+    mutationFn: (method: string) => sales.markPaid(order.id, { method, notes: 'Marcada como pagada desde Admin' }),
     onSuccess: (res) => {
       toast.success(`Pago aplicado: ${formatCurrency(res.amount_applied)}`);
       qc.invalidateQueries({ queryKey: ['orders'] });
@@ -218,6 +218,17 @@ function OrderDetailModal({ order, onClose, onCancelDone, onPaymentDone }: { ord
         )}
 
         <CruceDeVenta order={order} onListo={onPaymentDone} />
+        {order.bold?.estado === 'cruzado' && (
+          <div className="rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-900 p-3 text-sm">
+            <p className="font-semibold">✓ Entró por Bold: {formatCurrency(order.bold.monto)}</p>
+            <p>{order.bold.medio} · {new Date(order.bold.fecha).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' })}</p>
+            <p className="text-xs">
+              {order.bold.motivo}
+              {order.bold.corrigio && ` · decía ${order.bold.corrigio} y el sistema lo corrigió`}
+              {(order.bold.extra ?? 0) > 0 && ` · ${formatCurrency(order.bold.extra ?? 0)} de más quedan como ingreso adicional`}
+            </p>
+          </div>
+        )}
 
         <NotasCreditoVenta order={order} />
 
@@ -236,15 +247,17 @@ function OrderDetailModal({ order, onClose, onCancelDone, onPaymentDone }: { ord
         <div className="flex justify-between w-full">
           <div>
             {order.status !== 'cancelled' && order.payment_status !== 'Pagado' && (
-              <Button
-                variant="outline"
-                size="sm"
+              // Se pregunta el medio: antes quedaba en Efectivo sin avisar (28-dic-2026)
+              <select
+                value=""
+                aria-label="Marcar como pagada: ¿cómo pagó?"
                 disabled={markPaidMut.isPending}
-                onClick={() => markPaidMut.mutate()}
-                className="text-emerald-700 border-emerald-300 hover:bg-emerald-50 mr-2"
+                onChange={(e) => e.target.value && markPaidMut.mutate(e.target.value)}
+                className="h-9 rounded-md border border-emerald-300 bg-white px-2 text-sm font-medium text-emerald-700 mr-2"
               >
-                {markPaidMut.isPending ? 'Aplicando pago…' : 'Marcar como pagada'}
-              </Button>
+                <option value="">{markPaidMut.isPending ? 'Aplicando pago…' : 'Marcar pagada: ¿cómo pagó?'}</option>
+                {['Efectivo', 'Transferencia', 'Nequi', 'Tarjeta'].map((m) => <option key={m}>{m}</option>)}
+              </select>
             )}
             {/* Volver a pendiente. Aparece solo si hay algo que revertir, y pide el
                 motivo antes de tocar nada: el rastro de POR QUÉ se revirtió es lo
@@ -520,6 +533,13 @@ export default function SalesPage() {
                         ✓ {o.cruce.por === 'sistema' ? 'El sistema lo cruzó' : 'Cruce confirmado'}
                         <div className="font-normal">{FUENTE_CRUCE[o.cruce.fuente]}</div>
                         {o.ingreso_adicional && <div>+{formatCurrency(o.ingreso_adicional.valor)} excedente</div>}
+                      </div>
+                    )}
+                    {o.bold?.estado === 'cruzado' && (
+                      <div className="mt-1 text-[11px] font-semibold text-emerald-700 leading-tight">
+                        ✓ {o.bold.medio}
+                        {o.bold.corrigio && <div className="font-normal">decía {o.bold.corrigio}: corregida</div>}
+                        {(o.bold.extra ?? 0) > 0 && <div>+{formatCurrency(o.bold.extra ?? 0)} de más</div>}
                       </div>
                     )}
                     {o.cruce?.estado === 'posible' && Number(o.balance_due) > 0 && (

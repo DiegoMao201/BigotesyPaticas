@@ -16,6 +16,7 @@ from app.api.v1 import (
     catalog_export,
     catalog_feed,
     cobros_a_ventas,
+    cobros_bold,
     community_moderacion,
     community_public,
     contact,
@@ -88,6 +89,7 @@ api_router.include_router(products.admin_products_router, prefix="/v1")
 api_router.include_router(inventory.router, prefix="/v1")
 api_router.include_router(inventory_counts.router, prefix="/v1")
 api_router.include_router(sales.router, prefix="/v1")
+api_router.include_router(cobros_bold.router, prefix="/v1")
 api_router.include_router(analytics.router, prefix="/v1")
 api_router.include_router(tablero.router, prefix="/v1")
 api_router.include_router(intelligence.router, prefix="/v1")

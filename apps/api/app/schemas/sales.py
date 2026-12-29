@@ -108,6 +108,13 @@ class OrderOut(BaseModel):
 
     @computed_field  # type: ignore[prop-decorator]
     @property
+    def bold(self) -> dict | None:
+        """El cobro de Bold (datáfono o en línea) de esta venta (services/cruce_bold.py)."""
+        b = (self.metadata_ or {}).get("bold")
+        return {k: v for k, v in b.items() if k != "antes"} if b else None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
     def cruce(self) -> dict | None:
         """El pago que el sistema encontró para esta venta (services/cruce_pagos.py)."""
         c = (self.metadata_ or {}).get("cruce")

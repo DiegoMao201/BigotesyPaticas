@@ -346,6 +346,18 @@ export interface Order {
     por?: string;
     sobra?: number;
   } | null;
+  /** Cobro de Bold (datáfono o en línea) amarrado a esta venta. */
+  bold?: {
+    estado: 'cruzado' | 'posible';
+    monto: number;
+    fecha: string;
+    medio: string;
+    motivo: string;
+    corrigio?: string | null;
+    cobro?: boolean;
+    extra?: number;
+    por?: string;
+  } | null;
   /** Lo que el cliente pagó de más: suma al margen de esta venta. */
   ingreso_adicional?: { valor: number; concepto: string; fecha: string } | null;
 }
@@ -426,6 +438,13 @@ export const sales = {
     api<{ ok: boolean; order_number: string; payment_status: string; balance_due: number }>(`/v1/sales/orders/${id}/cruce`, {
       method: 'POST', body: JSON.stringify({ es }),
     }),
+  cobrosBold: (dias: number) => api<CobrosBold>(`/v1/sales/cobros-bold?dias=${dias}`),
+  asignarCobroBold: (id: string, ventas: string[]) =>
+    api<{ ok: boolean; ventas: string[] }>(`/v1/sales/cobros-bold/${encodeURIComponent(id)}/asignar`, {
+      method: 'POST', body: JSON.stringify({ ventas }),
+    }),
+  quitarCobroBold: (id: string) =>
+    api<{ ok: boolean; ventas: string[] }>(`/v1/sales/cobros-bold/${encodeURIComponent(id)}/quitar`, { method: 'POST' }),
   /** Corrige a quién pertenece una venta ya registrada, sin anularla. */
   asignarCliente: (id: string, customer_id: string | null, motivo?: string) =>
     api<{ ok: boolean; order_number: string; cliente: string | null }>(`/v1/sales/orders/${id}/cliente`, {
@@ -3136,3 +3155,31 @@ export const whatsapp = {
     }),
   reiniciarSimulador: (chat = '1') => api<{ ok: boolean }>(`/v1/admin/whatsapp/simular/${chat}`, { method: 'DELETE' }),
 };
+
+/** Un pago que entró por Bold y la venta a la que pertenece. */
+export interface CobroBold {
+  id: string;
+  fecha: string;
+  monto: number;
+  medio: string;
+  datafono: boolean;
+  cliente: string | null;
+  estado: 'cruzado' | 'posible' | 'sin_venta' | 'anulado';
+  ventas: { id: string; order_number: string; cliente: string | null; total: number }[];
+  motivo: string | null;
+  corrigio: string | null;
+  cobro_venta: boolean;
+  extra: number;
+  por: string | null;
+  deshacer: boolean;
+  candidatas: { id: string; order_number: string; cliente: string | null; valor: number; fecha: string; metodo: string | null }[];
+}
+export interface CobrosBold {
+  items: CobroBold[];
+  total: number;
+  cruzados: number;
+  corregidas: number;
+  por_revisar: number;
+  monto_por_revisar: number;
+  extra: number;
+}

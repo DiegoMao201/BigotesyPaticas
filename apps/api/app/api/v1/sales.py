@@ -581,6 +581,15 @@ async def mark_order_pending(
             ),
         )
 
+    if (meta.get("bold") or {}).get("estado") == "cruzado":
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Esta venta tiene un cobro de Bold. Si no es de ella, quítalo en "
+                "Ventas → Pagos con tarjeta y vuelve a como estaba."
+            ),
+        )
+
     # Se borran los pagos que creó `mark-paid`. Los abonos que el cliente hizo de
     # verdad se quedan: revertir un error de registro no puede borrar plata cobrada.
     pagos = (await db.execute(select(Payment).where(Payment.order_id == o.id))).scalars().all()
