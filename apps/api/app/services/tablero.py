@@ -1446,10 +1446,191 @@ async def rentabilidad(db, since: datetime, until: datetime) -> dict:
     }
 
 
+# ───────────────────────── App y comunidad ─────────────────────────
+
+META_TESTERS = 12  # Google: 12 personas inscritas en la prueba cerrada…
+DIAS_PRUEBA = 14  # …durante 14 días seguidos.
+
+
+async def app(db, since: datetime, until: datetime) -> dict:
+    """Quién usa la app y el portal, y qué pasa en la comunidad.
+
+    Sale de `portal.visitas` (una fila por cliente, día y origen), que el portal llena desde
+    el 29-dic-2026. Solo cuenta a quien inició sesión: quien instaló y no entró no aparece.
+    """
+    per = _periodo(since, until)
+    d1, d2 = date.fromisoformat(per["desde"]), date.fromisoformat(per["hasta"])
+    a1, a2 = date.fromisoformat(per["anterior_desde"]), date.fromisoformat(per["anterior_hasta"])
+    hoy = _hoy()
+
+    async def _totales(x1: date, x2: date) -> dict:
+        return await _uno(
+            db,
+            """
+            SELECT count(DISTINCT customer_id) FILTER (WHERE origen = 'app') AS personas_app,
+                   count(DISTINCT customer_id) AS personas,
+                   coalesce(sum(aperturas) FILTER (WHERE origen = 'app'), 0) AS aperturas_app,
+                   coalesce(sum(pantallas) FILTER (WHERE origen = 'app'), 0) AS pantallas_app
+            FROM portal.visitas WHERE dia BETWEEN :a AND :b
+            """,
+            a=x1,
+            b=x2,
+        )
+
+    act, ant = await _totales(d1, d2), await _totales(a1, a2)
+
+    serie = await _q(
+        db,
+        """
+        SELECT g::date AS dia,
+               count(DISTINCT v.customer_id) FILTER (WHERE v.origen = 'app') AS app,
+               count(DISTINCT v.customer_id) FILTER (WHERE v.origen = 'pwa') AS pwa,
+               count(DISTINCT v.customer_id) FILTER (WHERE v.origen = 'web') AS web
+        FROM generate_series(CAST(:a AS date), CAST(:b AS date), interval '1 day') g
+        LEFT JOIN portal.visitas v ON v.dia = g::date
+        GROUP BY 1 ORDER BY 1
+        """,
+        a=d1,
+        b=min(d2, hoy),
+    )
+
+    # Una fila por persona que abrió la app alguna vez; lo del rango y lo de los últimos 14 días.
+    personas = await _q(
+        db,
+        f"""
+        WITH v AS (SELECT * FROM portal.visitas WHERE origen = 'app'),
+        p AS (
+            SELECT customer_id,
+                   min(dia) AS primera, max(ultima_at) AS ultima,
+                   count(*) FILTER (WHERE dia BETWEEN :a AND :b) AS dias_rango,
+                   coalesce(sum(aperturas) FILTER (WHERE dia BETWEEN :a AND :b), 0) AS aperturas,
+                   coalesce(sum(pantallas) FILTER (WHERE dia BETWEEN :a AND :b), 0) AS pantallas,
+                   count(*) FILTER (WHERE dia > CAST(:hoy AS date) - {DIAS_PRUEBA}) AS dias_14
+            FROM v GROUP BY 1
+        )
+        SELECT p.*, c.full_name AS nombre, c.phone AS telefono, c.email AS correo,
+               (SELECT count(*) FROM portal.portal_orders o
+                 WHERE o.customer_id = p.customer_id AND o.status <> 'cancelled'
+                   AND date(timezone('America/Bogota', o.created_at)) IN
+                       (SELECT dia FROM v WHERE v.customer_id = p.customer_id AND dia BETWEEN :a AND :b)
+               ) AS pedidos,
+               (SELECT count(*) FROM portal.appointments t
+                 WHERE t.customer_id = p.customer_id AND t.status <> 'cancelled'
+                   AND date(timezone('America/Bogota', t.created_at)) IN
+                       (SELECT dia FROM v WHERE v.customer_id = p.customer_id AND dia BETWEEN :a AND :b)
+               ) AS citas
+        FROM p JOIN crm.customers c ON c.id = p.customer_id
+        ORDER BY p.ultima DESC
+        LIMIT 200
+        """,
+        a=d1,
+        b=d2,
+        hoy=hoy,
+    )
+    lista = [
+        {
+            "id": str(r["customer_id"]),
+            "nombre": r["nombre"] or "(sin nombre)",
+            "telefono": r["telefono"],
+            "correo": r["correo"],
+            "primera": r["primera"].isoformat(),
+            "ultima": r["ultima"].isoformat(),
+            "dias_rango": int(r["dias_rango"]),
+            "dias_14": int(r["dias_14"]),
+            "aperturas": int(r["aperturas"]),
+            "pantallas": int(r["pantallas"]),
+            "pedidos": int(r["pedidos"]),
+            "citas": int(r["citas"]),
+        }
+        for r in personas
+    ]
+
+    con_app_14 = sum(1 for r in lista if r["dias_14"] > 0)
+    primera_app = min((r["primera"] for r in lista), default=None)
+
+    com = await _uno(
+        db,
+        """
+        SELECT
+          (SELECT count(*) FROM community.sos_events WHERE status = 'active' AND hidden_at IS NULL) AS perdidos,
+          (SELECT count(*) FROM community.rescue_events WHERE status = 'open' AND outcome = 'pending' AND hidden_at IS NULL) AS encontrados,
+          (SELECT count(*) FROM community.adoption_listings WHERE status = 'open' AND outcome = 'pending' AND hidden_at IS NULL) AS adopcion,
+          (SELECT count(*) FROM community.sos_events WHERE created_at >= :s AND created_at < :u)
+            + (SELECT count(*) FROM community.rescue_events WHERE created_at >= :s AND created_at < :u)
+            + (SELECT count(*) FROM community.adoption_listings WHERE created_at >= :s AND created_at < :u) AS nuevas,
+          (SELECT count(*) FROM community.comments WHERE status = 'visible' AND created_at >= :s AND created_at < :u) AS comentarios,
+          (SELECT count(*) FROM community.sos_sightings WHERE created_at >= :s AND created_at < :u) AS avistamientos,
+          (SELECT count(*) FROM community.sos_events WHERE status = 'found' AND found_at >= :s AND found_at < :u)
+            + (SELECT count(*) FROM community.rescue_events WHERE outcome = 'reunited' AND resolved_at >= :s AND resolved_at < :u)
+            + (SELECT count(*) FROM community.adoption_listings WHERE outcome = 'matched' AND outcome_at >= :s AND outcome_at < :u) AS finales_felices,
+          (SELECT count(*) FROM community.reports WHERE status = 'open') AS reportes_abiertos
+        """,
+        s=since,
+        u=until,
+    )
+
+    compraron = sum(1 for r in lista if r["pedidos"] > 0)
+    agendaron = sum(1 for r in lista if r["citas"] > 0)
+    activos = [r for r in lista if r["dias_rango"] > 0]
+
+    if not lista:
+        lectura = (
+            "Todavía nadie ha abierto la app con su cuenta. El registro empezó el 29 de diciembre "
+            "de 2026: lo anterior no quedó guardado."
+        )
+    else:
+        falta = max(META_TESTERS - con_app_14, 0)
+        lectura = (
+            f"{con_app_14} persona{'s abrieron' if con_app_14 != 1 else ' abrió'} la app con su cuenta en los "
+            f"últimos {DIAS_PRUEBA} días"
+            + (
+                f"; faltan {falta} para llegar a {META_TESTERS}."
+                if falta
+                else f": ya son {META_TESTERS} o más."
+            )
+            + f" En el período, hicieron pedido {compraron} y agendaron cita {agendaron}."
+        )
+
+    return {
+        "periodo": per,
+        "registro_desde": "2026-12-29",
+        "lectura": lectura,
+        "kpis": {
+            "personas_app": _kpi(_f(act["personas_app"]), _f(ant["personas_app"])),
+            "personas": _kpi(_f(act["personas"]), _f(ant["personas"])),
+            "aperturas_app": _kpi(_f(act["aperturas_app"]), _f(ant["aperturas_app"])),
+            "pantallas_por_apertura": (
+                round(_f(act["pantallas_app"]) / _f(act["aperturas_app"]), 1)
+                if _f(act["aperturas_app"])
+                else None
+            ),
+        },
+        "prueba": {
+            "meta": META_TESTERS,
+            "dias": DIAS_PRUEBA,
+            "con_app_14": con_app_14,
+            "primera_apertura": primera_app,
+        },
+        "embudo": {"abrieron": len(activos), "compraron": compraron, "agendaron": agendaron},
+        "serie": [
+            {
+                "dia": r["dia"].isoformat(),
+                "app": int(r["app"]),
+                "pwa": int(r["pwa"]),
+                "web": int(r["web"]),
+            }
+            for r in serie
+        ],
+        "personas": lista,
+        "comunidad": {k: int(v or 0) for k, v in com.items()},
+    }
+
+
 SECCIONES = {
     "resumen": resumen,
     "ventas": ventas,
     "clientes": clientes,
     "productos": productos,
     "rentabilidad": rentabilidad,
+    "app": app,
 }

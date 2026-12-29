@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import and_, delete, select
+from sqlalchemy import and_, delete, select, text
 
 from app.deps import DBSession
 from app.models.crm import Customer
@@ -604,6 +604,7 @@ async def _cerrar_cuenta(db, customer: Customer, origen: str) -> None:
     customer.last_location_at = None
     customer.notification_prefs = {"push": False, "email": False, "whatsapp": False}
     await db.execute(delete(PortalSession).where(PortalSession.customer_id == customer.id))
+    await db.execute(text("DELETE FROM portal.visitas WHERE customer_id = :c"), {"c": customer.id})
     from app.services.retencion_chat import borrar_chat_de_cliente
 
     await borrar_chat_de_cliente(db, customer.id)

@@ -1536,7 +1536,7 @@ export interface TbClientesPeriodo {
   clientes: number; nuevos: number; recurrentes: number; ventas_nuevos: number;
   ventas_recurrentes: number; ventas_sin_cliente: number; n_sin_cliente: number; n: number;
 }
-export type TbPestana = 'resumen' | 'ventas' | 'clientes' | 'productos' | 'rentabilidad';
+export type TbPestana = 'resumen' | 'ventas' | 'clientes' | 'productos' | 'rentabilidad' | 'app';
 export interface TbHallazgo { tono: 'bueno' | 'alerta' | 'malo' | 'info'; titulo: string; detalle: string; pestana: TbPestana }
 export interface TbBloque { desde: string; hasta: string; ventas: number; n: number; ticket: number; clientes: number; nuevos: number }
 export interface TbRecompra {
@@ -1656,7 +1656,28 @@ export interface TbRentabilidad {
   gastos_mensual: { mes: string; categoria: string; total: number }[];
 }
 
+export interface TbAppPersona {
+  id: string; nombre: string | null; telefono: string | null; correo: string | null;
+  primera: string; ultima: string | null; dias_rango: number; dias_14: number;
+  aperturas: number; pantallas: number; pedidos: number; citas: number;
+}
+export interface TbApp {
+  periodo: TbPeriodo;
+  registro_desde: string;
+  lectura: string;
+  kpis: { personas_app: TbKpi; personas: TbKpi; aperturas_app: TbKpi; pantallas_por_apertura: number };
+  prueba: { meta: number; dias: number; con_app_14: number; primera_apertura: string | null };
+  embudo: { abrieron: number; compraron: number; agendaron: number };
+  serie: { dia: string; app: number; pwa: number; web: number }[];
+  personas: TbAppPersona[];
+  comunidad: {
+    perdidos: number; encontrados: number; adopcion: number; nuevas: number; comentarios: number;
+    avistamientos: number; finales_felices: number; reportes_abiertos: number;
+  };
+}
+
 export const tablero = {
+  app: (r: { start: string; end: string }) => api<TbApp>(`/v1/analytics/tablero/app?start_date=${r.start}&end_date=${r.end}`),
   resumen: (r: { start: string; end: string }) => api<TbResumen>(`/v1/analytics/tablero/resumen?start_date=${r.start}&end_date=${r.end}`),
   ventas: (r: { start: string; end: string }) => api<TbVentas>(`/v1/analytics/tablero/ventas?start_date=${r.start}&end_date=${r.end}`),
   clientes: (r: { start: string; end: string }) => api<TbClientes>(`/v1/analytics/tablero/clientes?start_date=${r.start}&end_date=${r.end}`),

@@ -961,3 +961,19 @@ export const serviceStatus = {
 };
 
 export { ApiError };
+
+// ── Registro de uso (pestaña App del tablero del admin) ──────────────────────
+
+export type OrigenVisita = 'app' | 'pwa' | 'web';
+
+/** No espera respuesta ni reporta fallos: medir nunca debe estorbar. `keepalive` deja que
+ *  la petición termine aunque la app se esté cerrando. */
+export function registrarVisita(body: { origen: OrigenVisita; apertura?: boolean; pantallas?: number }) {
+  fetch(`${BASE}/visita`, {
+    method: 'POST',
+    credentials: 'include',
+    keepalive: true,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }).catch(() => {});
+}

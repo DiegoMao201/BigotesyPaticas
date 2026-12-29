@@ -52,6 +52,7 @@ from app.api.v1 import (
     portal_orders,
     portal_pets,
     portal_service_status,
+    portal_visitas,
     products,
     public_grooming,
     public_orders,
@@ -161,6 +162,7 @@ api_router.include_router(portal_notifications.router, prefix="/v1")
 api_router.include_router(portal_notifications.admin_router, prefix="/v1")
 api_router.include_router(portal_service_status.router, prefix="/v1")
 api_router.include_router(portal_location.router, prefix="/v1")
+api_router.include_router(portal_visitas.router, prefix="/v1")
 api_router.include_router(antifraude.router, prefix="/v1")
 # Antes de admin_portal: sus rutas fijas (/orders/{id}/ventas-candidatas) deben
 # declararse antes que las que llevan parámetro en la misma posición.

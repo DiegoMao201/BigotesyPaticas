@@ -18,6 +18,7 @@ import { HuellaOferta } from '@/components/auth/Huella';
 import { CorreoSeguro } from '@/components/auth/CorreoSeguro';
 import { AvisosOferta } from '@/components/portal/Avisos';
 import { DonBigotes } from '@/components/portal/DonBigotes';
+import { useVisitas } from '@/lib/visitas';
 
 export default function PortalLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -52,6 +53,9 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
       sale();
     };
   }, []);
+
+  // Solo cuenta con la sesión confirmada por la API, no con la guardada en el celular.
+  useVisitas(!!data);
 
   // Solo un 401 significa "no hay sesión". Un fallo de red no debe sacar a nadie de la app.
   const sinSesion = (error as { status?: number } | null)?.status === 401;

@@ -21,6 +21,7 @@ const correo = (
 export const revalidate = 3600;
 
 /**
+ * Versión 5 (29-dic-2026): registro propio de uso de la app (días y número de pantallas).
  * Versión 4 (28-dic-2026): se dice completo lo que se envía a Meta (registro y pedido,
  * datos de contacto cifrados) y el plazo de conservación de las facturas (10 años).
  * Versión 3 (27-dic-2026): chat Don Bigotes (Anthropic como encargado, 12 meses de
@@ -33,7 +34,7 @@ export default function PoliticaPrivacidadPage() {
   return (
     <div className="container-tight py-16 max-w-3xl">
       <h1 className="text-3xl font-display font-bold mb-2">Política de Tratamiento de Datos Personales</h1>
-      <p className="text-muted-foreground text-sm mb-8">Versión 4 · vigente desde el 28 de diciembre de 2026 · aplica a bigotesypaticas.com, mi.bigotesypaticas.com y la app Bigotes y Paticas</p>
+      <p className="text-muted-foreground text-sm mb-8">Versión 5 · vigente desde el 29 de diciembre de 2026 · aplica a bigotesypaticas.com, mi.bigotesypaticas.com y la app Bigotes y Paticas</p>
 
       <div className="prose prose-sm max-w-none space-y-6 text-gray-700 leading-relaxed">
         <section>
@@ -60,7 +61,7 @@ export default function PoliticaPrivacidadPage() {
             <li><strong>Mensajes del chat con Don Bigotes</strong> (nuestro asistente en la web y en la app): responder tus preguntas y ayudarte con pedidos. Las respuestas las genera un sistema de inteligencia artificial y una persona de la tienda puede leer la conversación y responderte. Si escribes desde tu cuenta, el asistente usa tu nombre, tus mascotas y tus compras para atenderte; no le enviamos tu cédula ni tu dirección. No escribas en el chat datos de tarjetas ni contraseñas.</li>
             <li><strong>Publicaciones de la comunidad</strong> (mascotas perdidas, animales encontrados, adopción, avistamientos y comentarios): lo que publiques, con el teléfono de contacto que pongas, lo verán otras personas en la web y en la app. Antes de publicar aceptas las <Link href="/terminos#reglas-comunidad" className="text-teal-600 hover:underline">reglas de la comunidad</Link> y guardamos la fecha en que las aceptaste.</li>
             <li><strong>Reportes y bloqueos:</strong> si reportas una publicación guardamos el motivo y, si no tienes cuenta, solo una huella cifrada de tu conexión (no tu dirección IP) para que un mismo reporte no se cuente dos veces. Quien publicó nunca sabe quién lo reportó. Si bloqueas a alguien, guardamos ese bloqueo para no mostrarte lo que publica.</li>
-            <li><strong>Datos de uso</strong> (páginas vistas, dispositivo, cookies): medir la web y la app con Google Analytics (en la web) y el píxel de Meta (en la web y en la app), para saber qué funciona y medir nuestra publicidad.</li>
+            <li><strong>Datos de uso</strong> (páginas vistas, dispositivo, cookies): medir la web y la app con Google Analytics (en la web) y el píxel de Meta (en la web y en la app), para saber qué funciona y medir nuestra publicidad. Además, cuando entras con tu cuenta guardamos nosotros mismos qué días abriste la app o el portal y cuántas pantallas viste (no cuáles ni qué buscaste), para saber si la app se usa y mejorarla; ese registro no se comparte con nadie y se borra al eliminar tu cuenta.</li>
           </ul>
           <p className="mt-3">
             <strong>No pedimos ni guardamos los datos de tu tarjeta.</strong> Los pagos en línea los procesa Bold; nosotros solo recibimos la confirmación del pago.
