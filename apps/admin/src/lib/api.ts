@@ -3023,6 +3023,7 @@ export interface WaAjustes {
   modelo: string;
   mensajes_mes: number;
   gratis_mes: number;
+  contactos?: number;
 }
 
 export interface WaCalendario {
@@ -3078,6 +3079,16 @@ export const whatsapp = {
   // leer chats y proponer reglas tarda (lee mucho texto): hasta 3 minutos
   aprender: (dias: number) =>
     api<{ propuestas: string[] }>('/v1/admin/whatsapp/aprender', { method: 'POST', body: JSON.stringify({ dias }), timeoutMs: 180_000 }),
+  importarContactos: async (archivos: FileList) => {
+    const fd = new FormData();
+    Array.from(archivos).forEach((f, i) => fd.append(`archivo${i}`, f));
+    const r = await fetch(`${API_BASE}/v1/admin/whatsapp/contactos`, {
+      method: 'POST', body: fd, headers: { Authorization: `Bearer ${getToken() ?? ''}` },
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'No se pudo leer el archivo');
+    return j as { contactos: number; con_chat: number };
+  },
   aprenderArchivo: async (archivos: FileList) => {
     const fd = new FormData();
     Array.from(archivos).forEach((f, i) => fd.append(`archivo${i}`, f));

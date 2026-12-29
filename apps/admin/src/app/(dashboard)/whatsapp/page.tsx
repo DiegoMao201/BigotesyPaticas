@@ -479,6 +479,7 @@ function Interruptor() {
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ['wa-ajustes'], queryFn: whatsapp.ajustes });
   const [numeros, setNumeros] = useState('');
+  const [subiendo, setSubiendo] = useState(false);
   useEffect(() => { if (data) setNumeros(data.numeros_prueba.map(telefono).join(', ')); }, [data]);
   if (!data) return null;
 
@@ -491,11 +492,26 @@ function Interruptor() {
         numeros_prueba: numeros.split(/[,;\n]/).map((n) => n.trim()).filter(Boolean),
         horas_pausa: data!.horas_pausa,
       });
-      toast.success(modo === 'apagado' ? 'Agente apagado' : modo === 'prueba' ? 'Agente en prueba: solo contesta a los números de prueba' : modo === 'fuera_horario' ? 'El agente contesta de 7 p. m. a 8 a. m., de 12 a 2, y todo el día domingos y festivos' : 'Agente activo para todos');
+      toast.success(modo === 'apagado' ? 'Agente apagado' : modo === 'prueba' ? 'Agente en prueba: solo contesta a los números de prueba' : modo === 'fuera_horario' ? 'El agente contesta de 7 p. m. a 8 a. m., de 12 a 2, y todo el día domingos, festivos y días cerrados' : 'Agente activo para todos');
       qc.invalidateQueries({ queryKey: ['wa-ajustes'] });
       qc.invalidateQueries({ queryKey: ['wa-resumen'] });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'No se pudo guardar');
+    }
+  }
+
+  async function subirContactos(input: HTMLInputElement) {
+    if (!input.files?.length) return;
+    setSubiendo(true);
+    try {
+      const r = await whatsapp.importarContactos(input.files);
+      toast.success(`${r.contactos} contactos leídos: ${r.con_chat} chats ya salen con tu nombre guardado`);
+      qc.invalidateQueries();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se pudo');
+    } finally {
+      setSubiendo(false);
+      input.value = '';
     }
   }
 
@@ -521,7 +537,7 @@ function Interruptor() {
         </div>
       </div>
       {data.modo === 'fuera_horario' && (
-        <p className="text-[11px] text-emerald-700 font-semibold">Contesta de 7 p. m. a 8 a. m., de 12 a 2, y todo el día domingos y festivos. El resto, Angela.</p>
+        <p className="text-[11px] text-emerald-700 font-semibold">Contesta de 7 p. m. a 8 a. m., de 12 a 2, y todo el día domingos, festivos y días que marques cerrados. El resto, Angela.</p>
       )}
       <div className="flex items-center gap-2">
         <span className="text-xs font-semibold text-gray-600">🐾 Don Bigotes (web y portal)</span>
@@ -545,6 +561,12 @@ function Interruptor() {
         title="Desde oct-2026 Meta cobra los mensajes que salen por la API después de 1.000 al mes. Sin método de pago, al pasar el tope dejan de llegar. Lo que escribes desde el celular no cuenta.">
         Mensajes por la API este mes: {data.mensajes_mes.toLocaleString('es-CO')} de {data.gratis_mes.toLocaleString('es-CO')} gratis
       </p>
+      <label className={`flex items-center justify-between gap-2 rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold text-[#0d4a45] cursor-pointer ${subiendo ? 'opacity-50 pointer-events-none' : ''}`}
+        title="Exporta los contactos del celular de la tienda (.vcf) o de Google Contactos (.csv)">
+        <span>{subiendo ? 'Leyendo contactos…' : '📇 Subir contactos del celular'}</span>
+        <span className="font-normal text-gray-500">{data.contactos ?? 0} con nombre</span>
+        <input type="file" accept=".vcf,.csv,text/vcard,text/x-vcard,text/csv" multiple className="hidden" onChange={(e) => subirContactos(e.target)} />
+      </label>
       <p className={`text-[11px] ${data.conectado ? 'text-emerald-700' : 'text-amber-700'}`}>
         {data.conectado ? '● Conectado a WhatsApp' : '● Aún sin conectar a WhatsApp (falta el paso en Meta). El simulador sí funciona.'}
       </p>
@@ -744,7 +766,7 @@ function DiasCerrados() {
         <div>
           <p className="font-bold text-gray-800 flex items-center gap-2"><CalendarX className="h-4 w-4" /> Cerrar un día</p>
           <p className="text-xs text-gray-500 mt-1">
-            Ese día el agente sigue contestando y tomando pedidos, pero dice que salen el próximo día que abramos, y no
+            Ese día el agente contesta el WhatsApp todo el día y toma pedidos, pero dice que salen el próximo día que abramos, y no
             ofrece citas de peluquería. Los domingos y festivos ya están cerrados solos.
           </p>
         </div>

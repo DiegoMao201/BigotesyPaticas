@@ -32,6 +32,12 @@ def test_domingos_y_festivos_todo_el_dia():
         assert ag.puede_contestar(AJ, "57300", dia) is si, dia
 
 
+def test_dia_que_diego_marca_cerrado():
+    aj = {**AJ, "dias_cerrados": [{"fecha": "2026-12-30", "motivo": "inventario"}]}
+    assert ag.puede_contestar(aj, "57300", datetime(2026, 12, 30, 10, tzinfo=ag.TZ))
+    assert not ag.puede_contestar(aj, "57300", datetime(2026, 12, 31, 10, tzinfo=ag.TZ))
+
+
 def test_la_pausa_del_dia_no_calla_la_noche():
     c = WaConversacion(modo="agente", pausado_hasta=_a(20) + timedelta(hours=5))
     assert not ag.callado(AJ, c, _a(20))

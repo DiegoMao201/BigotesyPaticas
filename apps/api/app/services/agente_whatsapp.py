@@ -75,13 +75,17 @@ CFG: contextvars.ContextVar[dict] = contextvars.ContextVar("wa_cfg", default={})
 EMOJI = re.compile("[\U0001f300-\U0001faff\u2600-\u27bf\u2b50\u2764]")
 
 
-def fuera_de_horario(ahora: datetime | None = None) -> bool:
+def fuera_de_horario(ahora: datetime | None = None, aj: dict | None = None) -> bool:
     """Diego, 28-dic-2026: el agente contesta *"después de las 7 de la noche y antes de las 8 am
-    y de 12 a 2"*, y *"todo el día los domingos y los festivos"*. El resto contesta Angela."""
+    y de 12 a 2"*, y *"todo el día los domingos y los festivos"*, y los días que él marque cerrados en el admin (`aj["dias_cerrados"]`). El resto
+    contesta Angela."""
     from app.services.calendario import festivos
 
     ahora = (ahora or datetime.now(TZ)).astimezone(TZ)
     if ahora.weekday() == 6 or ahora.date() in festivos(ahora.year):
+        return True
+    hoy = ahora.date().isoformat()
+    if any(x.get("fecha") == hoy for x in (aj or {}).get("dias_cerrados") or []):
         return True
     h = ahora.hour
     return h >= 19 or h < 8 or 12 <= h < 14
@@ -90,7 +94,7 @@ def fuera_de_horario(ahora: datetime | None = None) -> bool:
 def puede_contestar(aj: dict, telefono: str, ahora: datetime | None = None) -> bool:
     if aj["modo"] == "activo":
         return True
-    if aj["modo"] == "fuera_horario" and fuera_de_horario(ahora):
+    if aj["modo"] == "fuera_horario" and fuera_de_horario(ahora, aj):
         return True
     if aj["modo"] in ("prueba", "fuera_horario"):
         return telefono in set(aj.get("numeros_prueba") or [])
@@ -102,7 +106,7 @@ def callado(aj: dict, conv: WaConversacion, ahora: datetime) -> bool:
     escribió por la mañana, a las 8 de la noche ya no está): ahí manda QUIETO_MIN, en `atender`."""
     if conv.modo == "humano":
         return True
-    if aj["modo"] == "fuera_horario" and fuera_de_horario(ahora):
+    if aj["modo"] == "fuera_horario" and fuera_de_horario(ahora, aj):
         return False
     return bool(conv.pausado_hasta and conv.pausado_hasta > ahora)
 
@@ -1191,7 +1195,7 @@ async def t_pasar_a_diego(t: Turno, motivo: str, celular: str = "") -> dict:
             "ok": True,
             "nota": "El equipo ya tiene el aviso. " + _nota_paso(motivo),
         }
-    nombre = t.conv.nombre_perfil or tel or t.conv.telefono
+    nombre = (t.conv.datos or {}).get("contacto") or t.conv.nombre_perfil or tel or t.conv.telefono
     await notify_admins(
         t.db,
         notif_type="whatsapp_handoff",
@@ -2511,7 +2515,7 @@ async def responder(
     web = conv.canal != "whatsapp"
     del_chat = list(mensajes)  # el chat tal cual, sin lo que se agrega en las vueltas
     cfg = CFG.get()
-    fuera = not web and (cfg.get("fuera") or (enviar and fuera_de_horario()))
+    fuera = not web and (cfg.get("fuera") or (enviar and fuera_de_horario(aj=await ajustes(db))))
     if fuera and solo_se_despide(mensajes):
         log.info("WHATSAPP · solo se despidió: %s", conv.telefono)
         if not sombra:
@@ -2532,6 +2536,10 @@ async def responder(
                 [
                     await _momento(db, hasta),
                     FUERA_TXT if fuera else "",
+                    f"En el celular de la tienda este número está guardado como «{contacto}». Es una nota interna: no se la "
+                    "digas ni lo saludes con eso; te sirve para saber si es cliente, proveedor, familiar o amigo."
+                    if not web and (contacto := (conv.datos or {}).get("contacto"))
+                    else "",
                     "" if web else await pizarra(db, hasta),
                     await _ficha_cliente(db, conv),
                     "Datos de este chat: "
@@ -2906,10 +2914,9 @@ async def rezagados() -> int:
     """Fuera de horario, cada 10 minutos: el cliente que escribió en la última hora y quedó sin
     respuesta (entró a las 6:55, Angela estaba en el chat y se fue, o la API se reinició)."""
     ahora = datetime.now(TZ)
-    if not fuera_de_horario(ahora):
-        return 0
     async with AsyncSessionLocal() as db:
-        if (await ajustes(db))["modo"] != "fuera_horario":
+        aj = await ajustes(db)
+        if aj["modo"] != "fuera_horario" or not fuera_de_horario(ahora, aj):
             return 0
         filas = (
             await db.execute(
@@ -3022,7 +3029,7 @@ async def _atender(conv_id: uuid.UUID, mensaje_id: uuid.UUID) -> None:
             await notify_admins(
                 db,
                 notif_type="whatsapp_handoff",
-                title=f"⚠️ WhatsApp sin responder: {conv.nombre_perfil or conv.telefono}",
+                title=f"⚠️ WhatsApp sin responder: {(conv.datos or {}).get('contacto') or conv.nombre_perfil or conv.telefono}",
                 body=conv.motivo_humano,
                 data={"conversacion_id": str(conv.id)},
             )

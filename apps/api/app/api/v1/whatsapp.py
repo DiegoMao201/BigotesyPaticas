@@ -537,6 +537,7 @@ async def conversaciones(
             or_(
                 WaConversacion.telefono.like(like),
                 WaConversacion.nombre_perfil.ilike(like),
+                WaConversacion.datos["contacto"].astext.ilike(like),
                 Customer.full_name.ilike(like),
             )
         )
@@ -929,7 +930,48 @@ async def ver_ajustes(db: DBSession) -> dict:
         "modelo": agente.MODELO,
         "mensajes_mes": await mensajes_del_mes(db),
         "gratis_mes": GRATIS_MES,
+        "contactos": (
+            await db.execute(
+                select(func.count())
+                .select_from(WaConversacion)
+                .where(WaConversacion.datos.has_key("contacto"))
+            )
+        ).scalar_one(),
     }
+
+
+@router.post("/contactos")
+async def importar_contactos(request: Request, db: DBSession) -> dict:
+    """Los nombres con que están guardados en el celular (28-dic-2026). Meta avisa solo de los
+    contactos nuevos o editados desde que se conectó el número; los de antes entran con el
+    archivo de contactos del celular (.vcf) o de Google Contactos (.csv)."""
+    from app.services.contactos import leer
+
+    form = await request.form()
+    nombres: dict[str, str] = {}
+    for f in [v for v in form.values() if hasattr(v, "read")][:10]:
+        crudo = await f.read()
+        if len(crudo) > 40_000_000:
+            raise HTTPException(413, "Archivo muy grande (máximo 40 MB).")
+        nombres.update(leer(crudo))
+    if not nombres:
+        raise HTTPException(
+            422, "No encontré contactos con teléfono: sube el .vcf del celular o el .csv de Google."
+        )
+    con_chat = 0
+    for tel, nombre in nombres.items():
+        conv = await _conversacion(db, tel)
+        con_chat += conv.ultimo_mensaje_at is not None
+        # directo en la base: no pisa lo que otra tarea esté guardando en `datos`
+        await db.execute(
+            text(
+                "UPDATE wa.conversaciones SET datos = coalesce(datos, '{}'::jsonb) || "
+                "jsonb_build_object('contacto', CAST(:n AS text)) WHERE id = :i"
+            ),
+            {"n": nombre, "i": conv.id},
+        )
+    await db.commit()
+    return {"contactos": len(nombres), "con_chat": con_chat}
 
 
 @router.put("/ajustes", dependencies=[Depends(require_permission("admin"))])
