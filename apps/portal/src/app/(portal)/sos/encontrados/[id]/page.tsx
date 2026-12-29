@@ -3,17 +3,19 @@
 import { useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, MapPin, Phone, CalendarDays, CheckCircle2 } from 'lucide-react';
 import { rescues } from '@/lib/api';
 import { formatRelativeDate } from '@/lib/utils';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { PhotoLightbox } from '@/components/PhotoLightbox';
 import { AccionesPublicacion, AvisoOculto } from '@/components/portal/Comunidad';
+import { Compartir, ControlPublicacion, Foro } from '@/components/portal/Foro';
 
 export default function RescueEventDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  const qc = useQueryClient();
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const { data: event, isLoading } = useQuery({
@@ -79,7 +81,7 @@ export default function RescueEventDetailPage() {
                 className="aspect-square rounded-xl overflow-hidden relative bg-[#E6F5F1]"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={a.thumb_url ?? a.photo_url} alt={a.description ?? 'Animal rescatado'} className="h-full w-full object-contain bg-muted" />
+                <img src={a.thumb_url ?? a.photo_url} alt={a.description ?? 'Animal rescatado'} className="h-full w-full object-cover" />
                 {a.status === 'reunited' && (
                   <span className="absolute inset-0 bg-black/50 flex items-center justify-center">
                     <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-emerald-700">
@@ -92,7 +94,7 @@ export default function RescueEventDetailPage() {
           </div>
         </div>
 
-        {waLink && (
+        {waLink && !event.es_mio && (
           <a
             href={waLink}
             target="_blank"
@@ -102,6 +104,22 @@ export default function RescueEventDetailPage() {
             <Phone className="h-4 w-4" /> Escribir por WhatsApp
           </a>
         )}
+
+        {event.status === 'open' && event.outcome !== 'reunited' && (
+          <Compartir tipo="found" id={event.id} texto={`Encontraron estos animalitos (${event.title}). ¿Reconoces alguno?`} />
+        )}
+
+        {event.es_mio && (
+          <ControlPublicacion
+            tipo="found"
+            id={event.id}
+            activa={event.status === 'open' && event.outcome !== 'reunited'}
+            onResuelta={() => qc.invalidateQueries({ queryKey: ['rescue-detail', id] })}
+            onEliminada={() => router.replace('/comunidad/mias')}
+          />
+        )}
+
+        <Foro tipo="found" id={event.id} ayuda="Nadie ha comentado. Si reconoces a alguno de estos animalitos o sabes de quién puede ser, escríbelo aquí." />
 
         <AccionesPublicacion
           tipo="found"

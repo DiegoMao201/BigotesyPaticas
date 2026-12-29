@@ -63,6 +63,7 @@ def _lost_out(row: SOSEvent) -> dict:
         "species": row.species,
         "breed": row.breed,
         "color": row.color,
+        "description": row.description,
         "photos": row.photos or [],
         "last_seen_lat": float(row.last_seen_lat),
         "last_seen_lng": float(row.last_seen_lng),

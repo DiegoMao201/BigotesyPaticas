@@ -84,6 +84,7 @@ def _event_out(
         "found_at": row.found_at.isoformat(),
         "contact_phone": row.contact_phone,
         "status": row.status,
+        "outcome": row.outcome,
         "created_at": row.created_at.isoformat(),
         "animal_count": len(animals),
         "unclaimed_count": sum(1 for a in animals if a.status == "unclaimed"),

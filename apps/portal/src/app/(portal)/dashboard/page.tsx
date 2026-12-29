@@ -4,7 +4,7 @@ import { DashboardShop } from '@/components/shop/DashboardShop';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Star, Package, Calendar, ChevronRight, RefreshCw, PartyPopper, PawPrint, ShoppingBag, CalendarHeart, Gift, Stethoscope } from 'lucide-react';
+import { Star, Package, Calendar, ChevronRight, RefreshCw, PartyPopper, PawPrint, ShoppingBag, CalendarHeart, Gift, Stethoscope, LifeBuoy, HeartHandshake, Heart, FolderHeart } from 'lucide-react';
 import { pets, loyalty, orders, intelligence } from '@/lib/api';
 import { useAuthStore } from '@/lib/auth-store';
 import { usePetStore } from '@/lib/pet-store';
@@ -371,6 +371,29 @@ export default function DashboardPage() {
           </div>
           <ChevronRight className="h-5 w-5 text-white/70 shrink-0" />
         </Link>
+      </motion.div>
+
+      {/* ── Comunidad: perdidos, encontrados, adopción y lo mío (29-dic-2026).
+           El foro de adopción no tenía entrada desde el inicio. ───────── */}
+      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.31 }} className="rounded-2xl bg-white p-4 shadow-card">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="font-display text-base font-bold text-foreground">Comunidad</h2>
+          <Link href="/comunidad/mias" className="flex items-center gap-1 text-xs font-semibold text-primary-700">
+            <FolderHeart className="h-3.5 w-3.5" /> Mis publicaciones
+          </Link>
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          {[
+            { href: '/sos', Icono: LifeBuoy, label: 'Perdidos', color: '#e8433a', fondo: '#FDEEE9' },
+            { href: '/sos/encontrados', Icono: HeartHandshake, label: 'Encontrados', color: '#187f77', fondo: '#E6F5F1' },
+            { href: '/adopcion', Icono: Heart, label: 'Adopción', color: '#b8760a', fondo: '#FFF4DF' },
+          ].map(({ href, Icono, label, color, fondo }) => (
+            <Link key={href} href={href} className="flex flex-col items-center gap-2 rounded-xl py-3 transition-transform active:scale-95" style={{ background: fondo }}>
+              <Icono className="h-6 w-6" style={{ color }} strokeWidth={2.2} />
+              <span className="text-xs font-bold text-foreground">{label}</span>
+            </Link>
+          ))}
+        </div>
       </motion.div>
 
       {/* ── Finales felices de la comunidad ───────────────────────────── */}

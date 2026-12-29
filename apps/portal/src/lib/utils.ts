@@ -48,6 +48,12 @@ export function getSpeciesEmoji(species: string): string {
 
 export const WHATSAPP_NUMBER = '573206876633';
 
+/** WhatsApp a un número cualquiera de Colombia (el de quien publicó), no al de la tienda. */
+export function whatsappA(telefono: string, message: string): string {
+  const n = telefono.replace(/\D/g, '');
+  return `https://wa.me/${n.startsWith('57') && n.length > 10 ? n : `57${n}`}?text=${encodeURIComponent(message)}`;
+}
+
 export function whatsappLink(message: string): string {
   return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
 }

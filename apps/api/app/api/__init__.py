@@ -17,6 +17,7 @@ from app.api.v1 import (
     catalog_feed,
     cobros_a_ventas,
     cobros_bold,
+    community_mias,
     community_moderacion,
     community_public,
     contact,
@@ -80,6 +81,7 @@ api_router.include_router(seo.router, prefix="/v1")
 api_router.include_router(landings.router, prefix="/v1")
 api_router.include_router(contact.router, prefix="/v1")
 api_router.include_router(community_moderacion.router, prefix="/v1")
+api_router.include_router(community_mias.router, prefix="/v1")
 api_router.include_router(community_moderacion.admin_router, prefix="/v1")
 api_router.include_router(auth.router, prefix="/v1")
 api_router.include_router(products.router, prefix="/v1")

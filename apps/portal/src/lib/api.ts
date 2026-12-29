@@ -217,6 +217,7 @@ export interface SOSEvent {
   species: string;
   breed: string | null;
   color: string;
+  description?: string | null;
   photos: string[];
   last_seen_lat: number;
   last_seen_lng: number;
@@ -240,6 +241,7 @@ export type SOSReportInput = {
   species: 'perro' | 'gato' | 'otro';
   breed?: string | null;
   color: string;
+  description?: string | null;
   last_seen_lat: number;
   last_seen_lng: number;
   last_seen_at?: string;
@@ -312,6 +314,7 @@ export interface RescueEvent {
   found_at: string;
   contact_phone: string | null;
   status: 'open' | 'closed';
+  outcome?: 'pending' | 'reunited';
   created_at: string;
   animal_count: number;
   unclaimed_count: number;
@@ -381,6 +384,9 @@ export interface AdoptionListing {
   contact_phone: string;
   photos: string[];
   status: 'open' | 'closed';
+  outcome?: 'pending' | 'matched';
+  reporter_name?: string | null;
+  con_cuenta?: boolean;
   created_at: string;
   es_mio?: boolean;
   oculto?: boolean;
@@ -440,6 +446,28 @@ export interface UsuarioBloqueado {
   desde: string;
 }
 
+export type TipoForo = 'lost' | 'found' | 'adoption';
+
+export interface MiPublicacion {
+  tipo: TipoForo;
+  id: string;
+  titulo: string;
+  detalle: string;
+  foto: string | null;
+  estado: 'activa' | 'resuelta' | 'cerrada' | 'oculta';
+  creada: string;
+  comentarios: number;
+}
+
+export interface ComentarioForo {
+  id: string;
+  autor: string;
+  texto: string;
+  creado: string;
+  es_mio: boolean;
+  es_del_autor: boolean;
+}
+
 const COMMUNITY_BASE = '/api/v1/community';
 
 export const comunidad = {
@@ -459,6 +487,24 @@ export const comunidad = {
   bloqueados: () => requestBase<UsuarioBloqueado[]>(COMMUNITY_BASE, '/blocks'),
   desbloquear: (id: string) =>
     requestBase<{ ok: boolean }>(COMMUNITY_BASE, `/blocks/${id}`, { method: 'DELETE' }),
+
+  // Lo propio: mis publicaciones, darlas por resueltas, eliminarlas, y el foro (29-dic-2026)
+  mias: () => requestBase<MiPublicacion[]>(COMMUNITY_BASE, '/mias'),
+  resolver: (tipo: TipoForo, id: string, nota?: string) =>
+    requestBase<{ ok: boolean }>(COMMUNITY_BASE, `/publicaciones/${tipo}/${id}/resuelto`, {
+      method: 'POST',
+      body: JSON.stringify({ nota: nota || null }),
+    }),
+  eliminar: (tipo: TipoForo, id: string) =>
+    requestBase<{ ok: boolean }>(COMMUNITY_BASE, `/publicaciones/${tipo}/${id}`, { method: 'DELETE' }),
+  foro: (tipo: TipoForo, id: string) => requestBase<ComentarioForo[]>(COMMUNITY_BASE, `/foro/${tipo}/${id}`),
+  comentar: (tipo: TipoForo, id: string, texto: string, acepta_reglas?: boolean) =>
+    requestBase<ComentarioForo>(COMMUNITY_BASE, `/foro/${tipo}/${id}`, {
+      method: 'POST',
+      body: JSON.stringify({ texto, acepta_reglas }),
+    }),
+  borrarComentario: (id: string) =>
+    requestBase<{ ok: boolean }>(COMMUNITY_BASE, `/foro/comentario/${id}`, { method: 'DELETE' }),
 };
 
 // ── Ubicación del cliente (para SOS + futuro directorio de aliados) ────

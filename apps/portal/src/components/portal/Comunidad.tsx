@@ -9,7 +9,8 @@
  * lista se ve en la web, en la app y en los términos).
  */
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
@@ -27,8 +28,13 @@ export function useEstadoReglas() {
 }
 
 /** Hoja inferior común: fondo que oscurece, sube con resorte, se cierra tocando afuera. */
-function Hoja({ abierta, onCerrar, children }: { abierta: boolean; onCerrar: () => void; children: ReactNode }) {
-  return (
+export function Hoja({ abierta, onCerrar, children }: { abierta: boolean; onCerrar: () => void; children: ReactNode }) {
+  // Se pinta en <body>: dentro de una `.card` (que lleva backdrop-filter) un `fixed` queda
+  // encerrado en la tarjeta en vez de cubrir la pantalla (29-dic-2026).
+  const [montada, setMontada] = useState(false);
+  useEffect(() => setMontada(true), []);
+  if (!montada) return null;
+  return createPortal(
     <AnimatePresence>
       {abierta && (
         <motion.div
@@ -36,7 +42,10 @@ function Hoja({ abierta, onCerrar, children }: { abierta: boolean; onCerrar: () 
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          onClick={onCerrar}
+          onClick={(e) => {
+            e.stopPropagation();
+            onCerrar();
+          }}
         >
           <motion.div
             role="dialog"
@@ -53,7 +62,8 @@ function Hoja({ abierta, onCerrar, children }: { abierta: boolean; onCerrar: () 
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 }
 

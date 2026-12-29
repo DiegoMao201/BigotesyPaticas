@@ -6,12 +6,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
   ArrowLeft, Phone, MessageCircle, MapPin, Gift, Eye,
-  CheckCircle2, Loader2, PartyPopper, ImagePlus,
+  Loader2, PartyPopper, ImagePlus,
 } from 'lucide-react';
 import { sos } from '@/lib/api';
 import { useAuthStore } from '@/lib/auth-store';
 import { useGeolocation } from '@/hooks/useGeolocation';
-import { getSpeciesEmoji, formatDate, formatRelativeDate, whatsappLink } from '@/lib/utils';
+import { getSpeciesEmoji, formatDate, formatRelativeDate, whatsappA } from '@/lib/utils';
+import { Compartir, ControlPublicacion, Foro } from '@/components/portal/Foro';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import {
   AccionesPublicacion, AceptarReglas, AvisoOculto, ReportarMini, useEstadoReglas, useRefrescarReglas,
@@ -69,16 +70,6 @@ export default function SOSDetailPage() {
     onError: (err: Error) => toast.error(err.message ?? 'No se pudo enviar el avistamiento'),
   });
 
-  const { mutate: markFound, isPending: markingFound } = useMutation({
-    mutationFn: () => sos.markFound(id),
-    onSuccess: () => {
-      toast.success('🎉 ¡Qué buena noticia! Marcado como encontrado');
-      qc.invalidateQueries({ queryKey: ['sos-detail', id] });
-      qc.invalidateQueries({ queryKey: ['sos-nearby'] });
-    },
-    onError: (err: Error) => toast.error(err.message ?? 'No se pudo actualizar'),
-  });
-
   if (isLoading) return <LoadingSpinner />;
   if (!event) return null;
 
@@ -86,7 +77,9 @@ export default function SOSDetailPage() {
   const puedeEnviarAviso = estadoReglas?.aceptadas === true || aceptaReglas;
   const isActive = event.status === 'active';
   const mapsUrl = `https://www.google.com/maps?q=${event.last_seen_lat},${event.last_seen_lng}`;
-  const waLink = whatsappLink(
+  // Al teléfono de quien reportó (antes abría el WhatsApp de la tienda, 29-dic-2026).
+  const waLink = whatsappA(
+    event.contact_phone,
     `Hola, vi tu publicación en Bigotes y Paticas sobre ${event.pet_name}. Quiero contarte algo.`
   );
 
@@ -109,7 +102,7 @@ export default function SOSDetailPage() {
             <div className="h-20 w-20 rounded-2xl shrink-0 overflow-hidden bg-[#FDEEE9] flex items-center justify-center text-4xl">
               {event.photos[0] ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={event.photos[0]} alt={event.pet_name} className="h-full w-full object-contain bg-muted" />
+                <img src={event.photos[0]} alt={event.pet_name} className="h-full w-full object-cover" />
               ) : (
                 getSpeciesEmoji(event.species)
               )}
@@ -140,7 +133,7 @@ export default function SOSDetailPage() {
             <div className="flex gap-2 overflow-x-auto scrollbar-hide">
               {event.photos.slice(1).map((url) => (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img key={url} src={url} alt={event.pet_name} className="h-16 w-16 rounded-xl object-contain bg-muted shrink-0" />
+                <img key={url} src={url} alt={event.pet_name} className="h-16 w-16 rounded-xl object-cover shrink-0" />
               ))}
               {isReporter && isActive && (
                 <button
@@ -169,6 +162,10 @@ export default function SOSDetailPage() {
             />
           )}
 
+          {event.description && (
+            <p className="whitespace-pre-line text-sm leading-relaxed text-gray-700">{event.description}</p>
+          )}
+
           <div className="flex flex-col gap-1.5 text-xs text-muted pt-1 border-t border-border">
             <p className="flex items-center gap-1.5">
               <MapPin className="h-3.5 w-3.5 shrink-0" />
@@ -190,7 +187,7 @@ export default function SOSDetailPage() {
         )}
 
         {/* Contacto */}
-        {isActive && (
+        {isActive && !isReporter && (
           <div className="card flex flex-col gap-2">
             <p className="text-xs font-semibold text-muted uppercase tracking-wide">Contactar</p>
             <div className="grid grid-cols-2 gap-3">
@@ -205,11 +202,18 @@ export default function SOSDetailPage() {
         )}
 
         {/* Acciones */}
-        {isActive && isReporter && (
-          <button onClick={() => markFound()} disabled={markingFound} className="btn-primary bg-emerald-600 hover:bg-emerald-700">
-            {markingFound ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-            Marcar como encontrada
-          </button>
+        {isActive && (
+          <Compartir tipo="lost" id={event.id} texto={`Se busca a ${event.pet_name} (${event.species}, ${event.color}). Si la ves, avisa aquí:`} />
+        )}
+
+        {isReporter && (
+          <ControlPublicacion
+            tipo="lost"
+            id={event.id}
+            activa={isActive}
+            onResuelta={() => qc.invalidateQueries({ queryKey: ['sos-detail', id] })}
+            onEliminada={() => router.replace('/comunidad/mias')}
+          />
         )}
 
         {isActive && !isReporter && !showSightingForm && (
@@ -258,6 +262,8 @@ export default function SOSDetailPage() {
             ))}
           </div>
         )}
+
+        <Foro tipo="lost" id={event.id} ayuda="Nadie ha comentado. Si tienes una pista, una idea de dónde buscar o puedes ayudar a difundir, escríbelo aquí." />
 
         <AccionesPublicacion tipo="lost" id={event.id} esMio={isReporter} onBloqueado={() => router.replace('/sos')} />
       </div>

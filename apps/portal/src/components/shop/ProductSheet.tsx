@@ -4,11 +4,12 @@ import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, Minus, Plus, Star, X } from 'lucide-react';
+import { CalendarHeart, Check, Minus, Plus, Star, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePortalCart } from '@/lib/cart-store';
 import { formatCOP, getSpeciesEmoji } from '@/lib/utils';
-import type { ShopProduct } from './types';
+import Link from 'next/link';
+import { esServicioConCita, type ShopProduct } from './types';
 import { promesaEntrega } from './entrega';
 
 interface Pet { id: string; name: string; species: string }
@@ -105,9 +106,11 @@ export function ProductSheet({
                     </span>
                   )}
                 </div>
-                <p className="mt-1 text-xs font-medium text-primary-700">
-                  {promesaEntrega()} a Pereira y Dosquebradas · ganas {Math.floor((product.price * qty) / 1000)} puntos
-                </p>
+                {!esServicioConCita(product) && (
+                  <p className="mt-1 text-xs font-medium text-primary-700">
+                    {promesaEntrega()} a Pereira y Dosquebradas · ganas {Math.floor((product.price * qty) / 1000)} puntos
+                  </p>
+                )}
               </div>
 
               {descripcion && <p className="text-sm leading-relaxed text-gray-600">{descripcion}</p>}
@@ -150,6 +153,20 @@ export function ProductSheet({
               />
             </div>
 
+            {esServicioConCita(product) ? (
+              <div className="sticky bottom-0 mt-4 border-t border-gray-100 bg-white px-5 pt-3">
+                <p className="mb-2 text-xs leading-relaxed text-muted">
+                  Es un servicio con cita. El valor final depende del tamaño y el pelaje; te lo confirmamos antes del baño.
+                </p>
+                <Link
+                  href="/appointments/new"
+                  onClick={onClose}
+                  className="flex h-12 items-center justify-center gap-2 rounded-full bg-primary-700 px-5 text-sm font-bold text-white shadow-[0_8px_20px_rgba(24,127,119,.3)]"
+                >
+                  <CalendarHeart className="h-4 w-4" /> Agendar baño y peluquería
+                </Link>
+              </div>
+            ) : (
             <div className="sticky bottom-0 mt-4 flex items-center gap-3 border-t border-gray-100 bg-white px-5 pt-3">
               <div className="flex h-12 items-center rounded-full bg-gray-100">
                 <button type="button" onClick={() => setQty(Math.max(1, qty - 1))} className="flex h-12 w-11 items-center justify-center" aria-label="Menos">
@@ -171,6 +188,7 @@ export function ProductSheet({
                 <span>{formatCOP(product.price * qty)}</span>
               </motion.button>
             </div>
+            )}
           </motion.div>
         </>
       )}

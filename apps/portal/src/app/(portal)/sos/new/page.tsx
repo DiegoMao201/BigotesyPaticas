@@ -120,7 +120,7 @@ export default function ReportSOSPage() {
             {photoPreview ? (
               <div className="relative h-28 w-28 rounded-2xl overflow-hidden">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={photoPreview} alt="Foto de la mascota" className="h-full w-full object-contain bg-muted" />
+                <img src={photoPreview} alt="Foto de la mascota" className="h-full w-full object-cover" />
               </div>
             ) : (
               <div className="flex flex-col items-center gap-1.5">
@@ -217,6 +217,17 @@ export default function ReportSOSPage() {
             value={form.color ?? ''}
             onChange={(e) => set('color', e.target.value)}
             required
+          />
+        </div>
+
+        <div>
+          <label className="text-xs font-semibold text-muted uppercase tracking-wide mb-1.5 block">Señas para reconocerla</label>
+          <textarea
+            className="input-field min-h-[84px] resize-none"
+            maxLength={1000}
+            placeholder="Collar, placa o chip, manchas, tamaño, si es miedosa o se deja coger, dónde y cómo se perdió…"
+            value={form.description ?? ''}
+            onChange={(e) => set('description', e.target.value)}
           />
         </div>
 

@@ -47,6 +47,8 @@ class SOSEvent(UUIDPKMixin, TimestampMixin, Base):
     species: Mapped[str] = mapped_column(String(30), nullable=False)
     breed: Mapped[str | None] = mapped_column(String(100), nullable=True)
     color: Mapped[str] = mapped_column(String(100), nullable=False)
+    # Señas particulares: collar, chip, carácter, dónde se soltó.
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
     photos: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     last_seen_lat: Mapped[Decimal] = mapped_column(Numeric(9, 6), nullable=False)
     last_seen_lng: Mapped[Decimal] = mapped_column(Numeric(9, 6), nullable=False)
@@ -189,6 +191,10 @@ class CommunityComment(UUIDPKMixin, Base):
     body: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="visible")
     ip_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Quien comentó desde la app con su cuenta (los de la web sin cuenta quedan en NULL).
+    customer_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("crm.customers.id", ondelete="SET NULL"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

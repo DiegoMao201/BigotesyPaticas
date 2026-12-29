@@ -200,7 +200,7 @@ export function DonBigotes() {
       {!abierto && (
         <button
           onClick={() => setAbierto(true)}
-          className="fixed bottom-[5.25rem] right-4 short:bottom-16 z-50 flex items-center"
+          className="flotante fixed bottom-[5.25rem] right-4 short:bottom-16 z-30 flex items-center"
           aria-label="Pregúntale a Don Bigotes"
         >
           <span

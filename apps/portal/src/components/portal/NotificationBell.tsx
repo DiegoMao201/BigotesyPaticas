@@ -102,7 +102,8 @@ export function NotificationBell() {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="relative p-2 rounded-xl hover:bg-white/50 transition-colors"
+        aria-label="Notificaciones"
+        className="relative rounded-full bg-white/90 p-2 shadow-[0_2px_10px_rgba(16,24,40,.12)] backdrop-blur transition-transform active:scale-95"
       >
         <Bell className="h-5 w-5 text-foreground" />
         <AnimatePresence>

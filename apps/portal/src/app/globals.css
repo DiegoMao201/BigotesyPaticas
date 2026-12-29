@@ -56,9 +56,11 @@
            hover:bg-primary-50 active:scale-95 disabled:opacity-50 disabled:pointer-events-none;
   }
 
+  /* Sin backdrop-filter (29-dic-2026): con fondo blanco opaco no se veía, encerraba dentro de
+     la tarjeta cualquier ventana `fixed` que naciera en ella (la hoja del correo en Perfil,
+     reportar un avistamiento) y hacía pesado el scroll en Android. */
   .card {
     @apply rounded-2xl bg-white p-4 shadow-sm border border-white/80;
-    backdrop-filter: blur(8px);
   }
 
   .card-glass {
@@ -251,4 +253,13 @@
   .figura-flota { animation: none; }
   .cinta-halloween { animation: none; background-position: 0% 50%; }
   .cinta-calabaza { animation: none; transform: none; }
+}
+
+/* Mientras se escribe (29-dic-2026): con el teclado abierto, los botones flotantes y el menú
+   inferior subían pegados al teclado y tapaban el campo. Se esconden hasta que se suelta. */
+body.escribiendo .flotante,
+body.escribiendo .bottom-nav {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease-out;
 }

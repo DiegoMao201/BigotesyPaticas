@@ -66,6 +66,7 @@ def _listing_out(row: AdoptionListing) -> dict:
         "contact_phone": row.contact_phone,
         "photos": row.photos or [],
         "status": row.status,
+        "outcome": row.outcome,
         "created_at": row.created_at.isoformat(),
     }
 
@@ -116,7 +117,9 @@ async def list_my_and_public_listings(
     db: DBSession, _customer: Customer = PortalUser, post_type: str | None = None
 ) -> list[dict]:
     q = select(AdoptionListing).where(
-        AdoptionListing.status == "open", AdoptionListing.hidden_at.is_(None)
+        AdoptionListing.status == "open",
+        AdoptionListing.outcome == "pending",  # las que ya encontraron hogar no se ofrecen
+        AdoptionListing.hidden_at.is_(None),
     )
     bloqueados = await cm.bloqueados_por(db, _customer.id)
     if bloqueados:
@@ -148,7 +151,12 @@ async def get_adoption_listing(
         )
     ):
         raise HTTPException(status_code=404, detail="Esta publicación ya no está disponible")
-    return {**_listing_out(row), "es_mio": es_mio, "oculto": row.hidden_at is not None}
+    return {
+        **_listing_out(row),
+        "es_mio": es_mio,
+        "oculto": row.hidden_at is not None,
+        "con_cuenta": row.reporter_customer_id is not None,
+    }
 
 
 @router.post("/listings/{listing_id}/photos", status_code=status.HTTP_201_CREATED)

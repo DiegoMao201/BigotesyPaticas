@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Minus, Plus } from 'lucide-react';
 import { usePortalCart } from '@/lib/cart-store';
 import { formatCOP } from '@/lib/utils';
-import type { ShopProduct } from './types';
+import { esServicioConCita, type ShopProduct } from './types';
 
 /**
  * Tarjeta de producto del portal (8-nov-2026). Lo que hacen las apps grandes de
@@ -23,6 +23,7 @@ export function ProductCard({ p, onOpen }: { p: ShopProduct; onOpen: (p: ShopPro
       : null;
 
   function sumar() {
+    if (esServicioConCita(p)) return onOpen(p); // se agenda, no se despacha
     if (qty === 0) {
       addItem({ product_id: p.id, sku: p.sku ?? '', name: p.name, image_url: p.image_url, unit_price: p.price, quantity: 1 });
       if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate?.(8);

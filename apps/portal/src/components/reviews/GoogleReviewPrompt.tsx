@@ -73,8 +73,8 @@ export function GoogleReviewPrompt() {
 
   return (
     <>
-      <div className="fixed inset-0 bg-black/60 z-50" onClick={handleDismiss} />
-      <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 bg-white rounded-3xl shadow-2xl p-7 max-w-sm w-[90%] z-50">
+      <div className="fixed inset-0 bg-black/60 z-[90]" onClick={handleDismiss} />
+      <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 bg-white rounded-3xl shadow-2xl p-7 max-w-sm w-[90%] z-[91]">
         <button onClick={handleDismiss} className="absolute top-4 right-4 text-gray-400">
           <X size={20} />
         </button>

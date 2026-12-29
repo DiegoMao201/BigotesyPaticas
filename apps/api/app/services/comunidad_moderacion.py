@@ -164,7 +164,7 @@ async def publicacion(db, tipo: str, entidad_id: uuid.UUID):
         return o, (o.reporter_customer_id if o else None), bool(o and o.hidden_at is None)
     if tipo == "comment":
         o = await db.get(CommunityComment, entidad_id)
-        return o, None, bool(o and o.status == "visible")
+        return o, (o.customer_id if o else None), bool(o and o.status == "visible")
     if tipo == "sighting":
         o = await db.get(SOSSighting, entidad_id)
         return o, (o.spotter_customer_id if o else None), o is not None

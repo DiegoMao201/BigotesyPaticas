@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { auth } from '@/lib/api';
+import { auth, type MeResponse } from '@/lib/api';
 import { useAuthStore } from '@/lib/auth-store';
 import { BottomNav } from '@/components/ui/bottom-nav';
 import { SOSButton } from '@/components/ui/sos-button';
@@ -21,11 +21,17 @@ import { DonBigotes } from '@/components/portal/DonBigotes';
 
 export default function PortalLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const { setCustomer } = useAuthStore();
+  const { setCustomer, clear } = useAuthStore();
+  // Abrir al instante (29-dic-2026): si este celular ya tenía la sesión guardada, la app se
+  // pinta de una vez con esos datos y /auth/me se confirma por detrás. Antes cada apertura
+  // esperaba esa consulta con la pantalla de carga. Se lee después de montar para que el
+  // primer render coincida con el del servidor.
+  const [guardado, setGuardado] = useState<MeResponse | null>(null);
+  useEffect(() => setGuardado(useAuthStore.getState().customer), []);
   const pathname = usePathname();
   const enTienda = pathname === '/orders/new';
 
-  const { data, isLoading, isError } = useQuery({
+  const { data, error, refetch, isFetching } = useQuery({
     queryKey: ['portal-me'],
     queryFn: auth.me,
     retry: false,
@@ -33,13 +39,47 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   });
 
   useEffect(() => {
+    const campo = (t: EventTarget | null) =>
+      t instanceof HTMLElement &&
+      t.matches('input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]), textarea, [contenteditable="true"]');
+    const entra = (e: FocusEvent) => campo(e.target) && document.body.classList.add('escribiendo');
+    const sale = () => document.body.classList.remove('escribiendo');
+    document.addEventListener('focusin', entra);
+    document.addEventListener('focusout', sale);
+    return () => {
+      document.removeEventListener('focusin', entra);
+      document.removeEventListener('focusout', sale);
+      sale();
+    };
+  }, []);
+
+  // Solo un 401 significa "no hay sesión". Un fallo de red no debe sacar a nadie de la app.
+  const sinSesion = (error as { status?: number } | null)?.status === 401;
+
+  useEffect(() => {
     if (data) setCustomer(data);
     // recuerda a dónde iba (p. ej. el QR de citas) para volver ahí después de entrar
-    if (isError) router.replace(`/login?next=${encodeURIComponent(pathname || '/dashboard')}`);
-  }, [data, isError, setCustomer, router, pathname]);
+    if (sinSesion) {
+      clear();
+      router.replace(`/login?next=${encodeURIComponent(pathname || '/dashboard')}`);
+    }
+  }, [data, sinSesion, setCustomer, clear, router, pathname]);
 
-  if (isLoading) return <PageLoader />;
-  if (!data) return null;
+  if (sinSesion) return null;
+  if (!data && !guardado) {
+    // Sin señal o la API caída y sin sesión guardada: se dice y se deja reintentar.
+    // Antes cualquier fallo de red sacaba al login.
+    if (error && !isFetching) {
+      return (
+        <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-3 p-8 text-center">
+          <p className="font-display text-lg font-bold text-foreground">No pudimos conectar</p>
+          <p className="max-w-[260px] text-sm text-muted">Revisa tu conexión a internet y vuelve a intentar.</p>
+          <button onClick={() => refetch()} className="btn-primary">Reintentar</button>
+        </div>
+      );
+    }
+    return <PageLoader />;
+  }
 
   return (
     <div className="min-h-[100dvh] pb-40 short:pb-14" style={{ background: 'transparent' }}>

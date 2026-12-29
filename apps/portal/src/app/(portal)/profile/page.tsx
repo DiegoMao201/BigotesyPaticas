@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import Link from 'next/link';
 import { LogOut, MessageCircle, Star, ChevronRight, LifeBuoy, ShoppingBag, CalendarClock, Instagram, Facebook, Music2, Youtube } from 'lucide-react';
 import { auth, portalLocation } from '@/lib/api';
 import { useAuthStore } from '@/lib/auth-store';
@@ -142,6 +143,11 @@ export default function ProfilePage() {
           })}
         </div>
       </div>
+
+      <Link href="/comunidad/mias" className="card flex items-center justify-between py-3.5">
+        <span className="text-sm font-semibold text-foreground">Mis publicaciones en la comunidad</span>
+        <ChevronRight className="h-4 w-4 text-gray-300" />
+      </Link>
 
       {/* Links */}
       <p className="-mb-3 text-xs font-semibold text-muted uppercase tracking-wide px-1">Ayuda y redes</p>

@@ -35,3 +35,7 @@ export function toShop(p: Record<string, unknown>): ShopProduct {
     short_description: (p.short_description as string) ?? null,
   };
 }
+
+/** "Baño y Peluquería" es un servicio con cita, no algo que se despacha: desde su tarjeta
+ *  se agenda (29-dic-2026). El precio real depende del tamaño y lo confirma la tienda. */
+export const esServicioConCita = (p: { slug?: string }) => p.slug === 'bano-y-peluqueria';

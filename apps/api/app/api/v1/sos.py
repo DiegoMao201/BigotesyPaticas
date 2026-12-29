@@ -48,6 +48,7 @@ class SOSReportIn(BaseModel):
     species: str
     breed: str | None = None
     color: str = Field(min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=1000)
     last_seen_lat: float = Field(ge=-90, le=90)
     last_seen_lng: float = Field(ge=-180, le=180)
     last_seen_at: datetime | None = None
@@ -78,6 +79,7 @@ def _sos_out(
         "species": row.species,
         "breed": row.breed,
         "color": row.color,
+        "description": row.description,
         "photos": row.photos or [],
         "last_seen_lat": float(row.last_seen_lat),
         "last_seen_lng": float(row.last_seen_lng),
@@ -156,6 +158,7 @@ async def report_lost_pet(
         species=payload.species,
         breed=payload.breed,
         color=payload.color,
+        description=(payload.description or "").strip() or None,
         photos=[],
         last_seen_lat=payload.last_seen_lat,
         last_seen_lng=payload.last_seen_lng,

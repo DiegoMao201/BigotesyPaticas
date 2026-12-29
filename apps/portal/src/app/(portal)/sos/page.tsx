@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { PawPrint, MapPin, Gift, Plus, RefreshCw, LocateFixed, HeartHandshake, PartyPopper, ShieldCheck } from 'lucide-react';
+import { PawPrint, MapPin, Gift, Plus, RefreshCw, LocateFixed, HeartHandshake, PartyPopper, ShieldCheck, Heart, FolderHeart } from 'lucide-react';
 import { sos, portalLocation } from '@/lib/api';
 import { getSpeciesEmoji, formatRelativeDate } from '@/lib/utils';
 import { useGeolocation } from '@/hooks/useGeolocation';
@@ -57,6 +57,18 @@ export default function SOSListPage() {
             className="inline-flex items-center gap-2 rounded-xl bg-white/15 backdrop-blur px-5 py-3 text-sm font-bold text-white active:scale-95 transition-transform"
           >
             <HeartHandshake className="h-4 w-4" /> Ver animalitos encontrados
+          </Link>
+          <Link
+            href="/adopcion"
+            className="inline-flex items-center gap-2 rounded-xl bg-white/15 backdrop-blur px-5 py-3 text-sm font-bold text-white active:scale-95 transition-transform"
+          >
+            <Heart className="h-4 w-4" /> Adopción
+          </Link>
+          <Link
+            href="/comunidad/mias"
+            className="inline-flex items-center gap-2 rounded-xl bg-white/15 backdrop-blur px-5 py-3 text-sm font-bold text-white active:scale-95 transition-transform"
+          >
+            <FolderHeart className="h-4 w-4" /> Mis publicaciones
           </Link>
           <a
             href="https://bigotesypaticas.com/finales-felices"
@@ -138,7 +150,7 @@ export default function SOSListPage() {
                 <div className="h-16 w-16 rounded-2xl shrink-0 overflow-hidden bg-[#FDEEE9] flex items-center justify-center text-3xl">
                   {ev.photos[0] ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={ev.photos[0]} alt={ev.pet_name} className="h-full w-full object-contain bg-muted" />
+                    <img src={ev.photos[0]} alt={ev.pet_name} className="h-full w-full object-cover" />
                   ) : (
                     getSpeciesEmoji(ev.species)
                   )}

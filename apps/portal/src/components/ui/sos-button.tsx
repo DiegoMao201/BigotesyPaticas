@@ -7,7 +7,7 @@ import { motion } from 'framer-motion';
 
 export function SOSButton() {
   const pathname = usePathname();
-  const active = pathname.startsWith('/sos');
+  const active = /^\/(sos|adopcion|comunidad)/.test(pathname);
   // Dentro de SOS el botón sobra: ya estás ahí y tapaba la lista.
   if (active) return null;
 
@@ -15,7 +15,7 @@ export function SOSButton() {
     <Link
       href="/sos"
       aria-label="SOS — Reportar mascota perdida"
-      className="fixed bottom-[5.25rem] left-4 short:bottom-16 z-50"
+      className="flotante fixed bottom-[5.25rem] left-4 short:bottom-16 z-30"
     >
       {/* Pastilla compacta (27-dic-2026): antes era un círculo con una etiqueta debajo que
           tapaba el contenido; ahora ocupa lo mismo que Don Bigotes al otro lado. */}
