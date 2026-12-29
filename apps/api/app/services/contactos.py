@@ -106,3 +106,23 @@ def completo(actual: str, doc: str | None, direccion: str | None) -> bool:
     return (not cedula(doc) or cedula(doc) in actual) and (
         not (direccion or "").strip() or bool(sep and len(resto.strip()) > 4)
     )
+
+
+def leer_nombre(actual: str) -> dict | None:
+    """Lo contrario de partes_nombre: saca nombre, cédula y dirección de un contacto. None si no
+    trae cédula: así un proveedor, un familiar o un apodo nunca se confunden con un cliente."""
+    m = re.search(r"(?<!\d)\d{6,10}(?!\d)", actual)
+    doc = cedula(m[0]) if m else ""
+    # un celular (3…) o un fijo (60…) de 10 cifras y un NIT (8… o 9… de 9 cifras) no son cédulas
+    if (
+        not doc
+        or (len(doc) == 10 and doc[0] in "36")
+        or (len(doc) == 9 and doc[0] in "89")
+        or not re.search(r"[^\W\d_]{2}", actual[: m.start()])
+    ):
+        return None
+    return {
+        "full_name": " ".join(actual[: m.start()].split()),
+        "document_id": doc,
+        "address": re.sub(r"\s*\([^()]*\)\s*$", "", actual[m.end() :]).strip(),
+    }

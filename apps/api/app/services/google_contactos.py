@@ -1,9 +1,13 @@
-"""Los clientes del admin llegan solos a Google Contactos (y de ahí al celular y a WhatsApp).
+"""Clientes del admin ↔ Google Contactos (y de ahí al celular y a WhatsApp), en las dos vías.
 
-Cada minuto se miran los clientes creados o cambiados; si no hay, no se llama a Google. Nunca se
-borra un contacto ni se toca el que Diego escribió a mano y ya está completo. En `extra` del
-cliente queda {"google_contacto": {"id", "escrito"}}: con eso se sabe si el nombre lo pusimos
-nosotros y se puede corregir cuando cambien la dirección, la cédula o el teléfono en el admin.
+Cada 2 minutos se compara cada cliente con su contacto. En `extra.google_contacto` del cliente
+queda la última vez que quedaron iguales: {"id", "escrito", "visto", "sis"} (contacto, nombre,
+hora de Google y los datos del admin). Con eso se sabe QUIÉN cambió:
+  · cambió el admin   → se corrige el contacto
+  · cambió el celular → se corrige el cliente (lo anterior queda en "antes")
+  · cambiaron ambos el mismo dato → manda el admin
+Nunca se borra nada de ningún lado: ni un dato vacío en el celular vacía el del admin, ni borrar
+el contacto borra al cliente. Del celular solo nace un cliente si el contacto trae cédula.
 """
 
 from __future__ import annotations
@@ -15,19 +19,30 @@ import json
 import logging
 import os
 import re
+from datetime import datetime
 
 import httpx
 from sqlalchemy import text
 
 from app.db import AsyncSessionLocal
-from app.services.contactos import completo, otra_cedula, partes_nombre, telefono
+from app.models.crm import Customer
+from app.services.contactos import completo, leer_nombre, otra_cedula, partes_nombre, telefono
 
 log = logging.getLogger("app.google_contactos")
 API = "https://people.googleapis.com/v1/"
-DESDE = "2026-12-28 20:00-05"  # de aquí en adelante entra todo cliente nuevo; antes, solo con compras
+DESDE = (
+    "2026-12-28 20:00-05"  # de aquí en adelante entra todo cliente nuevo; antes, solo con compras
+)
+CADA = 120
+FRENO = 40  # más clientes que estos cambiados desde el celular en un repaso no es normal: se para
+CAMPOS = ("full_name", "document_id", "address")
 
 
 class PermisoCaido(Exception):
+    pass
+
+
+class Freno(Exception):
     pass
 
 
@@ -61,7 +76,7 @@ async def _contactos(cx: httpx.AsyncClient) -> list[dict]:
             cx,
             "GET",
             "people/me/connections",
-            params={"pageSize": 1000, "personFields": "names,phoneNumbers"}
+            params={"pageSize": 1000, "personFields": "names,phoneNumbers,metadata"}
             | ({"pageToken": pag} if pag else {}),
         )
         out += r.get("connections", [])
@@ -77,40 +92,75 @@ def _tels(p: dict) -> set[str]:
     return {t for f in p.get("phoneNumbers", []) if (t := telefono(f.get("value", "")))}
 
 
-def decidir(c: dict, tel: str, personas: list[dict]) -> list[tuple[str, dict | None, dict]]:
-    """Qué hacer con un cliente: [(accion, contacto, cuerpo)]. Acciones: crear, cambiar, anotar."""
-    mio = (c["extra"] or {}).get("google_contacto") or {}
+def _hora(p: dict) -> str:
+    return max(
+        (f.get("updateTime", "") for f in p.get("metadata", {}).get("sources", [])), default=""
+    )
 
-    def cuerpo(actual: str = "") -> dict:
-        n, d = partes_nombre(c["full_name"], c["document_id"], c["address"], actual)
-        return {"names": [{"givenName": n, "familyName": d}]}
 
-    con_tel = [p for p in personas if tel in _tels(p)]
-    if con_tel:
-        out = []
-        for p in con_tel:
-            act, nuestro = _nombre(p), p["resourceName"] == mio.get("id")
-            nuestro = nuestro and _nombre(p) == mio.get("escrito")
-            # el apodo entre paréntesis que ya se conservó no se pierde al corregir
-            apodo = re.search(r"\(([^()]*)\)$", act)
-            nuevo = cuerpo(apodo[1] if nuestro and apodo else "" if nuestro else act)
-            if act == texto(nuevo):
-                if not nuestro:
-                    out.append(("anotar", p, nuevo))
-            elif nuestro or not (
-                otra_cedula(act, c["document_id"])
-                or completo(act, c["document_id"], c["address"])
-            ):
-                out.append(("cambiar", p, nuevo))
-        return out
-    if mio.get("id"):  # le cambiaron el celular en el admin, o Diego borró el contacto
-        p = next((p for p in personas if p["resourceName"] == mio["id"]), None)
-        if p and _nombre(p) == mio.get("escrito") and len(p.get("phoneNumbers", [])) == 1:
-            return [("cambiar", p, cuerpo() | {"phoneNumbers": _numero(tel)})]
-        return []
-    if c["nuevo"] or c["compras"]:
-        return [("crear", None, cuerpo() | {"phoneNumbers": _numero(tel)})]
-    return []
+def _despues(p: dict, visto: str | None) -> bool:
+    """Google puede devolver por unos minutos la versión vieja: solo cuenta lo posterior."""
+    h = _hora(p)
+    return bool(h and visto) and datetime.fromisoformat(h) > datetime.fromisoformat(visto)
+
+
+def foto(c: dict, tel: str) -> list[str]:
+    return [(c[k] or "").strip() for k in CAMPOS] + [tel]
+
+
+def _cuerpo(c: dict, actual: str = "") -> dict:
+    apodo = re.search(r"\(([^()]*)\)$", actual)
+    if re.search(r"\d{6,}", actual):
+        actual = apodo[1] if apodo else ""
+    n, d = partes_nombre(c["full_name"], c["document_id"], c["address"], actual)
+    return {"names": [{"givenName": n, "familyName": d}]}
+
+
+def decidir(c: dict, tel: str, p: dict | None) -> tuple[dict, dict]:
+    """(cambios para el cliente, cuerpo para el contacto). Vacíos = nada que hacer."""
+    g = (c["extra"] or {}).get("google_contacto") or {}
+    if p is None:
+        if g.get("id") or not (c["nuevo"] or c["compras"]):
+            return {}, {}  # recién creado y sin listar todavía, o Diego borró el contacto
+        return {}, _cuerpo(c) | {"phoneNumbers": _numero(tel)}
+    act = _nombre(p)
+    if g.get("id") != p["resourceName"] or "sis" not in g:  # primera vez que se cruzan
+        if otra_cedula(act, c["document_id"]) or completo(act, c["document_id"], c["address"]):
+            return {}, {}
+        x = _cuerpo(c, act)
+        return {}, ({} if texto(x) == act else x)
+
+    del_admin = {
+        k for k, a, b in zip((*CAMPOS, "phone"), foto(c, tel), g["sis"], strict=True) if a != b
+    }
+    cambios: dict = {}
+    tocado = _despues(p, g.get("visto"))
+    renombrado = tocado and act != g.get("escrito")
+    if renombrado and (nuevo := leer_nombre(act)):
+        base = leer_nombre(g.get("escrito") or "") or dict.fromkeys(CAMPOS, "")
+        for k in CAMPOS:
+            hoy = (c[k] or "").strip()
+            if k in del_admin or not nuevo[k] or nuevo[k] in (base[k], hoy):
+                continue
+            if base[k] or not hoy:
+                cambios[k] = nuevo[k]
+    cuerpo: dict = {}
+    if tel not in _tels(p):
+        if "phone" in del_admin:
+            if len(p.get("phoneNumbers", [])) == 1:
+                cuerpo["phoneNumbers"] = _numero(tel)
+        elif tocado and len(_tels(p)) == 1:
+            t = next(iter(_tels(p)))
+            cambios["phone"] = t[2:] if re.fullmatch(r"573\d{9}", t) else f"+{t}"
+    c2 = c | cambios
+    falta = renombrado and not (
+        completo(act, c2["document_id"], c2["address"]) or otra_cedula(act, c2["document_id"])
+    )
+    if del_admin & set(CAMPOS) or falta:
+        x = _cuerpo(c2, act)
+        if texto(x) != act:
+            cuerpo |= x
+    return cambios, cuerpo
 
 
 def _numero(tel: str) -> list[dict]:
@@ -122,8 +172,16 @@ def texto(cuerpo: dict) -> str:
     return f"{n['givenName']} {n['familyName']}".strip()
 
 
+def _emparejar(c: dict, tel: str, por_id: dict, por_tel: dict) -> dict | None:
+    g = (c["extra"] or {}).get("google_contacto") or {}
+    if p := por_id.get(g.get("id")):
+        return p
+    mismos = por_tel.get(tel, [])
+    doc = c["document_id"] or "-"
+    return next((p for p in mismos if doc in _nombre(p)), mismos[0] if mismos else None)
+
+
 async def sincronizar(aplicar: bool = True) -> dict:
-    """Un repaso: solo los clientes que cambiaron desde el anterior."""
     cred = _credencial()
     hecho: collections.Counter = collections.Counter()
     if not cred:
@@ -134,86 +192,200 @@ async def sincronizar(aplicar: bool = True) -> dict:
             await db.execute(text("SELECT pg_try_advisory_xact_lock(hashtext('google:contactos'))"))
         ).scalar():
             return hecho
-        ahora = (await db.execute(text("SELECT now()"))).scalar()
-        filas = (
-            (
-                await db.execute(
-                    text("""
-            WITH m AS (SELECT coalesce((SELECT (valor #>> '{}')::timestamptz FROM wa.ajustes
-                                        WHERE clave = 'contactos_google'), 'epoch')
-                              - interval '30 seconds' AS t)
-            SELECT c.id, c.full_name, c.document_id, c.phone, c.address, c.extra,
-                   c.created_at >= CAST(CAST(:d AS text) AS timestamptz) AS nuevo,
-                   EXISTS (SELECT 1 FROM sales.orders o WHERE o.customer_id = c.id) AS compras,
-                   (SELECT count(*) FROM crm.customers x WHERE x.deleted_at IS NULL
-                     AND trim(x.full_name) <> '' AND length(coalesce(c.phone, '')) >= 10
-                     AND right(regexp_replace(coalesce(x.phone, ''), '\\D', '', 'g'), 10)
-                       = right(regexp_replace(c.phone, '\\D', '', 'g'), 10)) AS con_ese_tel
-            FROM crm.customers c, m
-            WHERE c.deleted_at IS NULL AND (c.updated_at > m.t OR c.created_at > m.t
-              OR EXISTS (SELECT 1 FROM sales.orders o
-                         WHERE o.customer_id = c.id AND o.created_at > m.t))"""),
-                    {"d": DESDE},
+        async with httpx.AsyncClient(timeout=40) as cx:
+            await _entrar(cx, cred)
+            personas = await _contactos(cx)
+            # los clientes se leen DESPUÉS de Google: lo del admin siempre es lo más fresco
+            filas = [
+                dict(f)
+                for f in (
+                    await db.execute(
+                        text("""
+                SELECT c.id, c.full_name, c.document_id, c.phone, c.address, c.extra,
+                       c.deleted_at IS NOT NULL AS borrado,
+                       c.created_at >= CAST(CAST(:d AS text) AS timestamptz) AS nuevo,
+                       EXISTS (SELECT 1 FROM sales.orders o WHERE o.customer_id = c.id) AS compras
+                FROM crm.customers c"""),
+                        {"d": DESDE},
+                    )
+                ).mappings()
+            ]
+            por_id = {p["resourceName"]: p for p in personas}
+            por_tel: dict[str, list] = collections.defaultdict(list)
+            for p in personas:
+                for t in _tels(p):
+                    por_tel[t].append(p)
+            for c in filas:
+                c["tel"] = telefono(c["phone"] or "")
+            vivos = [
+                c
+                for c in filas
+                if not c["borrado"] and re.search(r"[^\W\d_]", c["full_name"] or "")
+            ]
+            veces = collections.Counter(c["tel"] for c in vivos)
+            conocidos = [
+                c for c in vivos if ((c["extra"] or {}).get("google_contacto") or {}).get("id")
+            ]
+            if len(personas) < len(conocidos) / 2:
+                raise Freno(
+                    f"Google devolvió {len(personas)} contactos y conocíamos {len(conocidos)}"
                 )
-            )
-            .mappings()
-            .all()
-        )
-        pend = []
-        for c in filas:
-            tel = telefono(c["phone"] or "")
-            movil = tel and (not tel.startswith("57") or re.fullmatch(r"573\d{9}", tel))
-            if movil and c["con_ese_tel"] == 1 and re.search(r"[^\W\d_]", c["full_name"] or ""):
-                pend.append((c, tel))
-        if pend:
-            async with httpx.AsyncClient(timeout=40) as cx:
-                await _entrar(cx, cred)
-                personas = await _contactos(cx)
-                for c, tel in pend:
-                    for accion, p, cuerpo in decidir(c, tel, personas):
-                        hecho[accion] += 1
-                        if not aplicar:
-                            continue
-                        if accion == "crear":
-                            p = await _pedir(cx, "POST", "people:createContact", json=cuerpo)
-                        elif accion == "cambiar":
-                            p = await _pedir(
-                                cx,
-                                "PATCH",
-                                f"{p['resourceName']}:updateContact",
-                                params={"updatePersonFields": ",".join(cuerpo)},
-                                json=cuerpo | {"etag": p["etag"]},
-                            )
-                        await _anotar(c["id"], tel, p["resourceName"], _nombre(p) or texto(cuerpo))
-        if aplicar:
-            await db.execute(
-                text("""INSERT INTO wa.ajustes (clave, valor)
-                VALUES ('contactos_google', to_jsonb(CAST(:v AS text)))
-                ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, updated_at = now()"""),
-                {"v": ahora.isoformat()},
-            )
-            await db.commit()
-    if hecho["crear"] or hecho["cambiar"]:
+            tels = {c["tel"] for c in filas if c["tel"]}
+            docs = {c["document_id"] for c in filas if c["document_id"]}
+
+            planes, usados = [], set()
+            for c in vivos:
+                tel = c["tel"]
+                if (
+                    not tel
+                    or veces[tel] > 1
+                    or (tel.startswith("57") and not re.fullmatch(r"573\d{9}", tel))
+                ):
+                    continue
+                p = _emparejar(c, tel, por_id, por_tel)
+                if p:
+                    usados.add(p["resourceName"])
+                cambios, cuerpo = decidir(c, tel, p)
+                if cambios.get("document_id") in docs or telefono(cambios.get("phone", "")) in tels:
+                    # esa cédula o ese celular ya son de otro cliente: lo decide una persona
+                    hecho["choca"] += 1
+                    cambios, cuerpo = {}, {}
+                planes.append((c, tel, p, cambios, cuerpo))
+            nuevos = []
+            for p in personas:
+                d, t = leer_nombre(_nombre(p)), _tels(p)
+                if (
+                    d
+                    and p["resourceName"] not in usados
+                    and len(t) == 1
+                    and re.fullmatch(r"573\d{9}", next(iter(t)))
+                    and not t & tels
+                    and d["document_id"] not in docs
+                ):
+                    docs.add(d["document_id"])
+                    tels |= t
+                    nuevos.append((p, d, next(iter(t))))
+            if sum(bool(x[3]) for x in planes) + len(nuevos) > FRENO:
+                raise Freno(f"{len(nuevos)} clientes nuevos y muchos cambios de golpe")
+
+            for c, tel, p, cambios, cuerpo in planes:
+                try:
+                    await _uno(cx, c, tel, p, cambios, cuerpo, hecho, aplicar)
+                except PermisoCaido:
+                    raise
+                except Exception:
+                    hecho["errores"] += 1
+                    log.exception("GOOGLE CONTACTOS · falló el cliente %s", c["id"])
+            for p, d, tel in nuevos:
+                hecho["cliente_nuevo"] += 1
+                if aplicar:
+                    await _crear_cliente(p, d, tel)
+    if set(hecho) - {"anotar", "choca"}:
         log.info("GOOGLE CONTACTOS · %s", dict(hecho))
     return hecho
 
 
-async def _anotar(cid, tel: str, rn: str, nombre: str) -> None:
-    """En su propia transacción: si algo falla después, este contacto no se crea dos veces.
-    Sin tocar updated_at, para no volver a entrar en el repaso."""
+async def _uno(cx, c, tel, p, cambios, cuerpo, hecho, aplicar) -> None:
+    g = (c["extra"] or {}).get("google_contacto") or {}
+    if cambios:
+        hecho["cliente"] += 1
+    if cuerpo:
+        hecho["contacto" if p else "contacto_nuevo"] += 1
+    if not aplicar:
+        return
+    if cuerpo and not p:
+        p = await _pedir(
+            cx,
+            "POST",
+            "people:createContact",
+            params={"personFields": "names,phoneNumbers,metadata"},
+            json=cuerpo,
+        )
+    elif cuerpo:
+        p = await _pedir(
+            cx,
+            "PATCH",
+            f"{p['resourceName']}:updateContact",
+            params={
+                "updatePersonFields": ",".join(cuerpo),
+                "personFields": "names,phoneNumbers,metadata",
+            },
+            json=cuerpo | {"etag": p["etag"]},
+        )
+    if not p:
+        return
+    c2 = c | cambios
+    vista = _despues(p, g.get("visto")) or cuerpo or g.get("sis") != foto(c, tel)
+    if not vista and g.get("id") == p["resourceName"]:
+        return
+    nota = {
+        "id": p["resourceName"],
+        "escrito": _nombre(p),
+        "visto": _hora(p),
+        "sis": foto(c2, telefono(c2["phone"]) or tel),
+    }
+    if cambios:
+        nota["antes"] = {k: c[k] for k in cambios}
+    elif g.get("antes"):
+        nota["antes"] = g["antes"]
+    if nota != g:
+        hecho["anotar"] += 1
+        await _anotar(c, cambios, nota)
+
+
+async def _anotar(c: dict, cambios: dict, nota: dict) -> None:
+    """En su propia transacción: si algo falla después, este contacto no se crea dos veces."""
     async with AsyncSessionLocal() as db:
-        await db.execute(
-            text("""UPDATE crm.customers SET extra = coalesce(extra, '{}'::jsonb)
-              || jsonb_build_object('google_contacto', jsonb_build_object(
-                   'id', CAST(:r AS text), 'escrito', CAST(:n AS text))) WHERE id = :i"""),
-            {"r": rn, "n": nombre, "i": cid},
+        # `cambios` solo trae claves de CAMPOS y phone; si el admin lo cambió en este instante, gana
+        poner = "".join(f"{k} = CAST(:{k} AS text), " for k in cambios)
+        poner += "updated_at = now(), " if cambios else ""
+        igual = "".join(f" AND {k} IS NOT DISTINCT FROM CAST(:v_{k} AS text)" for k in cambios)
+        r = await db.execute(
+            text(f"""UPDATE crm.customers SET {poner}extra = coalesce(extra, '{{}}'::jsonb)
+              || jsonb_build_object('google_contacto', CAST(:g AS jsonb)) WHERE id = :i{igual}"""),
+            {"g": json.dumps(nota), "i": c["id"]} | cambios | {f"v_{k}": c[k] for k in cambios},
         )
-        await db.execute(
-            text("""UPDATE wa.conversaciones SET datos = coalesce(datos, '{}'::jsonb)
-              || jsonb_build_object('contacto', CAST(:n AS text))
-              WHERE telefono = :t AND canal = 'whatsapp'"""),
-            {"n": nombre[:160], "t": tel},
+        if r.rowcount:
+            await _nombre_en_chat(db, nota["sis"][3], nota["escrito"])
+        await db.commit()
+
+
+async def _nombre_en_chat(db, tel: str, nombre: str) -> None:
+    await db.execute(
+        text("""UPDATE wa.conversaciones SET datos = coalesce(datos, '{}'::jsonb)
+          || jsonb_build_object('contacto', CAST(:n AS text))
+          WHERE telefono = :t AND canal = 'whatsapp' AND datos->>'contacto' IS DISTINCT FROM :n"""),
+        {"n": nombre[:160], "t": tel},
+    )
+
+
+async def _crear_cliente(p: dict, d: dict, tel: str) -> None:
+    async with AsyncSessionLocal() as db:
+        c = Customer(
+            full_name=d["full_name"][:255],
+            document_id=d["document_id"],
+            phone=tel[2:],
+            address=d["address"][:500] or None,
+            notes="Creado desde los contactos del celular",
+            extra={
+                "origen": "celular",
+                "google_contacto": {
+                    "id": p["resourceName"],
+                    "escrito": _nombre(p),
+                    "visto": _hora(p),
+                    "sis": [d["full_name"][:255], d["document_id"], d["address"][:500], tel],
+                },
+            },
         )
+        db.add(c)
+        await db.flush()
+        await db.execute(
+            text(
+                "UPDATE wa.conversaciones SET customer_id = :c WHERE telefono = :t AND customer_id IS NULL"
+            ),
+            {"c": c.id, "t": tel},
+        )
+        await _nombre_en_chat(db, tel, _nombre(p))
         await db.commit()
 
 
@@ -221,7 +393,7 @@ async def bucle() -> None:
     avisado = False
     await asyncio.sleep(45)
     while True:
-        espera = 60
+        espera = CADA
         try:
             await sincronizar()
             avisado = False
@@ -232,14 +404,22 @@ async def bucle() -> None:
             log.error("GOOGLE CONTACTOS · Google no dio acceso: %s", e)
             if not avisado:
                 avisado = True
-                await _avisar()
+                await _avisar(
+                    "Google dejó de dar el permiso de contactos. Hay que volver a autorizarlo."
+                )
+        except Freno as e:
+            espera = 3600
+            log.error("GOOGLE CONTACTOS · freno: %s", e)
+            if not avisado:
+                avisado = True
+                await _avisar(f"Se pausó por seguridad y no se cambió nada: {e}.")
         except Exception:
             espera = 600
             log.exception("GOOGLE CONTACTOS · falló el repaso")
         await asyncio.sleep(espera)
 
 
-async def _avisar() -> None:
+async def _avisar(motivo: str) -> None:
     from app.api.v1.portal_notifications import notify_admins
 
     try:
@@ -247,8 +427,8 @@ async def _avisar() -> None:
             await notify_admins(
                 db,
                 notif_type="sistema",
-                title="Los clientes nuevos no están llegando a Google Contactos",
-                body="Google dejó de dar el permiso de contactos. Hay que volver a autorizarlo.",
+                title="Los contactos del celular y los clientes no se están sincronizando",
+                body=motivo,
             )
             await db.commit()
     except Exception:
