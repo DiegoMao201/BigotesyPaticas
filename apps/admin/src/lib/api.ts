@@ -2985,6 +2985,11 @@ export interface WaPorCumplir {
     espera_desde: string; pendiente?: WaPendiente; vencido?: boolean; texto?: string;
   })[];
 }
+export interface WaPorRevisar extends WaConversacion {
+  clase: 'paso' | 'contesto' | 'anotado';
+  dijo: string | null; dijo_at: string | null;
+  contesto: string | null; contesto_at: string | null; fallo: boolean;
+}
 export interface WaMensaje {
   id: string;
   direccion: 'in' | 'out';
@@ -3010,7 +3015,7 @@ export interface WaDetalle extends WaConversacion {
 }
 export interface WaRegla { id: string; texto: string; activa: boolean; creada_por: string | null; created_at: string }
 export interface WaAjustes {
-  modo: 'apagado' | 'prueba' | 'activo';
+  modo: 'apagado' | 'prueba' | 'fuera_horario' | 'activo';
   modo_web: 'apagado' | 'activo';
   numeros_prueba: string[];
   horas_pausa: number;
@@ -3035,6 +3040,7 @@ export const whatsapp = {
     por_cumplir: number;
     ultimo_evento: { tipo: string; titulo: string; cuerpo: string; at: string; conversacion_id: string | null } | null;
   }>('/v1/admin/whatsapp/resumen'),
+  porRevisar: () => api<WaPorRevisar[]>('/v1/admin/whatsapp/por-revisar'),
   porCumplir: () => api<WaPorCumplir>('/v1/admin/whatsapp/pendientes'),
   asignarVenta: (convId: string, orderId: string) =>
     api<{ ok: boolean; order_number: string; cliente: string | null }>(`/v1/admin/whatsapp/conversaciones/${convId}/asignar-venta`, { method: 'POST', body: JSON.stringify({ order_id: orderId }) }),

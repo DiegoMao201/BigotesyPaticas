@@ -32,7 +32,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 
 from app.db import AsyncSessionLocal
 from app.models.catalog import Product
@@ -75,12 +75,31 @@ CFG: contextvars.ContextVar[dict] = contextvars.ContextVar("wa_cfg", default={})
 EMOJI = re.compile("[\U0001f300-\U0001faff\u2600-\u27bf\u2b50\u2764]")
 
 
-def puede_contestar(aj: dict, telefono: str) -> bool:
+def fuera_de_horario(ahora: datetime | None = None) -> bool:
+    """Diego, 28-dic-2026: el agente contesta *"después de las 7 de la noche y antes de las 8 am
+    y de 12 a 2"*, todos los días. El resto del tiempo contesta Angela."""
+    h = (ahora or datetime.now(TZ)).astimezone(TZ).hour
+    return h >= 19 or h < 8 or 12 <= h < 14
+
+
+def puede_contestar(aj: dict, telefono: str, ahora: datetime | None = None) -> bool:
     if aj["modo"] == "activo":
         return True
-    if aj["modo"] == "prueba":
+    if aj["modo"] == "fuera_horario" and fuera_de_horario(ahora):
+        return True
+    if aj["modo"] in ("prueba", "fuera_horario"):
         return telefono in set(aj.get("numeros_prueba") or [])
     return False
+
+
+def callado(aj: dict, conv: WaConversacion, ahora: datetime) -> bool:
+    """¿Este chat lo lleva una persona? Fuera de horario NO cuenta la pausa de 12 horas (si Angela
+    escribió por la mañana, a las 8 de la noche ya no está): ahí manda QUIETO_MIN, en `atender`."""
+    if conv.modo == "humano":
+        return True
+    if aj["modo"] == "fuera_horario" and fuera_de_horario(ahora):
+        return False
+    return bool(conv.pausado_hasta and conv.pausado_hasta > ahora)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -423,6 +442,16 @@ def _herramientas_web() -> list[dict]:
         out.append(h)
     out[-1]["cache_control"] = {"type": "ephemeral"}
     return out
+
+
+NO_RESPONDER = "[NO RESPONDER]"
+FUERA_TXT = f"""# AHORA LA TIENDA ESTÁ CERRADA Y CONTESTAS TÚ (orden de Diego, 28-dic-2026)
+- Atiende igual de bien que en horario: "claro, con mucho gusto, ¿qué necesitas?". Da la información más completa y precisa que tengas: precios, opciones, domicilio, medios de pago, horario.
+- El despacho se PROGRAMA, nunca es para ya: si es la hora de almuerzo, "te lo programo para después de las 2"; si es de noche o de madrugada, para el próximo día que abrimos (te lo digo en "Ahora es…"). Dilo desde que empiecen a hablar del pedido, sin hora ni "en la mañana" o "en la tarde": la ruta se arma al abrir.
+- Toma el pedido completo (producto, cantidad, dirección, pago) para que quede listo.
+- Lo que solo se puede ver estando en la tienda lo confirmas al abrir ("apenas abramos te confirmo") y usas `pasar_a_diego` con todo el detalle.
+- Baño y peluquería: NO ofrezcas ni confirmes cupo, día ni hora, aunque lo veas en la pizarra. Pregunta qué día le sirve, di que confirmas al abrir y usa `pasar_a_diego`.
+- NO todo mensaje se contesta. Si el último mensaje solo cierra la conversación ("gracias", "ok, quedo atento", un sticker) o el chat claramente NO es de un cliente (familia, amigos, proveedor, publicidad, mensaje automático, número equivocado), responde EXACTAMENTE {NO_RESPONDER} y nada más, sin usar herramientas. No le ofrezcas "lo de siempre" ni abras una venta a quien no ha pedido nada. Un "sí", "listo" o "dale" que acepta algo que le propusiste SÍ se atiende. Si dudas de si es cliente, contesta corto y amable."""
 
 
 def _seccion(texto: str, titulo: str) -> str:
@@ -1226,6 +1255,12 @@ async def t_agendar_peluqueria(
     from app.models.portal import Appointment
     from app.services.citas import cliente_por_telefono, limpiar, mascota_de
 
+    if t.conv.canal == "whatsapp":
+        # La agenda real la lleva la tienda y no está completa en el sistema (12-dic-2026).
+        return {
+            "error": "Por WhatsApp la cita la confirma la tienda: usa pasar_a_diego con el dueño, la mascota, la raza o "
+            "tamaño y el día que quiere, y dile que ya le confirmas la hora."
+        }
     if especie not in ("perro", "gato") or not re.fullmatch(r"\d{2}:00", hora or ""):
         return {"error": "Especie debe ser perro o gato y la hora HH:00."}
     try:
@@ -2370,6 +2405,24 @@ def _texto_de(mensajes: list[dict], rol: str) -> str:
     )
 
 
+def solo_se_despide(mensajes: list[dict]) -> bool:
+    """ "Mil gracias", "tranquila": no piden nada, y contestarles abría una venta que nadie pidió
+    (prueba del 28-dic-2026). Si la tienda había preguntado o propuesto algo, lo decide el agente."""
+    dicho = _texto_de(mensajes[-1:], "user")
+    antes = _texto_de([m for m in mensajes if m["role"] == "assistant"][-1:], "assistant")
+    return (
+        bool(
+            re.search(
+                r"gracias|tranquil|bendiciones|igualmente|feliz (noche|d[ií]a|tarde)", dicho, re.I
+            )
+        )
+        and len(dicho.split()) <= 7
+        and "?" not in dicho
+        and "[" not in dicho
+        and not re.search(r"\?|total|confirm", antes, re.I)
+    )
+
+
 def falta_pedir_foto(respuesta: str, mensajes: list[dict]) -> bool:
     """Preguntó cuánto vale el baño, no ha mandado foto y la respuesta no se la pide."""
     pregunta = _texto_de(mensajes[-1:], "user")
@@ -2434,12 +2487,31 @@ async def responder(
         log.warning("WHATSAPP · tope: %s (%s)", motivo, conv.telefono)
         return None
 
+    empezo = datetime.now(TZ)
+    if enviar and conv.canal == "whatsapp":
+        # Todo lo que este turno va a leer queda atendido (si el turno se descarta, se deshace).
+        await db.execute(
+            update(WaMensaje)
+            .where(
+                WaMensaje.conversacion_id == conv.id,
+                WaMensaje.direccion == "in",
+                WaMensaje.estado == "recibido",
+                WaMensaje.created_at <= empezo,
+            )
+            .values(estado="atendido")
+        )
     mensajes = await _historial(db, conv, hasta)
     if not mensajes or mensajes[-1]["role"] != "user":
         return None
     web = conv.canal != "whatsapp"
     del_chat = list(mensajes)  # el chat tal cual, sin lo que se agrega en las vueltas
     cfg = CFG.get()
+    fuera = not web and (cfg.get("fuera") or (enviar and fuera_de_horario()))
+    if fuera and solo_se_despide(mensajes):
+        log.info("WHATSAPP · solo se despidió: %s", conv.telefono)
+        if not sombra:
+            await db.commit()
+        return None
     sistema = [
         {"type": "text", "text": _prompt_web() if web else cfg.get("prompt") or PROMPT},
         {
@@ -2454,6 +2526,7 @@ async def responder(
             "text": "\n\n".join(
                 [
                     await _momento(db, hasta),
+                    FUERA_TXT if fuera else "",
                     "" if web else await pizarra(db, hasta),
                     await _ficha_cliente(db, conv),
                     "Datos de este chat: "
@@ -2653,6 +2726,14 @@ async def responder(
                 )
         mensajes.append({"role": "user", "content": resultados})
 
+    if fuera and NO_RESPONDER in respuesta_txt:
+        log.info("WHATSAPP · no hacía falta contestar a %s", conv.telefono)
+        if sombra:
+            await db.rollback()
+        else:
+            await db.commit()
+        return None
+
     if not respuesta_txt:
         # Sin respuesta (se agotaron las vueltas o un rechazo): nunca dejar al cliente en visto.
         if not conv.necesita_humano:
@@ -2703,6 +2784,28 @@ async def responder(
             estado="sombra",
             uso=uso,
         )
+
+    if (
+        enviar
+        and not web
+        and not {"crear_pedido", "enviar_fotos"} & set(uso["herramientas"])
+        and (
+            await db.execute(
+                select(WaMensaje.id)
+                .where(
+                    WaMensaje.conversacion_id == conv.id,
+                    WaMensaje.created_at > empezo,
+                    WaMensaje.tipo != "reaction",
+                    WaMensaje.autor.in_(("cliente", "diego", "admin")),
+                )
+                .limit(1)
+            )
+        ).first()
+    ):
+        # Mientras pensaba, el cliente escribió algo más (contesta ese turno, con todo) o
+        # contestó una persona de la tienda: este borrador ya no sirve.
+        await db.rollback()
+        return None
 
     estado, wa_id, error = "retenido", None, None
     if enviar and web:
@@ -2780,9 +2883,67 @@ async def transcribir(db, m: WaMensaje) -> None:
         log.exception("WHATSAPP · no se pudo transcribir la nota de voz %s", m.id)
 
 
+QUIETO_MIN = 15  # si una persona de la tienda escribió hace menos, el agente no se mete
+
+
+async def _ya_contestaron(db, conv_id, desde: datetime, solo_persona: bool = False) -> bool:
+    st = select(WaMensaje.id).where(
+        WaMensaje.conversacion_id == conv_id,
+        WaMensaje.direccion == "out",
+        WaMensaje.created_at > desde,
+    )
+    if solo_persona:
+        st = st.where(WaMensaje.autor.in_(("diego", "admin")))
+    return (await db.execute(st.limit(1))).first() is not None
+
+
+async def rezagados() -> int:
+    """Fuera de horario, cada 10 minutos: el cliente que escribió en la última hora y quedó sin
+    respuesta (entró a las 6:55, Angela estaba en el chat y se fue, o la API se reinició)."""
+    ahora = datetime.now(TZ)
+    if not fuera_de_horario(ahora):
+        return 0
+    async with AsyncSessionLocal() as db:
+        if (await ajustes(db))["modo"] != "fuera_horario":
+            return 0
+        filas = (
+            await db.execute(
+                text("""
+            SELECT u.conversacion_id, u.id FROM wa.conversaciones c
+            CROSS JOIN LATERAL (SELECT * FROM wa.mensajes m WHERE m.conversacion_id = c.id AND m.tipo <> 'reaction'
+                                ORDER BY m.created_at DESC LIMIT 1) u
+            WHERE c.canal = 'whatsapp' AND c.telefono NOT LIKE 'sim%' AND c.modo <> 'humano'
+              AND coalesce(c.datos->>'tipo', 'cliente') = 'cliente'
+              AND u.direccion = 'in' AND u.estado = 'recibido'
+              AND u.created_at BETWEEN now() - interval '60 minutes' AND now() - interval '2 minutes'
+            ORDER BY u.created_at LIMIT 15""")
+            )
+        ).all()
+    for conv_id, mensaje_id in filas:
+        await atender(conv_id, mensaje_id)
+    return len(filas)
+
+
 async def atender(conv_id: uuid.UUID, mensaje_id: uuid.UUID) -> None:
     """Se lanza por cada mensaje que entra. Espera, y solo el ÚLTIMO mensaje contesta."""
     await asyncio.sleep(ESPERA_SEGUNDOS)
+    # Un solo turno por chat a la vez, aunque haya 4 workers. El candado va en su propia sesión:
+    # las herramientas guardan a mitad del turno y eso lo soltaría.
+    async with AsyncSessionLocal() as candado:
+        for _ in range(30):
+            if (
+                await candado.execute(
+                    text("SELECT pg_try_advisory_xact_lock(hashtext(:k))"), {"k": f"wa:{conv_id}"}
+                )
+            ).scalar():
+                break
+            await asyncio.sleep(3)  # el turno anterior sigue escribiendo: se espera, no se pierde
+        else:
+            return
+        await _atender(conv_id, mensaje_id)
+
+
+async def _atender(conv_id: uuid.UUID, mensaje_id: uuid.UUID) -> None:
     async with AsyncSessionLocal() as db:
         ultimo = (
             await db.execute(
@@ -2794,21 +2955,24 @@ async def atender(conv_id: uuid.UUID, mensaje_id: uuid.UUID) -> None:
         ).scalar_one_or_none()
         if ultimo != mensaje_id:
             return  # llegó otro mensaje después: ese contesta
-        # Un solo turno por chat a la vez, aunque haya 4 workers.
-        lock = (
-            await db.execute(
-                text("SELECT pg_try_advisory_xact_lock(hashtext(:k))"), {"k": f"wa:{conv_id}"}
-            )
-        ).scalar()
-        if not lock:
+        entrante = await db.get(WaMensaje, mensaje_id)
+        if entrante.estado == "atendido" or await _ya_contestaron(
+            db, conv_id, entrante.created_at, solo_persona=True
+        ):
             return
         conv = await db.get(WaConversacion, conv_id)
         aj = await ajustes(db)
-        if conv is None or not puede_contestar(aj, conv.telefono):
-            return
         ahora = datetime.now(TZ)
-        if conv.modo == "humano" or (conv.pausado_hasta and conv.pausado_hasta > ahora):
+        if (
+            conv is None
+            or not puede_contestar(aj, conv.telefono, ahora)
+            or callado(aj, conv, ahora)
+        ):
             return
+        if aj["modo"] == "fuera_horario" and await _ya_contestaron(
+            db, conv_id, ahora - timedelta(minutes=QUIETO_MIN), solo_persona=True
+        ):
+            return  # Angela está escribiendo en este chat: si no contesta, lo retoma `rezagados`
         if (conv.datos or {}).get("tipo", "cliente") != "cliente" or (conv.datos or {}).get(
             "parece_proveedor"
         ):
@@ -2832,14 +2996,20 @@ async def atender(conv_id: uuid.UUID, mensaje_id: uuid.UUID) -> None:
                 .all()
             ):
                 await transcribir(db, audio)
-            entrante = await db.get(WaMensaje, mensaje_id)
-            if entrante and entrante.wa_id:
+            if entrante.wa_id:
                 await wa.marcar_leido(entrante.wa_id)
+            entrante.estado = "atendido"  # se guarda con la respuesta: `rezagados` no lo repite
+            if await _ya_contestaron(db, conv_id, entrante.created_at):
+                # Entró mientras el agente terminaba el turno anterior: queda después de esa
+                # respuesta, que es cuando de verdad se está leyendo.
+                entrante.created_at = datetime.now(TZ)
+            await db.flush()
             await responder(db, conv, enviar=True)
         except Exception:
             log.exception("WHATSAPP · el agente falló en %s", conv.telefono)
             await db.rollback()
             conv = await db.get(WaConversacion, conv_id)
+            (await db.get(WaMensaje, mensaje_id)).estado = "atendido"  # ya se le avisa a la tienda
             from app.api.v1.portal_notifications import notify_admins
 
             conv.necesita_humano = True

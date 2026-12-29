@@ -231,10 +231,14 @@ async def _entrantes(db, v: dict) -> None:
         conv.ultimo_entrante_at = conv.ultimo_mensaje_at = ahora
         conv.no_leidos = (conv.no_leidos or 0) + 1
         await db.flush()
-        pausado = conv.modo == "humano" or bool(conv.pausado_hasta and conv.pausado_hasta > ahora)
-        if agente.puede_contestar(aj, tel) and not pausado:
+        es_cliente = (conv.datos or {}).get("tipo", "cliente") == "cliente"
+        if (
+            es_cliente
+            and agente.puede_contestar(aj, tel, ahora)
+            and not agente.callado(aj, conv, ahora)
+        ):
             _lanzar(agente.atender(conv.id, msj.id))
-        elif (conv.datos or {}).get("tipo", "cliente") == "cliente":
+        elif es_cliente:
             sombra.programar(conv.id, msj.id)  # Angela redacta en silencio lo que habría dicho
         elif tipo == "audio":
             _lanzar(
@@ -447,13 +451,7 @@ async def resumen(db: DBSession) -> dict:
         "mensajes_mes": await mensajes_del_mes(db),
         "gratis_mes": GRATIS_MES,
         "ultimo_evento": await _ultimo_evento(db),
-        "por_cumplir": (
-            await db.execute(
-                select(func.count())
-                .select_from(WaConversacion)
-                .where(WaConversacion.datos["pendiente"]["quien"].astext == "tienda")
-            )
-        ).scalar_one(),
+        "por_cumplir": len(await _por_revisar(db)),
     }
 
 
@@ -768,6 +766,8 @@ class ModoIn(BaseModel):
 @router.post("/conversaciones/{conv_id}/modo")
 async def cambiar_modo(conv_id: uuid.UUID, payload: ModoIn, db: DBSession) -> dict:
     c = await _conv_o_404(db, conv_id)
+    if payload.accion in ("resuelto", "soltar"):
+        c.datos = {**(c.datos or {}), "revisado_at": datetime.now(TZ).isoformat()}
     if payload.accion == "tomar":
         c.modo = "humano"
     elif payload.accion == "soltar":
@@ -915,7 +915,7 @@ async def aprender_de_archivo(request: Request, db: DBSession, user: CurrentUser
 
 # ── Interruptor ─────────────────────────────────────────────────────────────
 class AjustesIn(BaseModel):
-    modo: str = Field(pattern="^(apagado|prueba|activo)$")
+    modo: str = Field(pattern="^(apagado|prueba|fuera_horario|activo)$")
     modo_web: str | None = Field(default=None, pattern="^(apagado|activo)$")
     numeros_prueba: list[str] = Field(default_factory=list, max_length=20)
     horas_pausa: float = Field(default=12, ge=0.5, le=168)
@@ -1150,6 +1150,64 @@ def _prioridad(p: dict, ahora: datetime) -> tuple[int, str, str]:
     if horas > 20:
         return 1, "lleva más de un día esperando tu respuesta", sug
     return 2, "prometido hoy, sin fecha", sug
+
+
+async def _por_revisar(db) -> list:
+    """Lo que Angela tiene que mirar (Diego, 28-dic-2026: "que solo ponga los mensajes que le pasa
+    a Angela y lo que contestó fuera de horario"): chats que el agente le pasó, los que él
+    contestó, y lo anotado a mano. Sale solo cuando ella contesta o marca Revisado."""
+    return (
+        await db.execute(
+            text("""
+        SELECT c.id, coalesce(u.full_name, '') AS cliente, ent.texto AS dijo, ent.tipo AS dijo_tipo, ent.created_at AS dijo_at,
+               ag.texto AS contesto, ag.created_at AS contesto_at, ag.fallo,
+               c.necesita_humano AND ent.created_at > coalesce(per.at, '-infinity') AS paso
+        FROM wa.conversaciones c
+        LEFT JOIN crm.customers u ON u.id = c.customer_id
+        LEFT JOIN LATERAL (SELECT max(m.created_at) AS at FROM wa.mensajes m WHERE m.conversacion_id = c.id
+                             AND m.autor IN ('diego', 'admin')) per ON true
+        LEFT JOIN LATERAL (SELECT m.texto, m.tipo, m.created_at FROM wa.mensajes m WHERE m.conversacion_id = c.id
+                             AND m.direccion = 'in' AND m.tipo <> 'reaction' ORDER BY m.created_at DESC LIMIT 1) ent ON true
+        LEFT JOIN LATERAL (SELECT m.texto, m.created_at, m.estado = 'fallido' AS fallo FROM wa.mensajes m
+                           WHERE c.canal = 'whatsapp' AND m.conversacion_id = c.id AND m.autor = 'agente' AND m.tipo = 'text'
+                             AND m.estado <> 'retenido' AND m.created_at > now() - interval '4 days'
+                             AND m.created_at > coalesce(per.at, '-infinity')
+                             AND m.created_at > coalesce((c.datos->>'revisado_at')::timestamptz, '-infinity')
+                           ORDER BY m.created_at DESC LIMIT 1) ag ON true
+        WHERE c.telefono NOT LIKE 'sim%' AND coalesce(c.datos->>'tipo', 'cliente') = 'cliente'
+          AND c.ultimo_mensaje_at > now() - interval '30 days'
+          AND (ag.created_at IS NOT NULL
+               OR (c.necesita_humano AND ent.created_at > now() - interval '4 days'
+                   AND ent.created_at > coalesce(per.at, '-infinity'))
+               OR c.datos->'pendiente'->>'manual' = 'true')
+        ORDER BY 9 DESC, ent.created_at""")
+        )
+    ).all()
+
+
+@router.get("/por-revisar")
+async def por_revisar(db: DBSession) -> list[dict]:
+    filas = await _por_revisar(db)
+    convs = {
+        c.id: c
+        for c in (
+            await db.execute(
+                select(WaConversacion).where(WaConversacion.id.in_([f.id for f in filas]))
+            )
+        ).scalars()
+    }
+    return [
+        {
+            **_conv_out(convs[f.id], f.cliente or None),
+            "clase": "paso" if f.paso else "contesto" if f.contesto_at else "anotado",
+            "dijo": (f.dijo or f"[{f.dijo_tipo}]")[:300] if f.dijo_at else None,
+            "dijo_at": f.dijo_at.isoformat() if f.dijo_at else None,
+            "contesto": f.contesto[:500] if f.contesto else None,
+            "contesto_at": f.contesto_at.isoformat() if f.contesto_at else None,
+            "fallo": bool(f.fallo),
+        }
+        for f in filas
+    ]
 
 
 @router.get("/pendientes")

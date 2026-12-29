@@ -23,7 +23,7 @@ import {
   RotateCcw, Search, Send, Sparkles, Trash2, User, UserCheck,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { whatsapp, type WaCalendario, type WaConversacion, type WaMensaje, type WaPendiente, type WaRegla, type WaRevision, type WaSombra } from '@/lib/api';
+import { whatsapp, type WaCalendario, type WaConversacion, type WaMensaje, type WaPendiente, type WaPorRevisar, type WaRegla, type WaRevision, type WaSombra } from '@/lib/api';
 
 const FILTROS = [
   { v: 'porcumplir', t: '📌 Por cumplir' },
@@ -37,6 +37,7 @@ const FILTROS = [
   { v: 'simulador', t: 'Simulador' },
   { v: 'reglas', t: 'Lo que aprendió' },
   { v: 'calendario', t: 'Días cerrados' },
+  { v: 'promesas', t: 'Promesas en los chats' },
   { v: 'control', t: '📊 Control y costos' },
 ] as const;
 
@@ -64,7 +65,7 @@ export default function WhatsAppPage() {
   const lista = useQuery({
     queryKey: ['wa-convs', filtro, q],
     queryFn: () => whatsapp.conversaciones(filtro, q),
-    enabled: !['reglas', 'calendario', 'porcumplir', 'control', 'sombra'].includes(filtro),
+    enabled: !['reglas', 'calendario', 'porcumplir', 'promesas', 'control', 'sombra'].includes(filtro),
     refetchInterval: 15_000,
   });
 
@@ -97,7 +98,11 @@ export default function WhatsAppPage() {
       </div>
 
       {filtro === 'porcumplir' && !sel ? (
+        <PorRevisar onAbrir={(id) => setSel(id)} />
+      ) : filtro === 'promesas' && !sel ? (
         <PorCumplir onAbrir={(id) => setSel(id)} />
+      ) : filtro === 'promesas' && sel ? (
+        <Chat id={sel} onVolver={() => setSel(null)} volverTexto="← Promesas" />
       ) : filtro === 'porcumplir' && sel ? (
         <Chat id={sel} onVolver={() => setSel(null)} volverTexto="← Por cumplir" />
       ) : filtro === 'sombra' && !sel ? (
@@ -477,7 +482,7 @@ function Interruptor() {
   useEffect(() => { if (data) setNumeros(data.numeros_prueba.map(telefono).join(', ')); }, [data]);
   if (!data) return null;
 
-  async function guardar(modo: 'apagado' | 'prueba' | 'activo') {
+  async function guardar(modo: 'apagado' | 'prueba' | 'fuera_horario' | 'activo') {
     if (modo === 'activo' && !confirm('¿Activar el agente para TODOS los clientes? Antes apaga la IA de Meta en la app de WhatsApp Business para que no contesten dos.')) return;
     try {
       await whatsapp.guardarAjustes({
@@ -486,7 +491,7 @@ function Interruptor() {
         numeros_prueba: numeros.split(/[,;\n]/).map((n) => n.trim()).filter(Boolean),
         horas_pausa: data!.horas_pausa,
       });
-      toast.success(modo === 'apagado' ? 'Agente apagado' : modo === 'prueba' ? 'Agente en prueba: solo contesta a los números de prueba' : 'Agente activo para todos');
+      toast.success(modo === 'apagado' ? 'Agente apagado' : modo === 'prueba' ? 'Agente en prueba: solo contesta a los números de prueba' : modo === 'fuera_horario' ? 'El agente contesta de 7 p. m. a 8 a. m. y de 12 a 2' : 'Agente activo para todos');
       qc.invalidateQueries({ queryKey: ['wa-ajustes'] });
       qc.invalidateQueries({ queryKey: ['wa-resumen'] });
     } catch (e) {
@@ -497,7 +502,8 @@ function Interruptor() {
   const MODOS = [
     { v: 'apagado', t: 'Apagado', cls: 'bg-gray-700' },
     { v: 'prueba', t: 'Prueba', cls: 'bg-amber-500' },
-    { v: 'activo', t: 'Activo', cls: 'bg-emerald-600' },
+    { v: 'fuera_horario', t: 'Fuera de horario', cls: 'bg-emerald-600' },
+    { v: 'activo', t: 'Siempre', cls: 'bg-emerald-600' },
   ] as const;
 
   return (
@@ -514,6 +520,9 @@ function Interruptor() {
           ))}
         </div>
       </div>
+      {data.modo === 'fuera_horario' && (
+        <p className="text-[11px] text-emerald-700 font-semibold">Contesta de 7 p. m. a 8 a. m. y de 12 a 2. El resto del tiempo, Angela.</p>
+      )}
       <div className="flex items-center gap-2">
         <span className="text-xs font-semibold text-gray-600">🐾 Don Bigotes (web y portal)</span>
         <button
@@ -805,6 +814,61 @@ const TIPO_PEND: Record<string, string> = {
 
 function waLink(tel: string) {
   return `https://wa.me/${tel}`;
+}
+
+function PorRevisar({ onAbrir }: { onAbrir: (id: string) => void }) {
+  const qc = useQueryClient();
+  const { data, isLoading, isError } = useQuery({ queryKey: ['wa-por-revisar'], queryFn: whatsapp.porRevisar, refetchInterval: 20_000 });
+
+  async function revisado(c: WaPorRevisar) {
+    try {
+      if (c.clase === 'anotado' || c.pendiente?.manual) await whatsapp.pendiente(c.id, 'cumplido');
+      await whatsapp.modo(c.id, 'resuelto');
+      toast.success('Revisado ✓');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se pudo');
+    }
+    qc.invalidateQueries({ queryKey: ['wa-por-revisar'] });
+    qc.invalidateQueries({ queryKey: ['wa-resumen'] });
+  }
+
+  if (isError) return <div className="bg-white rounded-2xl shadow-sm p-6 text-sm text-red-700">No se pudo cargar la lista. Recarga la página.</div>;
+  if (isLoading || !data) return <div className="bg-white rounded-2xl shadow-sm p-6 text-sm text-gray-400">Cargando…</div>;
+  if (!data.length) return <div className="bg-white rounded-2xl shadow-sm p-8 text-center text-sm text-gray-400">Todo revisado. 🐾</div>;
+
+  return (
+    <div className="space-y-5">
+      {([['paso', '🔴 Te los pasó el agente', 'Necesitan algo que solo tú sabes: contéstales.'],
+         ['contesto', '🌙 Contestó fuera de horario', 'Ya les respondió. Dale una mirada y márcalo revisado.'],
+         ['anotado', '📌 Lo anotaste tú', 'Pendientes escritos a mano.']] as const).map(([clase, titulo, sub]) => {
+        const items = data.filter((c) => c.clase === clase);
+        return (
+          <Seccion key={clase} titulo={titulo} sub={`${sub} Salen solos de la lista cuando les escribes.`} n={items.length}>
+            {items.map((c) => (
+              <div key={c.id} className={`rounded-2xl bg-white shadow-sm p-4 border-l-4 ${clase === 'paso' ? 'border-red-400' : 'border-[#187f77]'}`}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-semibold text-gray-800">{c.nombre || (c.canal === 'whatsapp' ? telefono(c.telefono) : 'Visitante de la web')}</p>
+                  {c.dijo_at && <span className="ml-auto text-xs text-gray-500">{haceCuanto(c.dijo_at)}</span>}
+                </div>
+                {clase === 'paso' && c.motivo_humano && <p className="mt-2 rounded-lg bg-amber-50 text-amber-900 text-sm px-2.5 py-1.5">{c.motivo_humano}</p>}
+                {c.pendiente?.manual && <p className="mt-2 text-sm text-gray-700">📌 {c.pendiente.que}</p>}
+                {c.dijo && <p className="mt-2 text-sm text-gray-600 line-clamp-3 break-words"><b>Cliente:</b> {c.dijo}</p>}
+                {c.contesto && <p className="mt-1 text-sm text-gray-600 line-clamp-4 break-words whitespace-pre-line"><b>El agente contestó:</b> {c.contesto}</p>}
+                {c.fallo && <p className="mt-1 text-sm font-semibold text-red-700">⚠️ Ese mensaje no le llegó: escríbele tú.</p>}
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  {c.canal === 'whatsapp' ? <Acciones c={c} onAbrir={onAbrir} />
+                    : <button onClick={() => onAbrir(c.id)} className="rounded-xl border border-gray-200 text-xs font-semibold px-3 py-2">Ver chat</button>}
+                  <button onClick={() => revisado(c)} className="flex items-center gap-1 rounded-xl bg-emerald-600 text-white text-xs font-semibold px-3 py-2">
+                    <Check className="h-3.5 w-3.5" /> Revisado
+                  </button>
+                </div>
+              </div>
+            ))}
+          </Seccion>
+        );
+      })}
+    </div>
+  );
 }
 
 function PorCumplir({ onAbrir }: { onAbrir: (id: string) => void }) {

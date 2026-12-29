@@ -1188,6 +1188,12 @@ async def bucle() -> None:
                             except Exception:
                                 log.exception("PENDIENTES · barrido falló en %s", cid)
                                 await db2.rollback()
+                    try:
+                        from app.services.agente_whatsapp import rezagados
+
+                        await rezagados()
+                    except Exception:
+                        log.exception("WHATSAPP · rezagados")
                     try:  # Angela facturó, entregó o atendió la cita sin escribir: se cierra solo
                         async with AsyncSessionLocal() as db4:
                             await releer_si_cambio_el_sistema(db4)
