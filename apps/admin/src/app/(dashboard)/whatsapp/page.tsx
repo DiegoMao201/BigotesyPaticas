@@ -70,7 +70,7 @@ export default function WhatsAppPage() {
   });
 
   return (
-    <div className="p-4 md:p-6 max-w-7xl mx-auto">
+    <div className="md:p-6 max-w-7xl mx-auto">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-[#0d4a45] flex items-center gap-2">
@@ -83,12 +83,12 @@ export default function WhatsAppPage() {
         <Interruptor />
       </div>
 
-      <div className="mb-4 flex flex-wrap gap-2">
+      <div className="-mx-3 mb-4 flex gap-2 overflow-x-auto px-3 pb-1 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0 [&::-webkit-scrollbar]:hidden">
         {FILTROS.map((f) => (
           <button
             key={f.v}
             onClick={() => { setFiltro(f.v); setSel(null); }}
-            className={`rounded-full px-4 py-1.5 text-sm font-semibold transition-colors ${
+            className={`shrink-0 whitespace-nowrap rounded-full px-4 py-1.5 text-sm font-semibold transition-colors ${
               filtro === f.v ? 'bg-[#0d4a45] text-white' : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-200'
             }`}
           >
@@ -200,6 +200,42 @@ function Chat({ id, onVolver, volverTexto }: { id: string; onVolver: () => void;
   const [desde, setDesde] = useState<number | null>(null);
   const fin = useRef<HTMLDivElement>(null);
   useEffect(() => { fin.current?.scrollIntoView({ block: 'end' }); }, [data?.mensajes.length]);
+  const [verMotivo, setVerMotivo] = useState(false);
+  const [verPropuesta, setVerPropuesta] = useState(true);
+
+  // En celular el chat ocupa toda la pantalla (29-dic-2026): antes quedaba metido en una
+  // tarjeta debajo del título y las pestañas, y los mensajes se veían en una franja de dos
+  // renglones. La altura sigue a la pantalla visible para que el teclado no tape la caja.
+  const caja = useRef<HTMLDivElement>(null);
+  const cargado = !!data;
+  useEffect(() => {
+    if (!cargado) return;
+    const celular = window.matchMedia('(max-width: 1023px)');
+    const vv = window.visualViewport;
+    const ajustar = () => {
+      const el = caja.current;
+      if (!el) return;
+      if (celular.matches && vv) {
+        el.style.height = `${vv.height}px`;
+        el.style.top = `${vv.offsetTop}px`;
+      } else {
+        el.style.height = '';
+        el.style.top = '';
+      }
+      document.body.style.overflow = celular.matches ? 'hidden' : '';
+      fin.current?.scrollIntoView({ block: 'end' });
+    };
+    ajustar();
+    vv?.addEventListener('resize', ajustar);
+    vv?.addEventListener('scroll', ajustar);
+    celular.addEventListener('change', ajustar);
+    return () => {
+      vv?.removeEventListener('resize', ajustar);
+      vv?.removeEventListener('scroll', ajustar);
+      celular.removeEventListener('change', ajustar);
+      document.body.style.overflow = '';
+    };
+  }, [cargado]);
 
   if (!data) return <div className="bg-white rounded-2xl shadow-sm p-6 text-sm text-gray-400">Cargando…</div>;
 
@@ -229,10 +265,10 @@ function Chat({ id, onVolver, volverTexto }: { id: string; onVolver: () => void;
   }
 
   return (
-    <div className="bg-white rounded-2xl shadow-sm flex flex-col h-[78vh]">
-      <div className="p-4 border-b border-gray-100 flex flex-wrap items-center gap-3">
-        <button onClick={onVolver} className={`${volverTexto ? '' : 'lg:hidden '}text-sm text-[#187f77] font-semibold`}>{volverTexto ?? '← Chats'}</button>
-        <div className="min-w-0">
+    <div ref={caja} className="fixed inset-x-0 top-0 z-40 flex h-[100dvh] flex-col bg-white lg:static lg:z-auto lg:h-[78vh] lg:rounded-2xl lg:shadow-sm">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-gray-100 px-3 py-2 lg:p-4">
+        <button onClick={onVolver} className={`${volverTexto ? '' : 'lg:hidden '}-ml-1 shrink-0 rounded-lg px-1 py-2 text-sm text-[#187f77] font-semibold`}>{volverTexto ?? '← Chats'}</button>
+        <div className="min-w-0 flex-1 lg:flex-none">
           <p className="font-bold text-gray-800 truncate">{data.nombre || (data.canal === 'web' ? 'Visitante web' : telefono(data.telefono))}</p>
           <p className="text-xs text-gray-500">
             {data.canal === 'whatsapp' ? telefono(data.telefono) : data.canal === 'web' ? '🌐 Don Bigotes en la web' : '📱 Don Bigotes en el portal'}
@@ -240,7 +276,7 @@ function Chat({ id, onVolver, volverTexto }: { id: string; onVolver: () => void;
             {data.atiende === 'diego' ? ' · atiendes tú' : ' · atiende el agente'}
           </p>
         </div>
-        <div className="ml-auto flex flex-wrap gap-2">
+        <div className="-mx-3 flex w-[calc(100%+1.5rem)] gap-2 overflow-x-auto px-3 [scrollbar-width:none] lg:mx-0 lg:ml-auto lg:w-auto lg:flex-wrap lg:px-0 [&::-webkit-scrollbar]:hidden [&>*]:shrink-0 [&>*]:whitespace-nowrap">
           {data.canal === 'whatsapp' && (
             <select
               value={data.tipo}
@@ -249,7 +285,7 @@ function Chat({ id, onVolver, volverTexto }: { id: string; onVolver: () => void;
                 toast.success(e.target.value === 'cliente' ? 'Cliente: lo atiende el agente' : 'Marcado: el agente nunca le contesta a este número');
                 refetch(); qc.invalidateQueries({ queryKey: ['wa-convs'] });
               }}
-              className="rounded-xl border border-gray-200 text-xs font-semibold px-2 py-2 bg-white"
+              className="rounded-xl border border-gray-200 text-xs font-semibold px-2 py-2 bg-white text-gray-700"
               title="A proveedores, equipo y personal el agente no les contesta"
             >
               <option value="cliente">Cliente</option>
@@ -267,7 +303,7 @@ function Chat({ id, onVolver, volverTexto }: { id: string; onVolver: () => void;
                 toast.success('Anotado en Por cumplir 📌');
                 refetch(); qc.invalidateQueries({ queryKey: ['wa-pendientes'] }); qc.invalidateQueries({ queryKey: ['wa-resumen'] });
               }}
-              className="flex items-center gap-1 rounded-xl border border-gray-200 text-xs font-semibold px-3 py-2"
+              className="flex items-center gap-1 rounded-xl border border-gray-200 bg-white text-gray-700 text-xs font-semibold px-3 py-2"
             >
               <Pin className="h-3.5 w-3.5" /> Anotar pendiente
             </button>
@@ -278,11 +314,11 @@ function Chat({ id, onVolver, volverTexto }: { id: string; onVolver: () => void;
             </button>
           )}
           {data.atiende === 'agente' ? (
-            <button onClick={() => accion('tomar')} className="flex items-center gap-1 rounded-xl border border-gray-200 text-xs font-semibold px-3 py-2">
+            <button onClick={() => accion('tomar')} className="flex items-center gap-1 rounded-xl border border-gray-200 bg-white text-gray-700 text-xs font-semibold px-3 py-2">
               <Hand className="h-3.5 w-3.5" /> Tomar el chat
             </button>
           ) : (
-            <button onClick={() => accion('soltar')} className="flex items-center gap-1 rounded-xl border border-gray-200 text-xs font-semibold px-3 py-2">
+            <button onClick={() => accion('soltar')} className="flex items-center gap-1 rounded-xl border border-gray-200 bg-white text-gray-700 text-xs font-semibold px-3 py-2">
               <Bot className="h-3.5 w-3.5" /> Devolver al agente
             </button>
           )}
@@ -290,17 +326,22 @@ function Chat({ id, onVolver, volverTexto }: { id: string; onVolver: () => void;
       </div>
 
       {data.necesita_humano && data.motivo_humano && (
-        <div className="mx-4 mt-3 rounded-xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900 flex gap-2">
+        <button
+          type="button"
+          onClick={() => setVerMotivo((v) => !v)}
+          aria-expanded={verMotivo}
+          className="mx-3 mt-2 flex gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-left text-[13px] leading-snug text-amber-900 lg:mx-4 lg:mt-3 lg:p-3 lg:text-sm"
+        >
           <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-          <span><b>El agente te pasó este chat:</b> {data.motivo_humano}</span>
-        </div>
+          <span className={verMotivo ? '' : 'line-clamp-2 lg:line-clamp-none'}><b>El agente te pasó este chat:</b> {data.motivo_humano}</span>
+        </button>
       )}
 
       {data.pendiente && (
         <BannerPendiente id={id} p={data.pendiente} onCambio={() => { refetch(); qc.invalidateQueries({ queryKey: ['wa-pendientes'] }); qc.invalidateQueries({ queryKey: ['wa-resumen'] }); }} />
       )}
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-2 bg-[#f4f1ea]">
+      <div className="mt-2 min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain bg-[#f4f1ea] p-3 lg:mt-3 lg:p-4">
         {data.mensajes.map((m) => (
           <div key={m.id} className="space-y-2">
             <Burbuja m={m} onCambio={refetch} />
@@ -310,13 +351,20 @@ function Chat({ id, onVolver, volverTexto }: { id: string; onVolver: () => void;
         <div ref={fin} />
       </div>
 
-      <div className="p-3 border-t border-gray-100">
-        {data.propuesta && data.ventana_abierta && desde !== data.propuesta.id && (
-          <div className="mb-2 rounded-xl border border-[#187f77]/30 bg-[#187f77]/5 p-3">
+      <div className="border-t border-gray-100 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:p-3">
+        {data.propuesta && data.ventana_abierta && desde !== data.propuesta.id && !verPropuesta && (
+          <button type="button" onClick={() => setVerPropuesta(true)} className="mb-2 flex w-full items-center gap-1 rounded-xl border border-[#187f77]/30 bg-[#187f77]/5 px-3 py-2 text-left text-xs font-semibold text-[#0d4a45]">
+            <Bot className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">El agente propone: {data.propuesta.texto}</span>
+          </button>
+        )}
+        {data.propuesta && data.ventana_abierta && desde !== data.propuesta.id && verPropuesta && (
+          <div className="mb-2 max-h-[34dvh] overflow-y-auto rounded-xl border border-[#187f77]/30 bg-[#187f77]/5 p-3 lg:max-h-none">
             <p className="text-[11px] font-bold uppercase tracking-wide text-[#0d4a45] flex items-center gap-1">
               <Bot className="h-3.5 w-3.5" /> El agente contestaría esto
+              <button type="button" onClick={() => setVerPropuesta(false)} className="ml-auto rounded-md px-2 py-0.5 text-[11px] font-semibold normal-case tracking-normal text-[#187f77] lg:hidden">Ocultar</button>
             </p>
-            {data.propuesta.duda && (
+            {/* Si la duda es la misma frase del aviso amarillo de arriba, no se repite. */}
+            {data.propuesta.duda && data.propuesta.duda.trim() !== (data.necesita_humano ? data.motivo_humano?.trim() : '') && (
               <p className="mt-1 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
                 <b>Necesita tu ayuda:</b> {data.propuesta.duda}
               </p>
@@ -335,7 +383,7 @@ function Chat({ id, onVolver, volverTexto }: { id: string; onVolver: () => void;
               </button>
               <button
                 onClick={() => { setTexto(data.propuesta!.texto); setDesde(data.propuesta!.id); }}
-                className="flex items-center gap-1 rounded-xl border border-gray-200 bg-white text-xs font-semibold px-3 py-2"
+                className="flex items-center gap-1 rounded-xl border border-gray-200 bg-white text-gray-700 text-xs font-semibold px-3 py-2"
               >
                 <Pencil className="h-3.5 w-3.5" /> Corregir y enviar
               </button>
@@ -353,8 +401,9 @@ function Chat({ id, onVolver, volverTexto }: { id: string; onVolver: () => void;
             onChange={(e) => setTexto(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); } }}
             rows={2}
-            placeholder={data.canal === 'whatsapp' ? 'Escribe como la tienda… (el agente se calla en este chat)' : 'Responde en el chat de Don Bigotes como "Equipo" (el agente se calla 2 h)'}
-            className="flex-1 rounded-xl border border-gray-200 px-3 py-2 text-sm resize-none"
+            placeholder={data.canal === 'whatsapp' ? 'Escribe como la tienda…' : 'Responde como "Equipo"…'}
+            title={data.canal === 'whatsapp' ? 'Al escribir tú, el agente se calla en este chat' : 'El agente se calla 2 horas en este chat'}
+            className="min-w-0 flex-1 resize-none rounded-xl border border-gray-200 bg-white px-3 py-2 text-base text-gray-900 placeholder:text-gray-400 lg:text-sm"
           />
           <button
             onClick={() => enviar()}
@@ -1076,7 +1125,7 @@ function TarjetaPendiente({ c, p, vencido, onAbrir, onMarcar }: {
         <button onClick={() => onMarcar(c.id, 'no_era')} title="La IA lo leyó mal: aprende de esto" className="rounded-xl border border-gray-200 text-xs font-semibold px-3 py-2 text-gray-500">
           No era
         </button>
-        <button onClick={() => onMarcar(c.id, 'manana')} className="flex items-center gap-1 rounded-xl border border-gray-200 text-xs font-semibold px-3 py-2">
+        <button onClick={() => onMarcar(c.id, 'manana')} className="flex items-center gap-1 rounded-xl border border-gray-200 bg-white text-gray-700 text-xs font-semibold px-3 py-2">
           <Clock className="h-3.5 w-3.5" /> Mañana
         </button>
         <button onClick={() => onMarcar(c.id, 'cumplido')} className="flex items-center gap-1 rounded-xl bg-emerald-600 text-white text-xs font-semibold px-3 py-2">

@@ -1536,7 +1536,7 @@ export interface TbClientesPeriodo {
   clientes: number; nuevos: number; recurrentes: number; ventas_nuevos: number;
   ventas_recurrentes: number; ventas_sin_cliente: number; n_sin_cliente: number; n: number;
 }
-export type TbPestana = 'resumen' | 'ventas' | 'clientes' | 'productos' | 'rentabilidad' | 'app';
+export type TbPestana = 'resumen' | 'ventas' | 'clientes' | 'productos' | 'rentabilidad' | 'app' | 'google';
 export interface TbHallazgo { tono: 'bueno' | 'alerta' | 'malo' | 'info'; titulo: string; detalle: string; pestana: TbPestana }
 export interface TbBloque { desde: string; hasta: string; ventas: number; n: number; ticket: number; clientes: number; nuevos: number }
 export interface TbRecompra {
@@ -1676,7 +1676,59 @@ export interface TbApp {
   };
 }
 
+export interface TbGoogleVentana { desde: string; hasta: string; dias: number; antes_desde: string; antes_hasta: string }
+export interface TbGoogleFila {
+  clave: string; clics: number; impresiones: number; posicion: number | null;
+  clics_antes: number; impresiones_antes: number; posicion_antes: number | null;
+}
+export interface TbGoogleTabla {
+  desde: string | null; hasta: string | null; antes_desde: string | null; antes_hasta: string | null;
+  top: TbGoogleFila[]; suben: TbGoogleFila[]; bajan: TbGoogleFila[]; oportunidades?: TbGoogleFila[]; total: number;
+}
+type TbEstadoDestino = { aprobados: number; pendientes: number; rechazados: number };
+export interface TbGoogle {
+  periodo: { desde: string; hasta: string; dias: number };
+  hay_datos: boolean;
+  estado: { corrida: string | null; errores: Record<string, string>; ultimo_dia: Record<string, string> };
+  hallazgos: { tono: 'bueno' | 'alerta' | 'malo' | 'info'; titulo: string; detalle: string }[];
+  buscador: {
+    ventana: TbGoogleVentana | null;
+    kpis: { clics: TbKpi; impresiones: TbKpi; ctr: { valor: number; anterior: number }; posicion: { valor: number | null; anterior: number | null } } | null;
+    serie: { dia: string; clics: number; impresiones: number; posicion: number | null }[];
+    consultas: TbGoogleTabla; paginas: TbGoogleTabla;
+    aparatos: { clave: string; clics: number; impresiones: number }[];
+  };
+  web: {
+    ventana: TbGoogleVentana | null;
+    kpis: { sesiones: TbKpi; vistas: TbKpi } | null;
+    serie: { dia: string; sesiones: number; vistas: number }[];
+    embudo: { clave: string; nombre: string; valor: number; anterior: number }[];
+    canales: { clave: string; nombre: string; sesiones: number; anterior: number }[];
+  };
+  ficha: {
+    ventana: TbGoogleVentana | null;
+    kpis: { vistas: TbKpi; vistas_mapa: TbKpi; llamadas: TbKpi; rutas: TbKpi; web: TbKpi; acciones: TbKpi } | null;
+    serie: { dia: string; busqueda: number; mapa: number; acciones: number }[];
+    terminos: { mes: string; mes_anterior: string | null; filas: { termino: string; n: number; antes: number | null | undefined }[] } | null;
+    resenas: {
+      total: number; promedio: number | null; sin_responder: number; por_mes: Record<string, number>; por_estrella: Record<string, number>;
+      ultimas: { fecha: string; estrellas: number; texto: string; respondida: boolean }[];
+    } | null;
+  };
+  shopping: {
+    ventana: TbGoogleVentana | null;
+    kpis: { impresiones: TbKpi; clics: TbKpi } | null;
+    serie: { dia: string; impresiones: number; clics: number }[];
+    estado: { productos: number; gratis: TbEstadoDestino | null; local: TbEstadoDestino | null } | null;
+  };
+  mensual: {
+    mes: string; clics: number | null; impresiones: number | null; sesiones: number | null; ficha_vistas: number | null;
+    ficha_acciones: number | null; shopping_impresiones: number | null; shopping_clics: number | null; compras: number | null;
+  }[];
+}
+
 export const tablero = {
+  google: (r: { start: string; end: string }) => api<TbGoogle>(`/v1/analytics/tablero/google?start_date=${r.start}&end_date=${r.end}`),
   app: (r: { start: string; end: string }) => api<TbApp>(`/v1/analytics/tablero/app?start_date=${r.start}&end_date=${r.end}`),
   resumen: (r: { start: string; end: string }) => api<TbResumen>(`/v1/analytics/tablero/resumen?start_date=${r.start}&end_date=${r.end}`),
   ventas: (r: { start: string; end: string }) => api<TbVentas>(`/v1/analytics/tablero/ventas?start_date=${r.start}&end_date=${r.end}`),

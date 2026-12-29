@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 
-from app.services import contabilidad
+from app.services import contabilidad, tablero_google
 from app.services.contabilidad import CLASE_GASTO_SQL
 from app.services.contabilidad import VENTA_VALIDA as V
 from app.services.notas_credito import NOTA_QUE_RESTA
@@ -1633,4 +1633,5 @@ SECCIONES = {
     "productos": productos,
     "rentabilidad": rentabilidad,
     "app": app,
+    "google": tablero_google.google,
 }

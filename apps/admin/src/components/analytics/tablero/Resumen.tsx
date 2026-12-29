@@ -14,7 +14,7 @@ import {
 } from './base';
 
 const NOMBRE_PESTANA: Record<TbPestana, string> = {
-  resumen: 'Resumen', ventas: 'Ventas', clientes: 'Clientes', productos: 'Productos', rentabilidad: 'Rentabilidad', app: 'App',
+  resumen: 'Resumen', ventas: 'Ventas', clientes: 'Clientes', productos: 'Productos', rentabilidad: 'Rentabilidad', app: 'App', google: 'Google',
 };
 
 const ESTADO = {

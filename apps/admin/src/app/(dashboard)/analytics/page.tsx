@@ -1,14 +1,14 @@
 'use client';
 
 /**
- * Analítica ejecutiva: seis pestañas, cada una con su propia consulta
+ * Analítica ejecutiva: siete pestañas, cada una con su propia consulta
  * (`/v1/analytics/tablero/<pestaña>`), que solo se pide cuando se abre.
  * Los cálculos viven en la API (app/services/tablero.py); aquí solo se dibuja.
  */
 
 import { useEffect, useState } from 'react';
 import { keepPreviousData, useQuery, type UseQueryResult } from '@tanstack/react-query';
-import { Activity, BarChart3, DollarSign, Package, RefreshCw, Smartphone, TrendingUp, Users } from 'lucide-react';
+import { Activity, BarChart3, DollarSign, Package, RefreshCw, Search, Smartphone, TrendingUp, Users } from 'lucide-react';
 import { finance, tablero, type TbPestana } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { DateRangePicker, defaultDateRange, type DateRange } from '@/components/analytics/DateRangePicker';
@@ -19,6 +19,7 @@ import { ClientesTab } from '@/components/analytics/tablero/Clientes';
 import { ProductosTab } from '@/components/analytics/tablero/Productos';
 import { RentabilidadTab } from '@/components/analytics/tablero/Rentabilidad';
 import { AppTab } from '@/components/analytics/tablero/App';
+import { GoogleTab } from '@/components/analytics/tablero/Google';
 
 const PESTANAS: { id: TbPestana; nombre: string; Icono: typeof Activity; pregunta: string }[] = [
   { id: 'resumen', nombre: 'Resumen', Icono: Activity, pregunta: '¿Crecemos, nos estancamos o caemos?' },
@@ -26,6 +27,7 @@ const PESTANAS: { id: TbPestana; nombre: string; Icono: typeof Activity; pregunt
   { id: 'clientes', nombre: 'Clientes', Icono: Users, pregunta: '¿Llegan, vuelven o se van?' },
   { id: 'productos', nombre: 'Productos', Icono: Package, pregunta: '¿Qué deja plata, qué falta y qué sobra?' },
   { id: 'rentabilidad', nombre: 'Rentabilidad', Icono: DollarSign, pregunta: '¿Cuánto queda después de pagar todo?' },
+  { id: 'google', nombre: 'Google', Icono: Search, pregunta: '¿Nos encuentran en Google y qué hacen después?' },
   { id: 'app', nombre: 'App', Icono: Smartphone, pregunta: '¿Quién abre la app, cuándo y qué hace en ella?' },
 ];
 
@@ -54,11 +56,12 @@ export default function AnalyticsPage() {
   const productos = useQuery({ queryKey: ['tb-productos', ...clave], queryFn: () => tablero.productos(range), enabled: tab === 'productos', ...comun });
   const renta = useQuery({ queryKey: ['tb-rentabilidad', ...clave], queryFn: () => tablero.rentabilidad(range), enabled: tab === 'rentabilidad', ...comun });
   const app = useQuery({ queryKey: ['tb-app', ...clave], queryFn: () => tablero.app(range), enabled: tab === 'app', ...comun });
+  const google = useQuery({ queryKey: ['tb-google', ...clave], queryFn: () => tablero.google(range), enabled: tab === 'google', ...comun });
   const estados = useQuery({ queryKey: ['finance-estados', ...clave], queryFn: () => finance.estados(range), enabled: tab === 'rentabilidad', ...comun });
   const datafono = useQuery({ queryKey: ['datafono-impact', ...clave], queryFn: () => finance.datafonoImpact(range), enabled: tab === 'rentabilidad', ...comun });
 
   const activas: Record<TbPestana, UseQueryResult<unknown>[]> = {
-    resumen: [resumen], ventas: [ventas], clientes: [clientes], productos: [productos], rentabilidad: [renta, estados], app: [app],
+    resumen: [resumen], ventas: [ventas], clientes: [clientes], productos: [productos], rentabilidad: [renta, estados], app: [app], google: [google],
   };
   const qs = activas[tab];
   const cargando = qs.some((q) => q.isLoading);
@@ -130,6 +133,7 @@ export default function AnalyticsPage() {
           {tab === 'ventas' && ventas.data && <VentasTab data={ventas.data} />}
           {tab === 'clientes' && clientes.data && <ClientesTab data={clientes.data} />}
           {tab === 'productos' && productos.data && <ProductosTab data={productos.data} />}
+          {tab === 'google' && google.data && <GoogleTab data={google.data} />}
           {tab === 'app' && app.data && <AppTab data={app.data} />}
           {tab === 'rentabilidad' && renta.data && estados.data && (
             <RentabilidadTab data={renta.data} estados={estados.data} datafono={datafono.data} />
