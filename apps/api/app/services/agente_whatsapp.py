@@ -77,8 +77,13 @@ EMOJI = re.compile("[\U0001f300-\U0001faff\u2600-\u27bf\u2b50\u2764]")
 
 def fuera_de_horario(ahora: datetime | None = None) -> bool:
     """Diego, 28-dic-2026: el agente contesta *"después de las 7 de la noche y antes de las 8 am
-    y de 12 a 2"*, todos los días. El resto del tiempo contesta Angela."""
-    h = (ahora or datetime.now(TZ)).astimezone(TZ).hour
+    y de 12 a 2"*, y *"todo el día los domingos y los festivos"*. El resto contesta Angela."""
+    from app.services.calendario import festivos
+
+    ahora = (ahora or datetime.now(TZ)).astimezone(TZ)
+    if ahora.weekday() == 6 or ahora.date() in festivos(ahora.year):
+        return True
+    h = ahora.hour
     return h >= 19 or h < 8 or 12 <= h < 14
 
 

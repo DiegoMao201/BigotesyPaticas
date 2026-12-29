@@ -491,7 +491,7 @@ function Interruptor() {
         numeros_prueba: numeros.split(/[,;\n]/).map((n) => n.trim()).filter(Boolean),
         horas_pausa: data!.horas_pausa,
       });
-      toast.success(modo === 'apagado' ? 'Agente apagado' : modo === 'prueba' ? 'Agente en prueba: solo contesta a los números de prueba' : modo === 'fuera_horario' ? 'El agente contesta de 7 p. m. a 8 a. m. y de 12 a 2' : 'Agente activo para todos');
+      toast.success(modo === 'apagado' ? 'Agente apagado' : modo === 'prueba' ? 'Agente en prueba: solo contesta a los números de prueba' : modo === 'fuera_horario' ? 'El agente contesta de 7 p. m. a 8 a. m., de 12 a 2, y todo el día domingos y festivos' : 'Agente activo para todos');
       qc.invalidateQueries({ queryKey: ['wa-ajustes'] });
       qc.invalidateQueries({ queryKey: ['wa-resumen'] });
     } catch (e) {
@@ -521,7 +521,7 @@ function Interruptor() {
         </div>
       </div>
       {data.modo === 'fuera_horario' && (
-        <p className="text-[11px] text-emerald-700 font-semibold">Contesta de 7 p. m. a 8 a. m. y de 12 a 2. El resto del tiempo, Angela.</p>
+        <p className="text-[11px] text-emerald-700 font-semibold">Contesta de 7 p. m. a 8 a. m., de 12 a 2, y todo el día domingos y festivos. El resto, Angela.</p>
       )}
       <div className="flex items-center gap-2">
         <span className="text-xs font-semibold text-gray-600">🐾 Don Bigotes (web y portal)</span>

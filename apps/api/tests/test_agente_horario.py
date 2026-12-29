@@ -21,6 +21,17 @@ def test_ventana():
     assert not ag.puede_contestar({"modo": "apagado"}, "57300", _a(20))
 
 
+def test_domingos_y_festivos_todo_el_dia():
+    for dia, si in [
+        (datetime(2027, 1, 1, 10, tzinfo=ag.TZ), True),  # Año Nuevo, viernes
+        (datetime(2027, 1, 3, 16, tzinfo=ag.TZ), True),  # domingo
+        (datetime(2027, 1, 11, 9, tzinfo=ag.TZ), True),  # Reyes, corrido al lunes
+        (datetime(2027, 1, 2, 10, tzinfo=ag.TZ), False),  # sábado normal
+        (datetime(2027, 1, 4, 10, tzinfo=ag.TZ), False),  # lunes normal
+    ]:
+        assert ag.puede_contestar(AJ, "57300", dia) is si, dia
+
+
 def test_la_pausa_del_dia_no_calla_la_noche():
     c = WaConversacion(modo="agente", pausado_hasta=_a(20) + timedelta(hours=5))
     assert not ag.callado(AJ, c, _a(20))
