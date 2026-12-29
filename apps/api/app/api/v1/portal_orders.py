@@ -170,6 +170,7 @@ async def create_order(
         unit_price=float(product.price) if product.price else None,
         status="received",
         notes=payload.notes,
+        ga_client_id=capi.marca_iphone(request),
     )
     db.add(order)
     await db.commit()
@@ -238,6 +239,7 @@ class MultiOrderIn(BaseModel):
 @router.post("/multi", response_model=OrderOut, status_code=status.HTTP_201_CREATED)
 async def create_multi_order(
     payload: MultiOrderIn,
+    request: Request,
     db: DBSession,
     customer: Customer = PortalUser,
 ) -> OrderOut:
@@ -289,6 +291,7 @@ async def create_multi_order(
         payment_method=payload.payment_method,
         shipping_address=payload.shipping_address,
         status="received",
+        ga_client_id=capi.marca_iphone(request),
     )
     db.add(order)
     await db.flush()

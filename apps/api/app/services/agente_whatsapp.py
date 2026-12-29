@@ -1100,6 +1100,7 @@ async def t_crear_pedido(
         status="received",
         workflow_status="received",
         origen="whatsapp" if t.conv.canal == "whatsapp" else "don_bigotes",
+        ga_client_id=(t.conv.datos or {}).get("app_iphone"),
         payment_method=metodo_db,
         shipping_mode="local",
     )
@@ -1330,6 +1331,7 @@ async def t_agendar_peluqueria(
         duration_min=120,
         status="pending",
         origen="whatsapp" if t.conv.canal == "whatsapp" else "don_bigotes",
+        ga_client_id=(t.conv.datos or {}).get("app_iphone"),
         notes=" · ".join(
             x
             for x in [

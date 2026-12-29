@@ -7,7 +7,7 @@ import uuid
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel
 from sqlalchemy import and_, select
 
@@ -15,6 +15,7 @@ from app.api.v1.portal_auth import PortalUser
 from app.deps import DBSession
 from app.models.crm import Customer
 from app.models.portal import AgendaBloqueo, Appointment
+from app.services.meta_conversion_api import marca_iphone
 
 _TZ_CO = ZoneInfo("America/Bogota")
 
@@ -273,6 +274,7 @@ async def list_appointments(
 @router.post("", response_model=AppointmentOut, status_code=status.HTTP_201_CREATED)
 async def create_appointment(
     payload: AppointmentIn,
+    request: Request,
     db: DBSession,
     customer: Customer = PortalUser,
 ) -> AppointmentOut:
@@ -292,6 +294,7 @@ async def create_appointment(
         duration_min=payload.duration_min,
         status="pending",
         notes=payload.notes,
+        ga_client_id=marca_iphone(request),
     )
     db.add(appt)
     await db.flush()

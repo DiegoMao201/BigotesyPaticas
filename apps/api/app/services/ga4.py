@@ -34,6 +34,7 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.models.portal import PortalOrder, PortalOrderItem
+from app.services.meta_conversion_api import ORIGEN_IPHONE
 
 log = logging.getLogger(__name__)
 
@@ -99,6 +100,8 @@ def _valor(order: PortalOrder) -> float:
 
 async def enviar_purchase(db, order: PortalOrder, *, debug: bool = False) -> bool:
     """Manda el purchase de este pedido a GA4. Idempotente. No lanza excepciones."""
+    if order.ga_client_id == ORIGEN_IPHONE:
+        return False  # app de iPhone: nada va a Google Analytics (política de privacidad)
     s = get_settings()
     if not s.ga4_measurement_id or not s.ga4_api_secret:
         log.warning(
@@ -160,6 +163,8 @@ async def enviar_purchase_cita(db, appt, *, debug: bool = False) -> bool:
     Sin precio no se manda nada. Es a propósito: un valor inventado le enseñaría a Google
     Ads a pujar por un número que no existe, y eso es peor que no medir.
     """
+    if appt.ga_client_id == ORIGEN_IPHONE:
+        return False  # app de iPhone: nada va a Google Analytics (política de privacidad)
     s = get_settings()
     if not s.ga4_measurement_id or not s.ga4_api_secret:
         log.warning(
@@ -282,6 +287,8 @@ async def enviar_purchase_de_venta(
     """
     from app.models.sales import OrderItem as VentaItem
 
+    if pago.ga_client_id == ORIGEN_IPHONE:
+        return False  # app de iPhone: nada va a Google Analytics (política de privacidad)
     s = get_settings()
     if not s.ga4_measurement_id or not s.ga4_api_secret:
         log.warning(

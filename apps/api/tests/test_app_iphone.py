@@ -116,3 +116,43 @@ def test_frena_ofensas(t):
 )
 def test_deja_pasar_lo_normal(t):
     cm.exigir_texto_limpio(t)
+
+
+def test_compras_del_iphone_no_van_a_google(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace as N
+
+    from app.services import ga4
+
+    enviados = []
+
+    async def mandar(cuerpo, etiqueta, **_):
+        enviados.append(etiqueta)
+        return True
+
+    async def items(*_):
+        return []
+
+    monkeypatch.setattr(ga4, "_mandar", mandar)
+    monkeypatch.setattr(ga4, "_items_del_pedido", items)
+    monkeypatch.setattr(
+        ga4, "get_settings", lambda: N(ga4_measurement_id="G-X", ga4_api_secret="x")
+    )
+
+    def cosa(marca):
+        return N(
+            id="1",
+            ga_client_id=marca,
+            ga_session_id=None,
+            purchase_sent_at=None,
+            invoice_number=None,
+            total_amount=1000,
+            price=1000,
+            service_type="grooming",
+        )
+
+    for marca, esperado in (("app_ios", False), (None, True), ("1.2", True)):
+        assert asyncio.run(ga4.enviar_purchase(None, cosa(marca))) is esperado
+        assert asyncio.run(ga4.enviar_purchase_cita(None, cosa(marca))) is esperado
+    assert not asyncio.run(ga4.enviar_purchase_de_venta(None, N(), cosa("app_ios")))
+    assert len(enviados) == 4

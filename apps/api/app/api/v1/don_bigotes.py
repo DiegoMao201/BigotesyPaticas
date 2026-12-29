@@ -37,6 +37,7 @@ from app.deps import DBSession
 from app.models.crm import Customer
 from app.models.whatsapp import WaConversacion, WaMensaje
 from app.services import agente_whatsapp as agente
+from app.services.meta_conversion_api import marca_iphone
 
 log = logging.getLogger(__name__)
 TZ = agente.TZ
@@ -303,5 +304,7 @@ async def escribir_portal(
         )
     _frenar(_ip(request))
     conv = await _conv_portal(db, cliente)
+    # Lo que se pida por este chat desde el iPhone tampoco se le reporta a Google.
+    conv.datos = {**(conv.datos or {}), "app_iphone": marca_iphone(request)}
     m = await _recibir(db, conv, payload.texto)
     return {"mensaje": _msj(m)}

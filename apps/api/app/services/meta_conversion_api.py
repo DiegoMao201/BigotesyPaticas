@@ -24,6 +24,15 @@ def desde_app_iphone(request: Request) -> bool:
     return "BigotesApp-iOS/" in request.headers.get("user-agent", "")
 
 
+# Marca de los pedidos y citas hechos en la app de iPhone. Va donde iría el id de la cookie de
+# Analytics (en la app no existe) y services/ga4.py la usa para NO reportarlos a Google.
+ORIGEN_IPHONE = "app_ios"
+
+
+def marca_iphone(request: Request) -> str | None:
+    return ORIGEN_IPHONE if desde_app_iphone(request) else None
+
+
 def _hash(value: str | None) -> str | None:
     if not value:
         return None
