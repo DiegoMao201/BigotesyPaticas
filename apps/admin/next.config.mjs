@@ -13,6 +13,20 @@ const nextConfig = {
       { protocol: 'https', hostname: '**.digitaloceanspaces.com' },
     ],
   },
+  async headers() {
+    return [
+      {
+        source: '/(.*)',
+        headers: [
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'X-Frame-Options', value: 'DENY' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
+          { key: 'Content-Security-Policy', value: "frame-ancestors 'none'; object-src 'none'; base-uri 'self'" },
+        ],
+      },
+    ];
+  },
   async rewrites() {
     // 30-oct-2026: el servidor Next le hablaba a la API por la URL pública (salía a
     // Cloudflare y volvía: 251 ms por llamada contra 16 ms por la red interna de

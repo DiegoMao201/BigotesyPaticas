@@ -60,7 +60,6 @@ FIRMADAS = {
     "POST /v1/webhooks/bold", "POST /api/v1/webhooks/bold", "GET /v1/webhooks/whatsapp",
     "POST /v1/webhooks/whatsapp", "GET /v1/webhooks/messenger", "POST /v1/webhooks/messenger",
     "GET /v1/tiktok/oauth/callback", "GET /v1/portal/notifications/events",
-    "POST /v1/portal/notifications/internal/disk-alert",
     "GET /v1/public/calificar/{order_id}/{product_id}/{rating}",
     "POST /v1/public/calificar/{order_id}/{product_id}/comentario",
 }  # fmt: skip

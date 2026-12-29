@@ -1,8 +1,16 @@
+import { timingSafeEqual } from 'node:crypto';
 import { revalidatePath, revalidateTag } from 'next/cache';
 
+function autorizado(auth: string | null) {
+  const clave = process.env.REVALIDATE_TOKEN;
+  if (!clave || !auth) return false; // sin clave configurada no entra nadie
+  const a = Buffer.from(auth);
+  const b = Buffer.from(`Bearer ${clave}`);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 export async function POST(request: Request) {
-  const auth = request.headers.get('authorization');
-  if (auth !== `Bearer ${process.env.REVALIDATE_TOKEN}`) {
+  if (!autorizado(request.headers.get('authorization'))) {
     return Response.json({ error: 'unauthorized' }, { status: 401 });
   }
 

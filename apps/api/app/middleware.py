@@ -35,6 +35,11 @@ class RequestIDMiddleware(BaseHTTPMiddleware):
         else:
             elapsed_ms = (time.perf_counter() - start) * 1000
             response.headers["X-Request-ID"] = request_id
+            response.headers.setdefault("X-Content-Type-Options", "nosniff")
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+            )
+            response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
             log.info(
                 "http_request",
                 request_id=request_id,

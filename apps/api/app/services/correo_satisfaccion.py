@@ -22,7 +22,8 @@ import asyncio
 import hashlib
 import hmac
 import logging
-from datetime import UTC, datetime
+import os
+from datetime import UTC, date, datetime
 from html import escape
 
 from sqlalchemy import select
@@ -56,12 +57,27 @@ RESENA_GOOGLE = "https://g.page/r/CfL67OgLB-10EBM/review"
 def token(order_id) -> str:
     """Firma del pedido para calificar sin iniciar sesión. Solo quien recibió el
     correo la tiene; no se puede adivinar ni reutilizar para otro pedido."""
-    secreto = get_settings().jwt_secret.encode()
-    return hmac.new(secreto, f"calificar:{order_id}".encode(), hashlib.sha256).hexdigest()[:32]
+    return _firma(order_id, get_settings().jwt_secret)
+
+
+def _firma(order_id, secreto: str) -> str:
+    return hmac.new(secreto.encode(), f"calificar:{order_id}".encode(), hashlib.sha256).hexdigest()[
+        :32
+    ]
 
 
 def token_valido(order_id, t: str | None) -> bool:
-    return bool(t) and hmac.compare_digest(token(order_id), t or "")
+    if not t or not t.isascii():
+        return False
+    if hmac.compare_digest(token(order_id), t):
+        return True
+    # La clave se cambió el 29-dic-2026: los correos ya enviados siguen sirviendo hasta marzo.
+    anterior = os.getenv("CALIFICAR_SECRETO_ANTERIOR", "")
+    return (
+        bool(anterior)
+        and date.today() < date(2027, 3, 1)
+        and hmac.compare_digest(_firma(order_id, anterior), t)
+    )
 
 
 def _estrellas(order_id, product_id) -> str:
