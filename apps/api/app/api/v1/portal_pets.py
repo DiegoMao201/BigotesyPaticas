@@ -312,9 +312,12 @@ async def upload_pet_photo(
 
     # Se vuelve a codificar siempre: así solo queda guardada una imagen de verdad.
     from PIL import Image as PILImage
+    from PIL import ImageOps
 
     try:
-        img = PILImage.open(io.BytesIO(contents)).convert("RGB")
+        # El celular guarda la foto acostada y anota el giro aparte (EXIF). Al volver a
+        # codificarla esa nota se perdía y la mascota quedaba de lado (29-dic-2026).
+        img = ImageOps.exif_transpose(PILImage.open(io.BytesIO(contents))).convert("RGB")
     except Exception as exc:
         raise HTTPException(status_code=422, detail="No pudimos leer esa imagen") from exc
 
@@ -402,25 +405,20 @@ _THEME_COLORS = {
     "green": {"accent": "#639922", "bg_light": "#EAF3DE", "text_dark": "#27500A"},
 }
 
-_SPECIES_EMOJI = {
-    "perro": "🐶",
-    "dog": "🐶",
-    "gato": "🐱",
-    "cat": "🐱",
-    "conejo": "🐰",
-    "rabbit": "🐰",
-    "hamster": "🐹",
-    "conejillo": "🐹",
-    "ave": "🐦",
-    "bird": "🐦",
-    "pez": "🐟",
-    "fish": "🐟",
-}
-
 
 # ── PDF carnet ────────────────────────────────────────────────────────
 
 _TEMPLATES_DIR = Path(__file__).parent.parent.parent / "templates"
+
+
+def _telefono_carnet(phone: str | None) -> tuple[str, str]:
+    """(para marcar, para leer). Un celular colombiano de 10 cifras lleva +57."""
+    n = re.sub(r"\D", "", phone or "")
+    if len(n) == 12 and n.startswith("57"):
+        n = n[2:]
+    if len(n) == 10:
+        return f"+57{n}", f"{n[:3]} {n[3:6]} {n[6:]}"
+    return (f"+{n}", f"+{n}") if len(n) > 10 else ("", "")
 
 
 # Jinja2 env con base_url para que WeasyPrint resuelva fonts/ y assets/
@@ -461,12 +459,6 @@ async def carnet_pdf(
     pet = await _get_own_pet(pet_id, customer, db)
     today = date.today()
 
-    # ── Logo: usar el archivo local en templates/assets/ ─────────────────
-    logo_b64 = ""
-    logo_path = _TEMPLATES_DIR / "assets" / "logo.png"
-    if logo_path.exists():
-        logo_b64 = base64.b64encode(logo_path.read_bytes()).decode()
-
     # ── Foto mascota ──────────────────────────────────────────────────────
     photo_b64 = ""
     if pet.photo_url:
@@ -475,21 +467,17 @@ async def carnet_pdf(
         if _FOTO_PROPIA.fullmatch(pet.photo_url) and local_photo.is_file():
             photo_b64 = base64.b64encode(local_photo.read_bytes()).decode()
 
-    # ── QR code ───────────────────────────────────────────────────────────
+    # ── QR: quien encuentre a la mascota lo escanea y llama a su familia ──
+    # Antes llevaba a la ficha del portal, que pide iniciar sesión: a quien la encontraba
+    # no le servía. El teléfono ya va escrito al lado (29-dic-2026).
     qr_b64 = ""
-    try:
+    tel, telefono = _telefono_carnet(customer.phone)
+    if tel:
         import qrcode
 
-        qr_img = qrcode.make(
-            f"https://mi.bigotesypaticas.com/pets/{pet.id}",
-            box_size=8,
-            border=1,
-        )
         buf = io.BytesIO()
-        qr_img.save(buf, format="PNG")
+        qrcode.make(f"tel:{tel}", box_size=8, border=1).save(buf, format="PNG")
         qr_b64 = base64.b64encode(buf.getvalue()).decode()
-    except Exception:
-        pass
 
     # ── Edad humanizada ───────────────────────────────────────────────────
     age_display = ""
@@ -536,8 +524,9 @@ async def carnet_pdf(
         if nd:
             nd_date = nd.date() if hasattr(nd, "date") else nd
             r.is_due_soon = 0 <= (nd_date - today).days <= 30
+            r.is_overdue = nd_date < today
         else:
-            r.is_due_soon = False
+            r.is_due_soon = r.is_overdue = False
         return r
 
     all_records = sorted(pet.health_records or [], key=lambda h: str(h.applied_at), reverse=True)
@@ -548,12 +537,12 @@ async def carnet_pdf(
     env = _make_jinja_env()
     html_str = env.get_template("carnet_pet.html").render(
         pet=p,
-        customer=customer,
+        dueno=(customer.full_name or "").strip().title(),
+        telefono=telefono,
+        color=_THEME_COLORS.get(pet.color_theme, _THEME_COLORS["teal"]),
         vaccines=vaccines,
         dewormings=dewormings,
-        emoji=_SPECIES_EMOJI.get(pet.species.lower(), "🐾"),
         today=today.strftime("%d/%m/%Y"),
-        logo_b64=logo_b64,
         photo_b64=photo_b64,
         qr_b64=qr_b64,
     )

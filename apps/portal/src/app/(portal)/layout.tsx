@@ -18,6 +18,7 @@ import { PromoGroomer } from '@/components/portal/PromoGroomer';
 import { HuellaOferta } from '@/components/auth/Huella';
 import { CorreoSeguro } from '@/components/auth/CorreoSeguro';
 import { AvisosOferta } from '@/components/portal/Avisos';
+import { Guia } from '@/components/portal/Guia';
 import { DonBigotes } from '@/components/portal/DonBigotes';
 import { useVisitas } from '@/lib/visitas';
 
@@ -32,6 +33,8 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   useEffect(() => setGuardado(useAuthStore.getState().customer), []);
   const pathname = usePathname();
   const enTienda = pathname === '/orders/new';
+  // Inicio y tienda traen su cabecera con buscador, carrito y campana.
+  const conCabecera = enTienda || pathname === '/dashboard';
 
   const { data, error, refetch, isFetching } = useQuery({
     queryKey: ['portal-me'],
@@ -104,15 +107,17 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
       <PromoGroomer />
 
       {/* Campana de notificaciones — esquina superior derecha */}
-      <div className="fixed top-3 right-3 z-30">
-        <NotificationBell />
-      </div>
+      {!conCabecera && (
+        <div className="fixed top-3 right-3 z-30">
+          <NotificationBell />
+        </div>
+      )}
 
       {children}
       {/* En la tienda manda la barra del carrito: tres botones flotantes encima de la
           rejilla tapaban precios y el "+" (8-nov-2026). WhatsApp sigue en el detalle
           y en "no encontramos eso". */}
-      {!enTienda && <CartButton />}
+      {!conCabecera && <CartButton />}
       <BottomNav />
       {!enTienda && <SOSButton />}
       {!enTienda && <DonBigotes />}
@@ -123,6 +128,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
       <AvisosOferta />
       <HuellaOferta />
       <GoogleReviewPrompt />
+      <Guia />
     </div>
   );
 }

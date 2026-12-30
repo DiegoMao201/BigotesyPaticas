@@ -1,484 +1,123 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8">
-  <style>
-    @font-face {
-      font-family: 'Playfair Display';
-      src: url('fonts/PlayfairDisplay-Bold.woff2') format('woff2');
-      font-weight: 700;
-      font-style: normal;
-    }
-    @font-face {
-      font-family: 'Alegreya Sans';
-      src: url('fonts/AlegreyaSans-Regular.woff2') format('woff2');
-      font-weight: 400;
-      font-style: normal;
-    }
-    @font-face {
-      font-family: 'Alegreya Sans';
-      src: url('fonts/AlegreyaSans-Medium.woff2') format('woff2');
-      font-weight: 500;
-      font-style: normal;
-    }
-    @font-face {
-      font-family: 'Alegreya Sans';
-      src: url('fonts/AlegreyaSans-Bold.woff2') format('woff2');
-      font-weight: 700;
-      font-style: normal;
-    }
+<meta charset="UTF-8">
+<title>Carné de {{ pet.name }}</title>
+<style>
+  @font-face { font-family: 'Jakarta'; src: url('fonts/PlusJakartaSans-500.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Jakarta'; src: url('fonts/PlusJakartaSans-700.ttf'); font-weight: 700; }
+  @font-face { font-family: 'Jakarta'; src: url('fonts/PlusJakartaSans-800.ttf'); font-weight: 800; }
+  @page { size: 148mm 210mm; margin: 0; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Jakarta', sans-serif; font-weight: 500; color: #1f2937; width: 148mm; height: 210mm; background: #fff; position: relative; }
 
-    @page {
-      size: 148mm 210mm;
-      margin: 0;
-    }
+  /* Foto protagonista */
+  .foto { position: absolute; top: 0; left: 0; width: 148mm; height: 86mm; background: {{ color.accent }}; overflow: hidden; }
+  .foto img.mascota { width: 148mm; height: 86mm; object-fit: cover; object-position: 50% 30%; }
+  .foto .sombra { position: absolute; left: 0; right: 0; bottom: 0; height: 58mm; background: linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.72)); }
+  .foto .huella { position: absolute; }
+  .foto .pide { position: absolute; left: 0; right: 0; top: 24mm; text-align: center; color: #fff; }
+  .foto .pide .aro { width: 26mm; height: 26mm; margin: 0 auto 3mm; border: .5mm dashed rgba(255,255,255,.75); border-radius: 13mm; padding-top: 6mm; }
+  .foto .pide .aro svg { width: 13mm; height: 13mm; }
+  .foto .pide p { font-size: 8.5pt; }
 
-    * {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
-    }
+  .marca { position: absolute; top: 6mm; left: 7mm; background: #fff; border-radius: 4mm; width: 23mm; height: 16.4mm; overflow: hidden; }
+  .marca img { position: absolute; width: 21mm; left: 1mm; top: -2.1mm; }
+  .titulo { position: absolute; top: 6mm; right: 7mm; background: rgba(0,0,0,.42); color: #fff; border-radius: 4mm; padding: 1.6mm 3.6mm; font-size: 7.5pt; font-weight: 700; }
 
-    body {
-      font-family: 'Alegreya Sans', Georgia, sans-serif;
-      color: #ffffff;
-      width: 148mm;
-      height: 210mm;
-      background: #187f77;
-      position: relative;
-      overflow: hidden;
-    }
+  .nombre { position: absolute; left: 9mm; right: 9mm; top: 46mm; height: 30mm; color: #fff; }
+  .nombre .abajo { position: absolute; left: 0; right: 0; bottom: 0; }
+  .nombre h1 { font-weight: 800; letter-spacing: -.8pt; line-height: 1.05; }
+  .nombre p { font-size: 11pt; margin-top: 1mm; }
 
-    /* Fondo degradado via capas */
-    .bg-gradient {
-      position: absolute;
-      inset: 0;
-      background: linear-gradient(180deg, #187f77 0%, #0d4a45 100%);
-      z-index: 0;
-    }
+  /* Hoja blanca que se monta sobre la foto */
+  .hoja { position: absolute; top: 80mm; left: 0; width: 148mm; height: 130mm; background: #fff; border-radius: 7mm 7mm 0 0; padding: 7mm 9mm 0; }
 
-    /* Círculos decorativos */
-    .deco-circle-1 {
-      position: absolute;
-      top: -22mm;
-      right: -18mm;
-      width: 68mm;
-      height: 68mm;
-      border-radius: 50%;
-      background: rgba(255,255,255,0.05);
-      z-index: 0;
-    }
-    .deco-circle-2 {
-      position: absolute;
-      bottom: 28mm;
-      left: -18mm;
-      width: 52mm;
-      height: 52mm;
-      border-radius: 50%;
-      background: rgba(255,255,255,0.03);
-      z-index: 0;
-    }
+  .datos { display: flex; gap: 1.8mm; margin-bottom: 5mm; height: 14.6mm; }
+  .dato { flex: 1 1 0; background: {{ color.bg_light }}; padding: 2.2mm 2.8mm 0; border-radius: 3.4mm; }
+  .dato small { display: block; font-size: 6.8pt; color: #4b5563; }
+  .dato b { display: block; font-size: 9.5pt; font-weight: 800; color: {{ color.text_dark }}; line-height: 1.25; margin-top: .4mm; }
+  .dato b.falta { color: #6b7280; font-weight: 500; font-size: 8pt; }
 
-    .content {
-      position: relative;
-      z-index: 1;
-      padding: 9mm 11mm 28mm 11mm;
-      height: 210mm;
-    }
+  h2 { font-size: 10.5pt; font-weight: 800; color: #111827; margin-bottom: 1.6mm; }
+  table.reg { width: 130mm; border-collapse: collapse; margin-bottom: 4mm; table-layout: fixed; }
+  .reg th { font-size: 6.8pt; font-weight: 700; color: #6b7280; text-align: left; padding: 0 0 1mm; border-bottom: .35mm solid {{ color.accent }}; }
+  .reg td { font-size: 8.6pt; height: 6.1mm; border-bottom: .2mm solid #d1d5db; vertical-align: middle; }
+  .reg .n { width: 56mm; font-weight: 700; }
+  .reg .f { width: 25mm; }
+  .estado { font-size: 7pt; font-weight: 700; border-radius: 2mm; padding: .5mm 2mm; }
+  .ok { background: #dcfce7; color: #166534; }
+  .pronto { background: #fef3c7; color: #92400e; }
+  .vencida { background: #fee2e2; color: #991b1b; }
+  .nota { font-size: 7.2pt; color: #6b7280; margin: -3.4mm 0 1mm; }
 
-    /* ── HEADER ── */
-    .header {
-      text-align: center;
-      margin-bottom: 5mm;
-    }
-
-    .logo-wrap {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 3mm;
-      margin-bottom: 2.5mm;
-    }
-
-    .logo {
-      width: 13mm;
-      height: 13mm;
-      object-fit: contain;
-    }
-
-    .brand-name {
-      font-family: 'Playfair Display', Georgia, serif;
-      font-size: 13pt;
-      font-weight: 700;
-      letter-spacing: -0.2pt;
-    }
-
-    .card-title {
-      font-family: 'Alegreya Sans', sans-serif;
-      font-size: 7.5pt;
-      letter-spacing: 0.38em;
-      text-transform: uppercase;
-      opacity: 0.8;
-      font-weight: 500;
-    }
-
-    /* ── DIVIDER ── */
-    .divider {
-      height: 0.3mm;
-      background: linear-gradient(to right, transparent, rgba(255,255,255,0.28), transparent);
-      margin: 3mm 0;
-    }
-
-    /* ── MASCOTA ── */
-    .pet-section {
-      text-align: center;
-      margin: 3.5mm 0 4mm 0;
-    }
-
-    .pet-photo-ring {
-      width: 30mm;
-      height: 30mm;
-      border-radius: 50%;
-      border: 1.2mm solid rgba(255,255,255,0.38);
-      margin: 0 auto 2.5mm;
-      display: block;
-      overflow: hidden;
-      background: rgba(255,255,255,0.12);
-    }
-
-    .pet-photo-ring img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      border-radius: 50%;
-      display: block;
-    }
-
-    .pet-photo-placeholder {
-      width: 30mm;
-      height: 30mm;
-      border-radius: 50%;
-      border: 1.2mm solid rgba(255,255,255,0.38);
-      margin: 0 auto 2.5mm;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: rgba(255,255,255,0.1);
-      font-size: 22pt;
-      line-height: 1;
-    }
-
-    .pet-name {
-      font-family: 'Playfair Display', Georgia, serif;
-      font-size: 21pt;
-      font-weight: 700;
-      letter-spacing: -0.5pt;
-      line-height: 1;
-    }
-
-    .pet-meta {
-      font-family: 'Alegreya Sans', sans-serif;
-      font-size: 8.5pt;
-      opacity: 0.82;
-      margin-top: 1.5mm;
-      line-height: 1.5;
-    }
-
-    /* ── SECCIONES ── */
-    .section {
-      margin: 2mm 0;
-    }
-
-    .section-title {
-      font-family: 'Alegreya Sans', sans-serif;
-      font-size: 6.8pt;
-      letter-spacing: 0.22em;
-      text-transform: uppercase;
-      color: #f5a641;
-      font-weight: 700;
-      margin-bottom: 2mm;
-    }
-
-    /* Grid 2 columnas para datos básicos */
-    .data-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 1mm 4mm;
-    }
-
-    .data-item .data-label {
-      font-size: 6.5pt;
-      color: rgba(255,255,255,0.58);
-      line-height: 1;
-      margin-bottom: 0.4mm;
-    }
-
-    .data-item .data-value {
-      font-family: 'Alegreya Sans', sans-serif;
-      font-size: 8pt;
-      font-weight: 500;
-      line-height: 1.2;
-    }
-
-    /* Filas de datos (vacunas, desparasitación) */
-    .data-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      font-size: 8.5pt;
-      padding: 1mm 0;
-      border-bottom: 0.2mm solid rgba(255,255,255,0.06);
-    }
-
-    .data-row:last-child {
-      border-bottom: none;
-    }
-
-    .data-row .label {
-      opacity: 0.78;
-      flex: 1;
-      padding-right: 3mm;
-    }
-
-    .data-row .value {
-      font-weight: 500;
-      text-align: right;
-      flex-shrink: 0;
-    }
-
-    .data-row .value.due-soon {
-      color: #f5a641;
-    }
-
-    /* Alerta vacuna próxima */
-    .alert {
-      background: rgba(245,166,65,0.16);
-      border: 0.3mm solid rgba(245,166,65,0.45);
-      border-radius: 1.5mm;
-      padding: 1.5mm 2.5mm;
-      margin-top: 1.5mm;
-      font-size: 7.5pt;
-      color: #FFE8C0;
-    }
-
-    .no-records {
-      font-size: 7.5pt;
-      opacity: 0.45;
-      font-style: italic;
-    }
-
-    /* ── FOOTER ── */
-    .footer {
-      position: absolute;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      padding: 4mm 11mm 5mm;
-      background: rgba(0,0,0,0.20);
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-end;
-    }
-
-    .footer-info {
-      font-family: 'Alegreya Sans', sans-serif;
-      font-size: 6.8pt;
-      color: rgba(255,255,255,0.72);
-      line-height: 1.55;
-    }
-
-    .footer-info strong {
-      color: rgba(255,255,255,0.94);
-      font-size: 7.8pt;
-      font-weight: 700;
-      display: block;
-      margin-bottom: 0.5mm;
-    }
-
-    .footer-meta {
-      opacity: 0.7;
-      font-size: 6.2pt;
-      margin-top: 1mm;
-    }
-
-    .qr-block {
-      text-align: center;
-    }
-
-    .qr-wrap {
-      background: white;
-      padding: 1.5mm;
-      border-radius: 1.5mm;
-      display: inline-block;
-    }
-
-    .qr-wrap img {
-      width: 19mm;
-      height: 19mm;
-      display: block;
-    }
-
-    .qr-label {
-      font-family: 'Alegreya Sans', sans-serif;
-      font-size: 6pt;
-      opacity: 0.65;
-      margin-top: 1mm;
-      text-align: center;
-    }
-  </style>
+  .pie { position: absolute; left: 9mm; right: 9mm; bottom: 7mm; height: 31mm; background: {{ color.text_dark }}; color: #fff; border-radius: 5mm; }
+  .pie .txt { position: absolute; left: 6mm; top: 4.6mm; right: 36mm; }
+  .pie .q { font-size: 8pt; opacity: .85; }
+  .pie .tel { font-size: 17pt; font-weight: 800; letter-spacing: -.3pt; line-height: 1.25; }
+  .pie .d { font-size: 8.4pt; font-weight: 700; }
+  .pie .e { font-size: 6.4pt; opacity: .75; margin-top: 1.2mm; }
+  .pie .qr { position: absolute; right: 4mm; top: 4mm; width: 23mm; height: 23mm; background: #fff; border-radius: 3mm; padding: 1.5mm; }
+  .pie .qr img { width: 20mm; height: 20mm; display: block; }
+</style>
 </head>
 <body>
-  <div class="bg-gradient"></div>
-  <div class="deco-circle-1"></div>
-  <div class="deco-circle-2"></div>
-
-  <div class="content">
-
-    <!-- HEADER -->
-    <div class="header">
-      <div class="logo-wrap">
-        <img src="assets/logo.png" alt="Bigotes y Paticas" class="logo">
-        <span class="brand-name">Bigotes y Paticas</span>
-      </div>
-      <p class="card-title">Carnet de Salud</p>
-    </div>
-
-    <div class="divider"></div>
-
-    <!-- FOTO + NOMBRE -->
-    <div class="pet-section">
-      {% if photo_b64 %}
-        <div class="pet-photo-ring">
-          <img src="data:image/jpeg;base64,{{ photo_b64 }}" alt="{{ pet.name }}">
-        </div>
-      {% else %}
-        <div class="pet-photo-placeholder">{{ emoji }}</div>
-      {% endif %}
-
-      <h1 class="pet-name">{{ pet.name }}</h1>
-      <p class="pet-meta">
-        {% if pet.species %}{{ pet.species|title }}{% endif %}
-        {% if pet.breed %} &middot; {{ pet.breed }}{% endif %}
-        {% if pet.age_display %}<br>{{ pet.age_display }}{% endif %}
-        {% if pet.weight_kg %} &middot; {{ pet.weight_kg }} kg{% endif %}
-      </p>
-    </div>
-
-    <!-- DATOS BÁSICOS -->
-    {% if pet.birth_date or pet.food_brand or pet.weight_kg %}
-    <div class="divider"></div>
-    <div class="section">
-      <p class="section-title">Datos básicos</p>
-      <div class="data-grid">
-        {% if pet.birth_date %}
-        <div class="data-item">
-          <div class="data-label">Nacimiento</div>
-          <div class="data-value">{{ pet.birth_date|format_date }}</div>
-        </div>
-        {% endif %}
-        {% if pet.weight_kg %}
-        <div class="data-item">
-          <div class="data-label">Peso</div>
-          <div class="data-value">{{ pet.weight_kg }} kg</div>
-        </div>
-        {% endif %}
-        {% if pet.food_brand %}
-        <div class="data-item">
-          <div class="data-label">Alimento</div>
-          <div class="data-value">{{ pet.food_brand }}</div>
-        </div>
-        {% endif %}
-        {% if pet.food_freq_days %}
-        <div class="data-item">
-          <div class="data-label">Reposición</div>
-          <div class="data-value">Cada {{ pet.food_freq_days }} días</div>
-        </div>
-        {% endif %}
-      </div>
-    </div>
+{% set huella = '<path fill="#fff" d="M50 48c-13 0-26 14-26 27 0 9 7 13 14 13 5 0 8-2 12-2s7 2 12 2c7 0 14-4 14-13 0-13-13-27-26-27zM18 34c-6 1-10 8-8 15s8 12 14 11 10-8 8-15-8-12-14-11zM82 34c6 1 10 8 8 15s-8 12-14 11-10-8-8-15 8-12 14-11zM37 10c-6 1-10 9-8 17s8 13 14 12 9-9 8-17-8-13-14-12zM63 10c6 1 10 9 8 17s-8 13-14 12-9-9-8-17 8-13 14-12z"/>'|safe %}
+  <div class="foto">
+    {% if photo_b64 %}
+      <img class="mascota" src="data:image/jpeg;base64,{{ photo_b64 }}" alt="{{ pet.name }}">
+    {% else %}
+      <svg class="huella" viewBox="0 0 100 100" style="width:70mm;height:70mm;right:-16mm;top:16mm;opacity:.10">{{ huella }}</svg>
+      <svg class="huella" viewBox="0 0 100 100" style="width:42mm;height:42mm;left:-9mm;top:30mm;opacity:.08">{{ huella }}</svg>
+      <div class="pide"><div class="aro"><svg viewBox="0 0 100 100">{{ huella }}</svg></div><p>Aquí va su foto. Súbela en la app y descarga el carné otra vez.</p></div>
     {% endif %}
-
-    <!-- VACUNAS -->
-    <div class="divider"></div>
-    <div class="section">
-      <p class="section-title">Vacunación</p>
-      {% if vaccines %}
-        {% for v in vaccines %}
-        <div class="data-row">
-          <span class="label">{{ v.name }}</span>
-          <span class="value {% if v.is_due_soon %}due-soon{% endif %}">
-            {{ v.applied_at|format_date }}
-            {%- if v.next_due_at %} → {{ v.next_due_at|format_date }}{% endif %}
-          </span>
-        </div>
-        {% endfor %}
-        {% for v in vaccines %}
-          {% if v.is_due_soon %}
-          <div class="alert">
-            ⚠ <strong>{{ v.name }}</strong> — próxima dosis: {{ v.next_due_at|format_date }}
-          </div>
-          {% endif %}
-        {% endfor %}
-      {% else %}
-        <p class="no-records">Sin vacunas registradas aún</p>
-      {% endif %}
-    </div>
-
-    <!-- DESPARASITACIÓN -->
-    {% if dewormings %}
-    <div class="divider"></div>
-    <div class="section">
-      <p class="section-title">Desparasitación</p>
-      {% for d in dewormings %}
-      <div class="data-row">
-        <span class="label">{{ d.name }}</span>
-        <span class="value {% if d.is_due_soon %}due-soon{% endif %}">
-          {{ d.applied_at|format_date }}
-          {%- if d.next_due_at %} → {{ d.next_due_at|format_date }}{% endif %}
-        </span>
-      </div>
-      {% endfor %}
-    </div>
-    {% endif %}
-
-    <!-- ALIMENTACIÓN (si tiene detalles) -->
-    {% if pet.food_brand and pet.food_freq_days and not (pet.birth_date or pet.weight_kg) %}
-    <div class="divider"></div>
-    <div class="section">
-      <p class="section-title">Alimentación</p>
-      <div class="data-row">
-        <span class="label">Marca / Tipo</span>
-        <span class="value">{{ pet.food_brand }}</span>
-      </div>
-      <div class="data-row">
-        <span class="label">Frecuencia compra</span>
-        <span class="value">Cada {{ pet.food_freq_days }} días</span>
-      </div>
-    </div>
-    {% endif %}
-
-  </div><!-- /content -->
-
-  <!-- FOOTER -->
-  <div class="footer">
-    <div class="footer-info">
-      <strong>{{ customer.full_name or '—' }}</strong>
-      {% if customer.phone %}📱 {{ customer.phone }}<br>{% endif %}
-      <div class="footer-meta">
-        Bigotes y Paticas &middot; Dosquebradas, Risaralda<br>
-        Emitido el {{ today }} &middot; mi.bigotesypaticas.com
-      </div>
-    </div>
-
-    {% if qr_b64 %}
-    <div class="qr-block">
-      <div class="qr-wrap">
-        <img src="data:image/png;base64,{{ qr_b64 }}" alt="QR Carnet">
-      </div>
-      <p class="qr-label">Escanea aquí</p>
-    </div>
-    {% endif %}
+    {% if photo_b64 %}<div class="sombra"></div>{% endif %}
+    <div class="marca"><img src="assets/logo.png" alt="Bigotes y Paticas"></div>
+    <div class="titulo">Carné de salud</div>
+    <div class="nombre"><div class="abajo">
+      <h1 style="font-size: {{ '34pt' if pet.name|length <= 12 else ('24pt' if pet.name|length <= 20 else '17pt') }}">{{ pet.name }}</h1>
+      <p>{{ (pet.species or '')|capitalize }}{% if pet.breed %} · {{ pet.breed }}{% endif %}</p>
+    </div></div>
   </div>
 
+  <div class="hoja">
+    <div class="datos">
+      <div class="dato"><small>Edad</small>{% if pet.age_display %}<b>{{ pet.age_display }}</b>{% else %}<b class="falta">Sin registrar</b>{% endif %}</div>
+      <div class="dato"><small>Nacimiento</small>{% if pet.birth_date %}<b>{{ pet.birth_date|format_date }}</b>{% else %}<b class="falta">Sin registrar</b>{% endif %}</div>
+      <div class="dato"><small>Peso</small>{% if pet.weight_kg %}<b>{{ ('%.1f' % pet.weight_kg)|replace('.0', '')|replace('.', ',') }} kg</b>{% else %}<b class="falta">Sin registrar</b>{% endif %}</div>
+      <div class="dato"><small>Alimento</small>{% if pet.food_brand %}<b>{{ pet.food_brand|truncate(24) }}</b>{% else %}<b class="falta">Sin registrar</b>{% endif %}</div>
+    </div>
+
+    {# Caben 7 filas en total: primero lo registrado y luego renglones para llenar a mano. #}
+    {% macro tabla(titulo, filas, renglones) %}
+    <h2>{{ titulo }}</h2>
+    <table class="reg">
+      <tr><th class="n">Nombre</th><th class="f">Aplicada</th><th class="f">Próxima</th><th>Estado</th></tr>
+      {% for r in filas[:renglones] %}
+      <tr><td class="n">{{ r.name|truncate(34) }}</td><td class="f">{{ r.applied_at|format_date }}</td><td class="f">{{ r.next_due_at|format_date }}</td>
+        <td>{% if r.is_overdue %}<span class="estado vencida">Vencida</span>{% elif r.is_due_soon %}<span class="estado pronto">Ya casi toca</span>{% elif r.next_due_at %}<span class="estado ok">Al día</span>{% endif %}</td></tr>
+      {% endfor %}
+      {% for _ in range(renglones - filas[:renglones]|length) %}<tr><td></td><td></td><td></td><td></td></tr>{% endfor %}
+    </table>
+    {% if filas|length > renglones %}<p class="nota">y {{ filas|length - renglones }} más en la app</p>{% endif %}
+    {% endmacro %}
+    {% set filas_d = [[dewormings|length, 2]|max, 3]|min if vaccines|length > 3 else 3 %}
+    {{ tabla('Vacunas', vaccines, 6 - filas_d) }}
+    {{ tabla('Desparasitación', dewormings, filas_d) }}
+  </div>
+
+  <div class="pie">
+    <div class="txt">
+      {% if telefono %}
+      <p class="q">Si me encontraste, llama a mi familia</p>
+      <p class="tel">{{ telefono }}</p>
+      {% else %}
+      <p class="q">Mi familia</p>
+      {% endif %}
+      <p class="d">{{ dueno }}</p>
+      <p class="e">Datos registrados por la familia en la app de Bigotes y Paticas · {{ today }}</p>
+    </div>
+    {% if qr_b64 %}<div class="qr"><img src="data:image/png;base64,{{ qr_b64 }}" alt="Llamar"></div>{% endif %}
+  </div>
 </body>
 </html>

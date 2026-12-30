@@ -688,6 +688,8 @@ export interface TopProduct {
   price: number;
   image_url: string | null;
   sku: string | null;
+  /** true si esta persona ya lo compró; false si es relleno con lo más vendido */
+  propio?: boolean;
 }
 
 export interface MultiOrderItem {

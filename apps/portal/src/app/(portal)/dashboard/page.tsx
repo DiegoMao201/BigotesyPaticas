@@ -13,7 +13,8 @@ import { LoadingSpinner } from '@/components/ui/loading-spinner';
 
 import { SmartCards } from '@/components/portal/SmartCards';
 import { Logo } from '@/components/brand/Logo';
-import { ProfileCompletion } from '@/components/portal/ProfileCompletion';
+import { CabeceraTienda } from '@/components/shop/CabeceraTienda';
+import { especieUnica } from '@/components/shop/vendidos';
 import { ServiceStatusBanner } from '@/components/portal/ServiceStatusBanner';
 
 // Mapa de colores por tema — referencia visual del mockup
@@ -82,9 +83,11 @@ export default function DashboardPage() {
   const prizeProgress = ((pts % PRIZE_THRESHOLD) / PRIZE_THRESHOLD) * 100;
 
   return (
+    <>
+    <CabeceraTienda petType={especieUnica(petsData ?? [])} />
     <div
       data-pet-theme={activePet?.color_theme ?? 'teal'}
-      className="flex flex-col gap-5 p-4 pt-6 pb-6"
+      className="flex flex-col gap-5 p-4 pt-4 pb-6"
     >
       {/* ── Header ────────────────────────────────────────────────────── */}
       <motion.div
@@ -223,10 +226,13 @@ export default function DashboardPage() {
                 style={{ background: theme.grad, boxShadow: `0 4px 20px ${theme.accent}30` }}
               >
                 <div
-                  className="h-12 w-12 rounded-2xl flex items-center justify-center text-2xl shrink-0"
+                  className="h-12 w-12 overflow-hidden rounded-2xl flex items-center justify-center text-2xl shrink-0"
                   style={{ background: 'rgba(255,255,255,0.2)' }}
                 >
-                  {getSpeciesEmoji(activePet.species)}
+                  {activePet.photo_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={activePet.photo_url} alt="" className="h-full w-full object-cover" />
+                  ) : getSpeciesEmoji(activePet.species)}
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-white font-display font-bold text-lg leading-tight">
@@ -311,9 +317,6 @@ export default function DashboardPage() {
 
       {/* ── Smart Cards ───────────────────────────────────────────────── */}
       <SmartCards max={3} />
-
-      {/* ── Profile Completion ────────────────────────────────────────── */}
-      <ProfileCompletion />
 
       {/* ── Accesos rápidos ───────────────────────────────────────────── */}
       <motion.div
@@ -486,5 +489,6 @@ export default function DashboardPage() {
         </motion.div>
       )}
     </div>
+    </>
   );
 }

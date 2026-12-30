@@ -14,6 +14,7 @@ import { pets, type HealthRecord } from '@/lib/api';
 import { PET_THEME_COLORS } from '@/lib/pet-store';
 import { getSpeciesEmoji, formatDate, formatRelativeDate, cn } from '@/lib/utils';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
+import { CarnetBoton } from '@/components/portal/CarnetBoton';
 import { PetPhotoUploader } from '@/components/portal/PetPhotoUploader';
 
 export default function PetDetailPage() {
@@ -78,15 +79,6 @@ export default function PetDetailPage() {
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
-          <a
-            href={pets.carnetUrl(pet.id)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="p-2 rounded-xl bg-white/20 text-white"
-            title="Descargar carnet PDF"
-          >
-            <Download className="h-5 w-5" />
-          </a>
         </div>
 
         {/* Avatar centrado + nombre */}
@@ -134,6 +126,10 @@ export default function PetDetailPage() {
 
       {/* Body */}
       <div className="p-4 flex flex-col gap-5">
+        <CarnetBoton pet={pet} className="flex h-12 w-full items-center justify-center gap-2 rounded-full text-sm font-bold text-white" style={{ background: theme.primary }}>
+          <Download className="h-[18px] w-[18px]" /> Descargar su carné
+        </CarnetBoton>
+
         {/* Foto de mascota */}
         <div>
           <h2 className="font-display font-bold text-foreground mb-3">Foto de {pet.name}</h2>

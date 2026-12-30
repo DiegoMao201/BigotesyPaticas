@@ -299,13 +299,13 @@ async def get_completion(
         (
             "birth_date",
             "Cumpleaños de {name}",
-            "para recordarte sus vacunas y celebrar su cumple 🎂",
+            "para que su carné muestre la edad exacta 🎂",
             50,
         ),
         ("weight_kg", "Peso de {name}", "para sugerir la porción correcta", 20),
         ("breed", "Raza de {name}", "para personalizar nuestras recomendaciones", 15),
-        ("photo_url", "Foto de {name}", "para que se vea hermosa en su perfil 📸", 25),
-        ("food_brand", "Alimento de {name}", "para recordarte cuando se acabe", 20),
+        ("photo_url", "Foto de {name}", "para que salga en su carné 📸", 25),
+        ("food_brand", "Alimento de {name}", "para tenerlo a la mano al pedir", 20),
     ]
 
     for pet in pets[:2]:  # máximo 2 mascotas
@@ -333,5 +333,5 @@ async def get_completion(
 
     return CompletionResponse(
         percentage=pct,
-        missing_fields=[MissingField(**f) for f in fields[:5]],
+        missing_fields=[MissingField(**f) for f in fields],
     )

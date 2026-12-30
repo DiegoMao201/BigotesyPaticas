@@ -25,6 +25,7 @@ PUBLICAS = {
     "GET /v1/search", "GET /v1/search/redirect", "GET /v1/seo/sitemap-data", "GET /v1/catalog/products.xml",
     # Catálogo: sin sesión no llevan costos (`marcar_costos`).
     "GET /v1/products", "GET /v1/products/catalog", "GET /v1/products/catalog/brands",
+    "GET /v1/products/catalog/categories",
     "GET /v1/products/mas-vendidos", "GET /v1/products/{product_id}",
     "GET /v1/products/by-barcode/{code:path}", "GET /v1/products/by-slug/{slug}",
     "GET /v1/products/by-slug/{slug}/redirect-target",

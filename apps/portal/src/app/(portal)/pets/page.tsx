@@ -12,6 +12,7 @@ import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { PageHeader } from '@/components/ui/page-header';
 
 import { Logo } from '@/components/brand/Logo';
+import { CarnetBoton } from '@/components/portal/CarnetBoton';
 
 export default function PetsPage() {
   const router = useRouter();
@@ -63,10 +64,13 @@ export default function PetsPage() {
                 className="card flex items-center gap-4 py-4 hover:shadow-card-hover transition-shadow cursor-pointer"
               >
                 <div
-                  className="h-14 w-14 rounded-2xl flex items-center justify-center text-2xl shrink-0 shadow-sm"
+                  className="h-14 w-14 overflow-hidden rounded-2xl flex items-center justify-center text-2xl shrink-0 shadow-sm"
                   style={{ background: `linear-gradient(135deg, ${theme.primary}, ${theme.dark})` }}
                 >
-                  {getSpeciesEmoji(pet.species)}
+                  {pet.photo_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={pet.photo_url} alt="" className="h-full w-full object-cover" />
+                  ) : getSpeciesEmoji(pet.species)}
                 </div>
 
                 <div className="flex-1 min-w-0">
@@ -84,7 +88,7 @@ export default function PetsPage() {
                       </span>
                     )}
                   </div>
-                  <p className="text-sm text-muted capitalize">
+                  <p className="text-sm text-muted first-letter:uppercase">
                     {pet.species}
                     {pet.breed ? ` • ${pet.breed}` : ''}
                     {pet.age_years != null ? ` • ${pet.age_years} año${pet.age_years !== 1 ? 's' : ''}` : ''}
@@ -95,17 +99,13 @@ export default function PetsPage() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <a
-                    href={pets.carnetUrl(pet.id)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={(e) => e.stopPropagation()}
-                    title="Descargar carnet PDF"
-                    className="p-2 rounded-xl hover:bg-gray-100 transition-colors"
-                    style={{ color: theme.primary }}
+                  <CarnetBoton
+                    pet={pet}
+                    className="flex min-h-11 items-center gap-1.5 rounded-full px-3 text-[13px] font-bold"
+                    style={{ background: theme.light, color: theme.dark }}
                   >
-                    <Download className="h-4 w-4" />
-                  </a>
+                    <Download className="h-4 w-4" /> Carné
+                  </CarnetBoton>
                   <ChevronRight className="h-5 w-5 text-muted" />
                 </div>
               </div>

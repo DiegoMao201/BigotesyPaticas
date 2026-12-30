@@ -423,6 +423,7 @@ async def top_products(
     ).all()
 
     product_ids = [r.product_id for r in personal]
+    propios = set(product_ids)
 
     if len(product_ids) < limit:
         # Fallback: más pedidos globalmente (excluye los ya encontrados)
@@ -472,6 +473,8 @@ async def top_products(
                     "price": float(p.price) if p.price else 0,
                     "image_url": p.primary_image_url,
                     "sku": p.sku,
+                    # "Lo de siempre" solo puede decirlo de lo que esta persona ya compró.
+                    "propio": p.id in propios,
                 }
             )
     return result

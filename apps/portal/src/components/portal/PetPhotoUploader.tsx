@@ -6,6 +6,7 @@ import { motion } from 'framer-motion';
 import { Camera, ImagePlus, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { pets } from '@/lib/api';
+import { achicarFoto } from '@/lib/foto';
 import { Logo } from '@/components/brand/Logo';
 
 interface PetPhotoUploaderProps {
@@ -27,7 +28,7 @@ export function PetPhotoUploader({
   const [preview, setPreview] = useState<string | null>(null);
 
   const { mutate: upload, isPending } = useMutation({
-    mutationFn: (file: File) => pets.uploadPhoto(petId, file),
+    mutationFn: async (file: File) => pets.uploadPhoto(petId, await achicarFoto(file)),
     onSuccess: (updated) => {
       qc.invalidateQueries({ queryKey: ['portal-pets'] });
       qc.setQueryData(['portal-pet', petId], updated);
@@ -41,10 +42,6 @@ export function PetPhotoUploader({
     if (!file) return;
     if (!file.type.startsWith('image/')) {
       toast.error('Selecciona una imagen (JPEG, PNG o WebP)');
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error('La imagen no debe superar 5 MB');
       return;
     }
     const url = URL.createObjectURL(file);
@@ -93,7 +90,7 @@ export function PetPhotoUploader({
             <p className="font-semibold text-foreground text-sm">
               {isPending ? 'Subiendo...' : 'Toca para subir foto'}
             </p>
-            <p className="text-muted text-xs">Galería o cámara · máx 5 MB</p>
+            <p className="text-muted text-xs">Galería o cámara</p>
           </motion.div>
         )}
 

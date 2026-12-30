@@ -1,59 +1,47 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight } from 'lucide-react';
 import { orders, pets as petsApi } from '@/lib/api';
 import { ProductCard, ProductCardSkeleton } from './ProductCard';
 import { ProductSheet } from './ProductSheet';
+import { FichaCategoria, useCategorias } from './categorias';
+import { especieUnica, useMasVendidos } from './vendidos';
 import { toShop, type ShopProduct } from './types';
 import { promesaEntrega } from './entrega';
 
-const ESPECIE: Record<string, string> = { perro: 'dog', dog: 'dog', gato: 'cat', cat: 'cat' };
-
 /**
- * La tienda en el inicio (8-nov-2026). El inicio del portal no mostraba un solo
- * producto: puntos, banners y accesos. Ahora lo primero que se puede tocar es lo que
- * el cliente suele comprar y lo que le sirve a su mascota, con el "+" ahí mismo.
+ * La tienda en el inicio (8-nov-2026). Desde el 29-dic-2026: primero lo que esta persona ya
+ * compra, después lo más vendido, y debajo las categorías con foto para ir directo.
  */
 export function DashboardShop() {
+  const router = useRouter();
   const [abierto, setAbierto] = useState<ShopProduct | null>(null);
   const { data: misPets = [] } = useQuery({ queryKey: ['portal-pets'], queryFn: petsApi.list });
   const { data: top = [] } = useQuery({ queryKey: ['top-products'], queryFn: () => orders.topProducts(8), staleTime: 5 * 60 * 1000 });
+  const petType = especieUnica(misPets);
+  const { data: vendidos = [], isLoading } = useMasVendidos(petType);
+  const { data: categorias = [] } = useCategorias(petType);
 
-  const especies = useMemo(
-    () => Array.from(new Set(misPets.map((p) => ESPECIE[p.species?.toLowerCase()] ?? '').filter(Boolean))),
-    [misPets],
-  );
-  const petType = especies.length === 1 ? especies[0] : null;
-
-  const { data: sugeridos = [], isLoading } = useQuery({
-    queryKey: ['inicio-sugeridos', petType],
-    queryFn: async () => {
-      const qs = new URLSearchParams({ in_stock: 'true', page_size: '12', sort: 'relevance' });
-      if (petType) qs.set('pet_type', petType);
-      const r = await fetch(`/api/v1/products/catalog?${qs}`);
-      return r.ok ? ((await r.json()).items as Record<string, unknown>[]).map(toShop) : [];
-    },
-    staleTime: 5 * 60 * 1000,
-  });
-
-  const repetir = top.filter((p) => p.image_url && !/baño|peluquer/i.test(p.name)).map((p) => toShop(p as unknown as Record<string, unknown>));
+  const repetir = top
+    .filter((p) => p.propio && p.image_url && !/baño|peluquer/i.test(p.name))
+    .map((p) => toShop(p as unknown as Record<string, unknown>));
   const ids = new Set(repetir.map((p) => p.id));
-  const lista = [...repetir, ...sugeridos.filter((p) => p.image_url && !ids.has(p.id))].slice(0, 12);
-  const nombre = misPets.length === 1 ? misPets[0].name : null;
+  const lista = [...repetir, ...vendidos.filter((p) => !ids.has(p.id))].slice(0, 14);
 
   return (
     <section className="mt-1">
       <div className="mb-2.5 flex items-end justify-between">
         <div>
           <h2 className="font-display text-[17px] font-bold leading-tight text-foreground">
-            {nombre ? `Para ${nombre}` : 'Para tu mascota'}
+            {repetir.length > 0 ? 'Lo tuyo y lo más vendido' : 'Los más vendidos'}
           </h2>
           <p className="text-xs text-muted">Domicilio gratis · {promesaEntrega()}</p>
         </div>
-        <Link href="/orders/new" className="flex items-center gap-0.5 text-sm font-semibold text-primary-700">
+        <Link href="/orders/new" className="flex items-center gap-0.5 py-2 text-sm font-semibold text-primary-700">
           Ver tienda <ChevronRight className="h-4 w-4" />
         </Link>
       </div>
@@ -66,6 +54,15 @@ export function DashboardShop() {
               </div>
             ))}
       </div>
+      {categorias.length > 0 && (
+        <div className="-mx-4 mt-2 flex gap-2.5 overflow-x-auto px-4 pb-2 scrollbar-hide">
+          {categorias.map((c) => (
+            <div key={c.slug} className="w-[104px] shrink-0">
+              <FichaCategoria c={c} onClick={() => router.push(`/orders/new?cat=${c.slug}${petType ? `&para=${petType}` : ''}`)} />
+            </div>
+          ))}
+        </div>
+      )}
       <ProductSheet
         product={abierto}
         pets={misPets.map((p) => ({ id: p.id, name: p.name, species: p.species }))}

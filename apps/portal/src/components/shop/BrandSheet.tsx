@@ -26,7 +26,7 @@ export function BrandSheet({
   const [q, setQ] = useState('');
   const visibles = useMemo(() => {
     const t = plano(q.trim());
-    return t ? marcas.filter((m) => plano(m.name).includes(t)) : marcas;
+    return (t ? marcas.filter((m) => plano(m.name).includes(t)) : [...marcas]).sort((a, b) => a.name.localeCompare(b.name, 'es'));
   }, [q, marcas]);
 
   return (

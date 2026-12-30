@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -26,10 +27,13 @@ const TYPE_COLORS: Record<string, { bg: string; dot: string }> = {
   default:           { bg: '#F9FAFB', dot: '#9CA3AF' },
 };
 
-export function NotificationBell() {
+/** `clara`: blanca y sin fondo, para ir dentro de la cabecera verde. */
+export function NotificationBell({ clara = false }: { clara?: boolean }) {
   const { customer } = useAuthStore();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [montada, setMontada] = useState(false);
+  useEffect(() => setMontada(true), []);
   const evtRef = useRef<EventSource | null>(null);
 
   const { data: countData, dataUpdatedAt } = useQuery({
@@ -110,9 +114,11 @@ export function NotificationBell() {
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-label="Notificaciones"
-        className="relative rounded-full bg-white/90 p-2 shadow-[0_2px_10px_rgba(16,24,40,.12)] backdrop-blur transition-transform active:scale-95"
+        className={clara
+          ? 'relative flex h-11 w-10 shrink-0 items-center justify-center text-white transition-transform active:scale-95'
+          : 'relative rounded-full bg-white/90 p-2 shadow-[0_2px_10px_rgba(16,24,40,.12)] backdrop-blur transition-transform active:scale-95'}
       >
-        <Bell className="h-5 w-5 text-foreground" />
+        <Bell className={clara ? 'h-6 w-6' : 'h-5 w-5 text-foreground'} />
         <AnimatePresence>
           {unread > 0 && (
             <motion.span
@@ -120,7 +126,7 @@ export function NotificationBell() {
               initial={{ scale: 0 }}
               animate={{ scale: 1 }}
               exit={{ scale: 0 }}
-              className="absolute -top-0.5 -right-0.5 h-4.5 min-w-[18px] px-1 rounded-full text-white text-[10px] font-bold flex items-center justify-center"
+              className="absolute -right-0.5 top-0 h-4.5 min-w-[18px] px-1 rounded-full text-white text-[10px] font-bold flex items-center justify-center"
               style={{ background: '#D85A30', fontSize: 10, lineHeight: '18px', height: 18 }}
             >
               {unread > 9 ? '9+' : unread}
@@ -129,8 +135,8 @@ export function NotificationBell() {
         </AnimatePresence>
       </button>
 
-      {/* Drawer */}
-      <AnimatePresence>
+      {/* Va directo al body: dentro de la cabecera fija quedaría debajo del menú inferior. */}
+      {montada && createPortal(<AnimatePresence>
         {open && (
           <>
             <motion.div
@@ -195,7 +201,7 @@ export function NotificationBell() {
             </motion.div>
           </>
         )}
-      </AnimatePresence>
+      </AnimatePresence>, document.body)}
     </>
   );
 }

@@ -3,7 +3,8 @@
 /**
  * Ventana de bienvenida de la reactivación del groomer (27-sep-2026). Diego: "que le
  * salga 10% de descuento si reserva, bien bonito, como pop apenas inicia sesión".
- * Sale una vez por sesión en el inicio del portal (no interrumpe si ya está reservando).
+ * Desde el 29-dic-2026 sale una vez por semana: en cada visita tapaba el inicio y le quitaba
+ * el turno a los demás avisos. Sale en el inicio del portal (no interrumpe si ya está reservando).
  */
 import { useEffect, useState } from 'react';
 import { useAuthStore } from '@/lib/auth-store';
@@ -12,7 +13,8 @@ import { usePathname, useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X } from 'lucide-react';
 
-const CLAVE = 'bp_promo_groomer_vista';
+const CLAVE = 'bp_promo_groomer_hasta';
+const CADA = 7 * 24 * 3600 * 1000;
 
 export function PromoGroomer() {
   const pathname = usePathname();
@@ -23,10 +25,13 @@ export function PromoGroomer() {
   useEffect(() => {
     if (pathname !== '/dashboard' || !terminos) return;
     try {
-      if (sessionStorage.getItem(CLAVE)) return;
-      sessionStorage.setItem(CLAVE, '1');
+      if (Date.now() < Number(localStorage.getItem(CLAVE) ?? 0)) return;
     } catch { /* sin storage: igual se muestra */ }
-    const t = setTimeout(() => { if (tomarTurno('promo')) setAbierto(true); }, 600);
+    const t = setTimeout(() => {
+      if (!tomarTurno('promo')) return;
+      try { localStorage.setItem(CLAVE, String(Date.now() + CADA)); } catch { /* sin espacio */ }
+      setAbierto(true);
+    }, 600);
     return () => clearTimeout(t);
   }, [pathname, terminos]);
 

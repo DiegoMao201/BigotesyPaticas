@@ -7,7 +7,7 @@ import io
 import math
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import StreamingResponse
@@ -20,6 +20,7 @@ from app.models.catalog import Brand, Category, Product, ProductBarcode, Product
 from app.models.crm import Customer
 from app.models.inventory import Stock
 from app.models.purchasing import Supplier, SupplierSkuMap
+from app.models.sales import Order, OrderItem
 from app.schemas.catalog import (
     BrandOut,
     CategoryOut,
@@ -274,6 +275,52 @@ _CON_EXISTENCIAS = (
 )
 
 
+def _por_ventas(stmt):
+    """Ordena por pedidos de los últimos 90 días (29-dic-2026). Diego: "los productos que
+    muestra primero… que sean los más vendidos". Cuenta pedidos y no unidades: una compra de
+    20 sobres no le gana a 15 familias. El baño es un servicio con cita y va al final.
+    """
+    ventas = (
+        select(OrderItem.product_id, func.count(OrderItem.order_id.distinct()).label("n"))
+        .join(Order, Order.id == OrderItem.order_id)
+        .where(
+            Order.status != "cancelled",
+            Order.occurred_at > datetime.now(UTC) - timedelta(days=90),
+        )
+        .group_by(OrderItem.product_id)
+        .subquery()
+    )
+    return stmt.outerjoin(ventas, ventas.c.product_id == Product.id).order_by(
+        Product.slug == "bano-y-peluqueria",
+        func.coalesce(ventas.c.n, 0).desc(),
+        Product.created_at.desc(),
+        Product.id,
+    )
+
+
+@router.get("/catalog/categories")
+async def catalog_categories(db: DBSession, pet_type: str | None = None):
+    """Categorías con existencias, cuántos productos tienen y la foto del más vendido."""
+    stmt = (
+        select(Category.slug, Product.primary_image_url)
+        .select_from(Product)
+        .join(Category, Category.id == Product.category_id)
+        .where(
+            Product.is_published == True,
+            Product.deleted_at.is_(None),
+            Product.id.in_(_CON_EXISTENCIAS),
+        )
+    )
+    if pet_type:
+        stmt = stmt.where(or_(Product.pet_type == pet_type, Product.pet_type == "both"))
+    salida: dict[str, dict] = {}
+    for slug, foto in (await db.execute(_por_ventas(stmt))).all():
+        c = salida.setdefault(slug, {"slug": slug, "count": 0, "image_url": None})
+        c["count"] += 1
+        c["image_url"] = c["image_url"] or foto
+    return list(salida.values())
+
+
 @router.get("/catalog/brands")
 async def catalog_brands(
     db: DBSession,
@@ -320,7 +367,9 @@ async def catalog_products(
     price_min: float | None = None,
     price_max: float | None = None,
     in_stock: bool | None = None,
-    sort: str = Query("relevance", pattern="^(relevance|price_asc|price_desc|name|newest)$"),
+    sort: str = Query(
+        "relevance", pattern="^(relevance|popular|price_asc|price_desc|name|newest)$"
+    ),
     page: int = Query(1, ge=1),
     page_size: int = Query(40, ge=1, le=100),
 ):
@@ -393,6 +442,8 @@ async def catalog_products(
         stmt = stmt.order_by(Product.price.desc())
     elif sort == "name":
         stmt = stmt.order_by(Product.name.asc())
+    elif sort == "popular":
+        stmt = _por_ventas(stmt)
     else:
         stmt = stmt.order_by(Product.created_at.desc())
 
