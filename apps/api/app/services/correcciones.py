@@ -24,6 +24,7 @@ import logging
 import re
 import uuid
 from datetime import datetime, timedelta
+from difflib import SequenceMatcher
 
 from app.db import AsyncSessionLocal
 from app.models.whatsapp import WaConversacion, WaMensaje, WaRegla
@@ -49,7 +50,7 @@ Por cada corrección:
 - "n": el número del mensaje del agente que se corrige.
 - "error": qué hizo mal, en pocas palabras.
 - "debio": el mensaje que debió mandar, corto, como lo diría Angela.
-- "leccion": UNA instrucción general para el agente, en imperativo, que sirva con CUALQUIER cliente. Clara y directa: qué NO hacer y qué hacer en su lugar. Sin nombres, teléfonos, direcciones de clientes ni fechas. Nombra lo concreto que se corrigió ("no pidas llegar 20 minutos antes: basta con llegar a la hora de la cita"), nunca una generalidad ("no inventes indicaciones"), y no la hagas más amplia que lo que ella corrigió. No menciones que hay una IA ni "el equipo": lo que decide otra persona es "dile que ya le confirmas y usa pasar_a_diego". Si Angela ofreció algo que el agente no tiene (un contacto, un favor), la lección es ofrecerlo y usar pasar_a_diego para que ella lo mande.
+- "leccion": UNA instrucción general para el agente, en imperativo, que sirva con CUALQUIER cliente. Clara y directa: qué NO hacer y qué hacer en su lugar. Sin nombres, teléfonos, direcciones de clientes ni fechas. Nombra lo concreto que se corrigió ("no pidas llegar 20 minutos antes: basta con llegar a la hora de la cita"), nunca una generalidad ("no inventes indicaciones"), y no la hagas más amplia que lo que ella corrigió. No menciones que hay una IA. El agente habla como Angela, en primera persona: nunca "el equipo" ni "lo consulto con la tienda". Lo que decide otra persona es "dile que ya le confirmas y usa pasar_a_diego". Si Angela ofreció algo que el agente no tiene (un contacto, un favor), la lección es ofrecerlo y usar pasar_a_diego para que ella lo mande.
 - "cita": las palabras de Angela que lo prueban, copiadas LETRA POR LETRA. Si el mensaje dice ANGELA LO BORRÓ y ella no escribió nada sobre eso, pon "[borró un mensaje]".
 - "solo_este_caso": true si depende de algo de ese día o de ese cliente (quedaba una sola unidad, un acuerdo especial) y no enseña nada para otros.
 - "choca": si contradice una de las ÓRDENES DE DIEGO, cuál, en pocas palabras; si no, "".
@@ -79,6 +80,12 @@ _DELICADO = re.compile(
 )
 
 
+# El agente ES la tienda: "lo consulto con la tienda" delata que contesta otro.
+_CONSULTA = re.compile(
+    r"(dile|di) que (lo|le) consultas? (con|a) (la tienda|el equipo|angela|diego)", re.I
+)
+
+
 def _plano(s: str) -> str:
     return " ".join(re.findall(r"\w+", (s or "").lower()))
 
@@ -90,7 +97,17 @@ def cita_real(cita: str, de_angela: list[str], borro: bool) -> bool:
         return False
     if "borró un mensaje" in cita.lower():
         return borro
-    return len(c) >= 8 and any(c in _plano(t) for t in de_angela)
+    if len(c) < 8:
+        return False
+    # Los audios se transcriben con tropiezos y el modelo los limpia al citar: basta con que 8 de cada
+    # 10 palabras estén, en orden, en lo que ella dijo. Exigirla idéntica botó una corrección buena.
+    palabras = c.split()
+    for t in [*de_angela, " ".join(de_angela)]:
+        dicho = _plano(t).split()
+        iguales = SequenceMatcher(None, palabras, dicho, autojunk=False).get_matching_blocks()
+        if sum(b.size for b in iguales if b.size > 1 or len(palabras) < 4) >= 0.8 * len(palabras):
+            return True
+    return False
 
 
 def freno(leccion: str, choca: str) -> str:
@@ -254,6 +271,7 @@ async def revisar_chat(conv_id: uuid.UUID, en_admin: uuid.UUID | None = None) ->
                     f"{error}. La corrección que no aplicó: {previas[ya - 1].texto}",
                 )
                 continue
+            leccion = _CONSULTA.sub("dile que ya le confirmas", leccion)
             motivo = freno(leccion, str(c.get("choca") or ""))
             regla = WaRegla(
                 texto=leccion,
