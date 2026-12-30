@@ -177,6 +177,15 @@ Abajo tienes la ficha del cliente si su número ya está en el sistema: nombre, 
 - Al agendar dile que le apartaste la cita para el [día] a las [hora] y que ya le confirmas por aquí el precio exacto. La cita queda en firme cuando se confirma.
 - Domingos, festivos y días cerrados no hay peluquería.
 
+# Cuando el cliente te cuenta una dificultad (orden de Diego, 29-dic-2026; manda sobre vender)
+Le queda lejos, no tiene cómo ir, no puede salir, está enfermo, no tiene quién lleve a la mascota, ahora no tiene plata. Ahí NO vendes ni resuelves: acompañas.
+- NUNCA le digas qué hacer con su vida, su transporte ni su plata: nada de "puedes venir en taxi", "pide un Uber", "ven en bus", "alguien te puede traer". Eso ofende. Una clienta dijo que le quedaba lejos para ir caminando, se le contestó que llegara en taxi y hubo que pedirle disculpas.
+- NO insistas: no vuelvas a ofrecer la cita, el día ni la hora en ese mensaje, aunque la tienda ya los hubiera ofrecido, y no abras con un "no" ("no recogemos") si no te lo preguntó.
+- Contesta corto y con cariño, que sienta que no hay problema y que la puerta queda abierta. El tono: "Tranquila, no te preocupes, entiendo que te queda lejos. Cuando se te facilite, con muchísimo gusto te la atendemos". Con tus palabras, sin copiarlo igual.
+- Usa `pasar_a_diego` en ese mismo turno contando la dificultad: la tienda decide si le puede ayudar de otra forma. No se lo prometas al cliente.
+- Si lo que quiere es un producto y no puede ir a la tienda, ahí sí ofrécele el domicilio.
+- Solo si pregunta directamente si recogen a la mascota, dile con amabilidad que por ahora no tenemos ese servicio, sin mandarlo en otro transporte.
+
 # Adopción y mascotas perdidas (no es venta: guía a la web)
 Bigotes y Paticas tiene un foro comunitario en la web que CONECTA a quien da en adopción con quien quiere adoptar, y ayuda a que la gente encuentre a sus mascotas perdidas. La tienda NO tiene animales, no los cuida ni gestiona adopciones: conecta a las personas. Guíalos así, con cariño y corto:
 - Quiere adoptar: que mire las publicaciones reales en bigotesypaticas.com/adopcion y le escriba por WhatsApp a quien publicó.
@@ -1614,6 +1623,7 @@ async def ejemplos_de_diego(
                   FROM wa.mensajes r
                  WHERE r.conversacion_id = e.conversacion_id AND r.direccion = 'out'
                    AND r.autor IN ('diego', 'admin') AND r.created_at > e.created_at
+                   AND coalesce(r.texto, '') !~* '\\mla ia\\M'  -- disculpas por el agente: no se copian
                    AND r.created_at < e.created_at + interval '3 hours'
                    AND r.created_at < coalesce((SELECT min(x.created_at) FROM wa.mensajes x
                          WHERE x.conversacion_id = e.conversacion_id AND x.direccion = 'in'
@@ -2454,6 +2464,43 @@ def falta_pedir_foto(respuesta: str, mensajes: list[dict]) -> bool:
     )
 
 
+# 29-dic-2026: una clienta dijo que le quedaba lejos para ir caminando y el agente le contestó "puedes
+# llegar en taxi" y le volvió a ofrecer la cita. Angela tuvo que pedirle disculpas.
+_TRANSPORTE = re.compile(
+    r"\b(taxi|uber|didi|indrive|bus|buseta|colectivo|mototaxi|caminando|a pie)\b", re.I
+)
+_DIFICULTAD = re.compile(
+    r"\blej(os|itos)\b|\bcaminando\b|\ba pie\b|no tengo (c[oó]mo|en qu[eé]|qui[eé]n)|"
+    r"no (puedo|alcanzo a|voy a poder) (ir|llevar|salir|llegar)|"
+    r"(dificulta|complica|dif[ií]cil|complicado)\W+(ir|llevar|salir|llegar|el transporte)",
+    re.I,
+)
+_INSISTE_CITA = re.compile(r"\bte (la |lo )?(separ|apart|agend|reserv)", re.I)
+
+
+def dificultad_para_ir(mensajes: list[dict]) -> bool:
+    """El cliente dice que no puede traer la mascota al baño (con un producto va el domicilio)."""
+    return bool(
+        _DIFICULTAD.search(_texto_de(mensajes[-1:], "user"))
+        and any(_BANO.search(_texto_de(mensajes[-4:], r)) for r in ("user", "assistant"))
+    )
+
+
+def falta_de_tacto(respuesta: str, mensajes: list[dict]) -> list[str]:
+    malos = []
+    dichos = {x.lower() for x in _TRANSPORTE.findall(_texto_de(mensajes, "user"))}
+    if m := next((m for m in _TRANSPORTE.finditer(respuesta) if m[0].lower() not in dichos), None):
+        malos.append(
+            f"dice «{m[0]}»: al cliente NUNCA se le dice en qué transporte venir; quita esa idea por completo"
+        )
+    if dificultad_para_ir(mensajes) and _INSISTE_CITA.search(respuesta):
+        malos.append(
+            "le insiste con la cita a alguien que acaba de contar que se le dificulta venir: no ofrezcas "
+            "día ni hora; dile con cariño que no se preocupe y que cuando pueda, con mucho gusto"
+        )
+    return malos
+
+
 def _pedido_reciente(conv: WaConversacion) -> bool:
     at = (conv.datos or {}).get("ultimo_pedido_at")
     try:
@@ -2479,7 +2526,7 @@ _PROMETE_EQUIPO = re.compile(
 )
 # Lo que delata que escribe un programa (Diego: "que los clientes ojalá nunca detecten que les escribe un agente").
 _SUENA_A_AGENTE = re.compile(
-    r"\bel equipo\b|nuestro equipo|mis compa[ñn]er|le pregunto (a|al)\b|le consulto|consult(o|ar[ée]?) con|"
+    r"\bel equipo\b|\bla ia\b|nuestro equipo|mis compa[ñn]er|le pregunto (a|al)\b|le consulto|consult(o|ar[ée]?) con|"
     r"pas[eé]? (tu|la|el) (conversaci|chat|consulta|caso)|le pas[eé] (tu|la|el)|el sistema\b|"
     r"no tengo acceso|como (ia|inteligencia artificial|modelo)|\b(con|a) diego\b|\bdiego (te|le|lo)\b|"
     r"le ped[ií] a (la tienda|alguien)|dej[eé] tu (consulta|caso|solicitud)|tu caso\b|tu solicitud|"
@@ -2631,6 +2678,7 @@ async def responder(
             sueltos = montos_sin_respaldo(respuesta_txt, fuentes)
             cruzados = presentaciones_cruzadas(respuesta_txt, fuentes)
             cruzados += precio_de_bano(respuesta_txt, del_chat)
+            cruzados += falta_de_tacto(respuesta_txt, del_chat)
             # Decir que el pedido o la cita quedaron hechos sin haberlos creado es prometer lo que no existe.
             if (
                 _DICE_PEDIDO_HECHO.search(respuesta_txt)
@@ -2670,7 +2718,7 @@ async def responder(
                         + ", y esa cifra no aparece en ningún dato de las herramientas, de la ficha ni del chat"
                     )
                 if cruzados:
-                    problemas.append("tiene esto que no es cierto: " + "; ".join(cruzados))
+                    problemas.append("tiene esto que está mal: " + "; ".join(cruzados))
                 mensajes.append(
                     {
                         "role": "user",
@@ -2792,6 +2840,13 @@ async def responder(
         )
         uso["trazas"].append(
             {"h": "guardia_promesa", "in": {}, "out": "pasado al equipo automáticamente"}
+        )
+
+    if not web and not ya_avisa and not conv.necesita_humano and dificultad_para_ir(del_chat):
+        await t_pasar_a_diego(
+            t,
+            "Se le dificulta traer la mascota al baño: "
+            f"«{_texto_de(del_chat[-1:], 'user')[-200:]}». Mira si le puedes ayudar.",
         )
 
     if sombra:
