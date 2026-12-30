@@ -196,6 +196,29 @@ def _contenido(m: dict) -> tuple[str, str | None, dict | None]:
     return tipo, None, None
 
 
+async def _editado_o_borrado(db, m: dict) -> bool:
+    """Editar o borrar un mensaje no es escribir uno nuevo: se aplica sobre el original. Antes
+    entraba como mensaje y el agente contestaba dos veces (29-dic-2026)."""
+    tipo = m.get("type")
+    if tipo not in ("edit", "revoke"):
+        return False
+    d = m.get(tipo) or {}
+    original = d.get("original_message_id") or (m.get("context") or {}).get("id")
+    if not original:
+        log.info("WHATSAPP · %s sin id del original; llegó con %s", tipo, sorted([*m, *d]))
+        return True
+    if tipo == "revoke":
+        valores = {"estado": "borrado"}
+    else:
+        nuevo = d.get("message") or {}
+        texto = _contenido(nuevo)[1] if nuevo else None
+        if not texto:
+            return True
+        valores = {"texto": texto}
+    await db.execute(update(WaMensaje).where(WaMensaje.wa_id == original).values(**valores))
+    return True
+
+
 async def _entrantes(db, v: dict) -> None:
     nombres = {
         c.get("wa_id"): (c.get("profile") or {}).get("name") for c in v.get("contacts") or []
@@ -210,6 +233,8 @@ async def _entrantes(db, v: dict) -> None:
             ).first()
         ):
             continue  # Meta a veces repite el aviso
+        if await _editado_o_borrado(db, m):
+            continue
         conv = await _conversacion(db, tel, nombres.get(m.get("from")))
         tipo, texto, media = _contenido(m)
         if tipo == "reaction":
@@ -270,7 +295,11 @@ async def _estados(db, estados: list[dict]) -> None:
         }
         if nuevo == "failed":
             valores["error"] = json.dumps(s.get("errors") or [], ensure_ascii=False)[:500]
-        await db.execute(update(WaMensaje).where(WaMensaje.wa_id == s.get("id")).values(**valores))
+        await db.execute(
+            update(WaMensaje)
+            .where(WaMensaje.wa_id == s.get("id"), WaMensaje.estado != "borrado")
+            .values(**valores)
+        )
 
 
 async def _aviso_meta(db, campo: str, v: dict) -> None:
@@ -330,6 +359,7 @@ async def _ecos(db, ecos: list[dict]) -> None:
             ).first()
         ):
             continue  # si el id ya está, lo mandó el agente por la API
+        await _editado_o_borrado(db, e)  # se guarda igual: dice que una persona está en el chat
         conv = await _conversacion(db, tel)
         tipo, texto, media = _contenido(e)
         eco = WaMensaje(

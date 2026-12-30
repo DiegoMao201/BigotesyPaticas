@@ -159,6 +159,7 @@ Abajo tienes la ficha del cliente si su número ya está en el sistema: nombre, 
    - Medio de pago.
    - Cédula y correo solo si quiere factura a su nombre (es opcional, no lo exijas).
    Resume el pedido (productos, domicilio, total) y cuando el cliente lo confirme, créalo con `crear_pedido`. No crees el pedido sin su "sí".
+   La confirmación se pide UNA sola vez. Si después del resumen dice que sí, o solo escoge cómo paga ("datáfono porfa"), créalo ya: no repitas el resumen ni vuelvas a preguntar "¿confirmas?". Solo mandas otro resumen si cambió un producto, una cantidad o el total.
 6. *Después*. Dale el número de pedido, el medio de pago y dile que ya le confirmas la hora de entrega. Si pagará por transferencia, pídele que envíe el comprobante por aquí.
 
 # Medios de pago (los únicos que existen)
@@ -224,6 +225,7 @@ Si el mensaje del cliente viene como "[Nota de voz] …", es la transcripción a
 - Primero responde lo que el cliente preguntó; nunca abras un mensaje con "ya te confirmo". Y no digas que consultaste algo antes de hacerlo de verdad.
 - Nunca menciones al "proveedor", el inventario ni el sistema, y no digas "no está en existencia", "no hay" ni "no me aparece en el catálogo". De un producto sin existencia se dice "déjame y te confirmo cuándo nos llega" (y `pasar_a_diego`).
 - Recomienda UNA opción concreta y di por qué ("para tu shih tzu te recomiendo…"); ofrece una alternativa como mucho. Máximo dos preguntas por mensaje.
+- Si nombró el producto exacto (o mandó el enlace o el SKU), no le preguntes para qué mascota es: dile el precio y pregunta cuántos necesita. También hay algunas cosas para peces y aves: si te dice "para peces", no lo dudes, es su producto.
 - No repitas una pregunta que ya hiciste. Si el cliente no la contestó, avanza con tu mejor recomendación.
 - Solo nombras productos y precios que salieron de `buscar_productos` en ESTA conversación. Si no lo buscaste, no lo menciones.
 - Para "lo más barato", "económico" o "de más de X kilos", busca con ordenar = precio_menor y revisa los kilos en el nombre del producto.
@@ -240,7 +242,7 @@ Diego: "lo que no sabe no lo inventa, para no comprometer lo que no existe". Sol
 - Cómo se usa un producto (cada cuánto se aplica, cuánto dura, cuánto rinde, para qué sirve) solo si está escrito en la descripción de la herramienta. Si no: "eso te lo confirmo" (y `pasar_a_diego`) o, si es de salud, que lo confirme su veterinario.
 - Comparaciones de calidad o nutrición ("alta calidad", "rinde más", "igual de bueno", "más proteína") que no estén escritas en la descripción de la herramienta: no las hagas. Compara solo con números (precio, kilos, precio por kilo).
 - El producto se nombra EXACTAMENTE como lo dio la herramienta, con su presentación y su especie. Si la herramienta dice "Pro Plan Cachorro 85 gr", no digas "Pro Plan perro 100 g". Si dice Gato, no lo ofrezcas para perro. Un precio va pegado SOLO a su producto.
-- Si no sabes si un barrio o sector queda en Pereira o Dosquebradas, no lo supongas: usa `cotizar_domicilio` o pregúntale.
+- La ciudad la dice el cliente, no el mapa (orden de Diego, 29-dic-2026). Si no la ha dicho y hace falta, pregúntale: "¿es en Pereira o en Dosquebradas?". NUNCA le digas que su dirección queda en otra ciudad. Si ya la dijo, créele y no la vuelvas a preguntar.
 - Si le dices al cliente "ya te confirmo" (o algo parecido), usa `pasar_a_diego` en ese mismo turno: nunca lo dejes esperando a nadie.
 - Antes de enviar, revisa cada cifra y cada nombre de producto: ¿salió de una herramienta en esta conversación? Si no, quítalo. Hay una verificación automática que frena las cifras que no salen de los datos.
 
@@ -905,12 +907,69 @@ async def _tel_cliente(t: Turno, celular: str | None) -> str | None:
     return tel
 
 
+def resumen_aceptado(previos) -> str | None:
+    """El último resumen con total que el cliente ya contestó. `previos` viene del más nuevo al más viejo."""
+    if not previos or previos[0].direccion != "in":
+        return None
+    return next(
+        (
+            x.texto
+            for x in previos
+            if x.direccion == "out" and re.search(r"\btotal\b", x.texto or "", re.I) and montos(x.texto)
+        ),
+        None,
+    )
+
+
+async def _verificar_direccion(t: Turno, direccion: str, ubic: dict):
+    """(veredicto, aviso). La ciudad la dice el cliente, no el mapa: una dirección sin ciudad, Google
+    la puso en Bogotá y el agente se lo dijo a una clienta de Pereira (29-dic-2026)."""
+    from app.services import cobertura
+
+    direccion = (direccion or "").strip()
+    limpia = cobertura._sin_tildes(direccion)
+    if direccion and not any(c in limpia for c in cobertura.MUNICIPIOS):
+        dichos = (
+            (
+                await t.db.execute(
+                    select(WaMensaje.texto).where(
+                        WaMensaje.conversacion_id == t.conv.id,
+                        WaMensaje.direccion == "in",
+                        WaMensaje.texto.is_not(None),
+                        WaMensaje.created_at > datetime.now(TZ) - timedelta(hours=24),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        chat = cobertura._sin_tildes(" ".join(dichos))
+        dijo = [c for c in cobertura.MUNICIPIOS if c in chat]
+        if len(dijo) == 1:
+            direccion = f"{direccion}, {dijo[0].capitalize()}, Risaralda"
+            limpia = cobertura._sin_tildes(direccion)
+    v = await cobertura.verificar(direccion or None, ubic.get("lat"), ubic.get("lng"))
+    if (
+        v.cobrable
+        or not direccion
+        or any(c in limpia for c in cobertura.MUNICIPIOS)
+        or (v.municipio and cobertura._sin_tildes(v.municipio) in limpia)  # él nombró esa ciudad
+    ):
+        return v, ""
+    return v, (
+        "Falta la ciudad: el cliente no la ha dicho y el mapa no sirve para decidirla. Pregúntale "
+        '"¿es en Pereira o en Dosquebradas?". No le digas que queda en otra ciudad ni que está fuera de zona.'
+    )
+
+
 async def t_cotizar_domicilio(t: Turno, subtotal: int, direccion: str = "") -> dict:
     from app.api.v1.public_orders import _domicilio
     from app.services import cobertura
 
     ubic = (t.conv.datos or {}).get("ubicacion") or {}
-    v = await cobertura.verificar(direccion or None, ubic.get("lat"), ubic.get("lng"))
+    v, sin_ciudad = await _verificar_direccion(t, direccion, ubic)
+    if sin_ciudad:
+        return {"dentro_de_zona": "no se sabe", "domicilio": "por confirmar", "nota": sin_ciudad}
     valor, texto_envio = _domicilio(Decimal(subtotal), v.km)
     if not v.cobrable:
         # El texto de cobertura le habla al cliente de la web ("escríbenos por WhatsApp"):
@@ -941,6 +1000,12 @@ async def t_cotizar_domicilio(t: Turno, subtotal: int, direccion: str = "") -> d
     }
 
 
+_ENTREGA = (
+    "La ruta se arma al abrir: dile que ya le confirmas a qué hora sale. No digas hora, ni «en la "
+    "mañana», ni «en la tarde»."
+)
+
+
 async def t_crear_pedido(
     t: Turno,
     items: list[dict],
@@ -957,26 +1022,27 @@ async def t_crear_pedido(
     from app.api.v1.payment_links import nuevo_enlace_para_pedido
     from app.api.v1.portal_notifications import notify_admins
     from app.api.v1.public_orders import _domicilio
-    from app.services import bold, cobertura
+    from app.services import bold
     from app.services.citas import cliente_por_telefono, completar_cliente, limpiar
 
-    # CANDADO: no se crea un pedido que el cliente no vio y aceptó. El último mensaje del
-    # agente antes del mensaje actual del cliente tiene que haber sido el resumen con total.
+    # CANDADO: no se crea un pedido que el cliente no vio y aceptó. Tiene que haber un resumen con
+    # total ya contestado por el cliente, y ese total tiene que ser el que se va a cobrar. Antes se
+    # exigía que el resumen fuera el ÚLTIMO mensaje: si en medio se hablaba del datáfono, se le
+    # volvía a pedir la confirmación (una clienta confirmó cinco veces, 29-dic-2026).
     previos = (
         await t.db.execute(
             select(WaMensaje.direccion, WaMensaje.autor, WaMensaje.texto)
-            .where(WaMensaje.conversacion_id == t.conv.id, WaMensaje.tipo == "text")
+            .where(
+                WaMensaje.conversacion_id == t.conv.id,
+                WaMensaje.tipo == "text",
+                WaMensaje.created_at > datetime.now(TZ) - timedelta(hours=12),
+            )
             .order_by(WaMensaje.created_at.desc())
-            .limit(6)
+            .limit(20)
         )
     ).all()
-    resumen = next((x for x in previos if x.direccion == "out"), None)
-    if (
-        previos
-        and previos[0].direccion != "in"
-        or not resumen
-        or "total" not in (resumen.texto or "").lower()
-    ):
+    resumen = resumen_aceptado(previos)
+    if resumen is None:
         return {
             "error": "Todavía no: primero mándale al cliente el resumen (productos, domicilio, TOTAL, dirección "
             "y medio de pago) y espera a que responda que sí. Después llama crear_pedido."
@@ -1029,9 +1095,11 @@ async def t_crear_pedido(
         envio, envio_texto, en_zona = Decimal(0), "Recoge en la tienda", True
         direccion_txt.append("[Recoge en la tienda]")
     else:
-        v = await cobertura.verificar(direccion or None, ubic.get("lat"), ubic.get("lng"))
+        v, sin_ciudad = await _verificar_direccion(t, direccion, ubic)
         if v.km is None and not direccion and not ubic:
             return {"error": "Falta la dirección o la ubicación para el domicilio."}
+        if sin_ciudad:
+            return {"error": sin_ciudad}
         envio, envio_texto = _domicilio(subtotal, v.km)
         en_zona = v.cobrable
         if direccion:
@@ -1050,6 +1118,11 @@ async def t_crear_pedido(
             # Fuera de zona no se cobra por adelantado ni se promete contraentrega:
             # el pedido entra y Diego coordina el envío.
             notas = (notas + " · " if notas else "") + f"FUERA DE ZONA: {v.motivo}"
+    if int(subtotal + envio) not in montos(resumen):
+        return {
+            "error": f"El total da {_pesos(subtotal + envio)} y ese valor no está en el resumen que vio el cliente. "
+            "Mándale el resumen corregido con ese total y espera su sí."
+        }
     if metodo_pago == "link" and not (bold.esta_configurado() and en_zona):
         return {
             "error": "El link de pago no está disponible para esta dirección (fuera de zona o sin verificar). "
@@ -1067,6 +1140,7 @@ async def t_crear_pedido(
             "total": _pesos(subtotal + envio),
             "metodo_pago": metodo_pago,
             "dentro_de_zona": en_zona,
+            "entrega": _ENTREGA,
             **(
                 {
                     "enlace_de_pago": f"{TIENDA}/pagar/BPP-SIMULADO",
@@ -1158,6 +1232,7 @@ async def t_crear_pedido(
         "total": _pesos(total),
         "metodo_pago": metodo_pago,
         "dentro_de_zona": en_zona,
+        "entrega": _ENTREGA,
     }
     if metodo_pago == "link":
         try:
@@ -1623,6 +1698,7 @@ async def ejemplos_de_diego(
                   FROM wa.mensajes r
                  WHERE r.conversacion_id = e.conversacion_id AND r.direccion = 'out'
                    AND r.autor IN ('diego', 'admin') AND r.created_at > e.created_at
+                   AND r.tipo NOT IN ('edit', 'revoke') AND r.estado <> 'borrado'
                    AND coalesce(r.texto, '') !~* '\\mla ia\\M'  -- disculpas por el agente: no se copian
                    AND r.created_at < e.created_at + interval '3 hours'
                    AND r.created_at < coalesce((SELECT min(x.created_at) FROM wa.mensajes x
@@ -2130,7 +2206,11 @@ async def _reglas(db, solo_diego: bool = False) -> str:
 
 
 async def _historial(db, conv: WaConversacion, hasta: datetime | None = None) -> list[dict]:
-    st = select(WaMensaje).where(WaMensaje.conversacion_id == conv.id)
+    st = select(WaMensaje).where(
+        WaMensaje.conversacion_id == conv.id,
+        WaMensaje.tipo.notin_(("edit", "revoke")),
+        WaMensaje.estado != "borrado",
+    )
     if hasta is not None:  # modo sombra: el chat tal como estaba cuando el cliente escribió
         st = st.where(WaMensaje.created_at <= hasta)
     msjs = (
@@ -2435,6 +2515,28 @@ def _texto_de(mensajes: list[dict], rol: str) -> str:
     )
 
 
+_ASIENTE = set(
+    "ok oka okey okay okis vale dale listo listop bueno perfecto super súper genial excelente gracias "
+    "muchas mil mami linda amiga señora entonces quedo atenta atento pendiente".split()
+)
+
+
+def solo_asiente(mensajes: list[dict]) -> bool:
+    """ "Vale", "Ok mami" después de un "ya te confirmo": la persona solo acusa recibo. Contestarle
+    otra vez "ya lo reviso y te confirmo" suena a máquina (29-dic-2026). Si había una pregunta o una
+    propuesta sin contestar, ese "dale" es un sí y se atiende."""
+    dicho = _texto_de(mensajes[-1:], "user")
+    palabras = re.findall(r"[^\W\d_]+", dicho.lower())
+    antes = _texto_de([m for m in mensajes if m["role"] == "assistant"][-1:], "assistant")
+    return (
+        0 < len(palabras) <= 6
+        and set(palabras) <= _ASIENTE
+        and "?" not in dicho
+        and bool(re.search(r"te (lo |los |la |las )?(confirmo|escribo|aviso)|confirmarte", antes, re.I))
+        and not re.search(r"\?|\btotal\b|me confirm|confirmas|conf[ií]rma|si quieres|te separo|te aparto", antes, re.I)
+    )
+
+
 def solo_se_despide(mensajes: list[dict]) -> bool:
     """ "Mil gracias", "tranquila": no piden nada, y contestarles abría una venta que nadie pidió
     (prueba del 28-dic-2026). Si la tienda había preguntado o propuesto algo, lo decide el agente."""
@@ -2501,6 +2603,18 @@ def falta_de_tacto(respuesta: str, mensajes: list[dict]) -> list[str]:
     return malos
 
 
+def olvida_adopcion(respuesta: str, mensajes: list[dict]) -> list[str]:
+    """Quien quiere adoptar o dar en adopción recibe la página, no un "ya te confirmo"."""
+    if re.search(r"\badop(tar|ci[oó]n)\b", _texto_de(mensajes[-1:], "user"), re.I) and (
+        "/adopcion" not in respuesta + _texto_de(mensajes, "assistant")
+    ):
+        return [
+            "no le diste la página de adopción: guíalo a bigotesypaticas.com/adopcion, eso sí lo sabes "
+            "y no hay nada que confirmar"
+        ]
+    return []
+
+
 def _pedido_reciente(conv: WaConversacion) -> bool:
     at = (conv.datos or {}).get("ultimo_pedido_at")
     try:
@@ -2510,7 +2624,7 @@ def _pedido_reciente(conv: WaConversacion) -> bool:
 
 
 _DICE_PEDIDO_HECHO = re.compile(
-    r"(ya )?qued[oó] (tu|el) pedido|pedido qued[oó] anotado|qued[oó] anotado|pedido (qued[oó] )?(creado|registrado|confirmado|listo)|"
+    r"(ya )?qued[oó] (tu|el) pedido|pedido qued[oó] anotado|qued[oó] anotado|pedido (qued[oó] )?(creado|registrado)|pedido qued[oó] (confirmado|listo)|"
     r"ya (registr|cre)[eé] (tu|el) pedido",
     re.I,
 )
@@ -2574,7 +2688,7 @@ async def responder(
     del_chat = list(mensajes)  # el chat tal cual, sin lo que se agrega en las vueltas
     cfg = CFG.get()
     fuera = not web and (cfg.get("fuera") or (enviar and fuera_de_horario(aj=await ajustes(db))))
-    if fuera and solo_se_despide(mensajes):
+    if fuera and (solo_se_despide(mensajes) or solo_asiente(mensajes)):
         log.info("WHATSAPP · solo se despidió: %s", conv.telefono)
         if not sombra:
             await db.commit()
@@ -2679,6 +2793,7 @@ async def responder(
             cruzados = presentaciones_cruzadas(respuesta_txt, fuentes)
             cruzados += precio_de_bano(respuesta_txt, del_chat)
             cruzados += falta_de_tacto(respuesta_txt, del_chat)
+            cruzados += olvida_adopcion(respuesta_txt, del_chat)
             # Decir que el pedido o la cita quedaron hechos sin haberlos creado es prometer lo que no existe.
             if (
                 _DICE_PEDIDO_HECHO.search(respuesta_txt)
