@@ -16,7 +16,7 @@ mypy==1.13.0
 pre-commit==4.0.1
 
 # Backup utilities
-pyarrow==23.0.1          # parquet exports
+pyarrow==26.0.1          # parquet exports
 boto3==1.35.60           # S3/Spaces client (opcional)
 
 # Utilidades dev

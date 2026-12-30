@@ -42,6 +42,7 @@
   "pnpm": {
     "overrides": {
       "postcss": "8.5.35",
+      "minimatch@11": "11.0.31",
       "react-is": "19.1.10"
     }
   }
