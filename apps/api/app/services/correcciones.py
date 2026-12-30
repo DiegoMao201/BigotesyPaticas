@@ -167,7 +167,9 @@ async def _comprobar(m: WaMensaje, error: str, leccion: str) -> str:
             j = await _pedir(
                 PROMPT_COMPROBAR,
                 f"Error que le corrigieron: {error}\nLección: {leccion}\nLo que dijo aquella vez: {m.texto}\n\n"
-                f"Respuesta nueva: {r.texto}",
+                f"Respuesta nueva: {r.texto}\n"
+                f"¿Usó pasar_a_diego (le avisó a la tienda para que siga ella)? "
+                f"{'Sí' if (r.uso or {}).get('paso_a_diego') else 'No'}",
                 "correcciones",
                 "low",
             )
