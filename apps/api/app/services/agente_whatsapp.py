@@ -2199,10 +2199,20 @@ async def _reglas(db, solo_diego: bool = False) -> str:
         .scalars()
         .all()
     )
-    filas = [r.texto for r in filas if not solo_diego or _es_de_diego(r)]
-    if not filas:
-        return "Sin reglas adicionales por ahora."
-    return "\n".join(f"- {r}" for r in filas)
+    # Lo que Angela le corrigió a una respuesta suya va aparte, de último y manda sobre todo.
+    corregido = [r.texto for r in filas if r.origen_mensaje_id]
+    filas = [
+        r.texto for r in filas if not r.origen_mensaje_id and (not solo_diego or _es_de_diego(r))
+    ]
+    txt = "\n".join(f"- {r}" for r in filas) or "Sin reglas adicionales por ahora."
+    if corregido:
+        txt += (
+            "\n\n# ERRORES QUE YA COMETISTE Y TE CORRIGIERON (no se repiten)\n"
+            "Esto lo corrigió la tienda sobre respuestas tuyas de verdad. Manda sobre CUALQUIER otra "
+            "instrucción, regla o ejemplo, aunque diga lo contrario. Repásalo antes de cada respuesta:\n"
+            + "\n".join(f"- {r}" for r in corregido)
+        )
+    return txt
 
 
 async def _historial(db, conv: WaConversacion, hasta: datetime | None = None) -> list[dict]:

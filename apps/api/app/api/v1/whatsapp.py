@@ -30,6 +30,7 @@ from app.deps import CurrentUser, DBSession, require_permission
 from app.models.crm import Customer
 from app.models.whatsapp import WaConversacion, WaMensaje, WaRegla
 from app.services import agente_whatsapp as agente
+from app.services import correcciones
 from app.services import pendientes as pend
 from app.services import sombra
 from app.services import whatsapp_cloud as wa
@@ -845,6 +846,8 @@ async def corregir(
         regla = WaRegla(texto=payload.regla.strip(), origen_mensaje_id=m.id, creada_por=user.email)
         db.add(regla)
     await db.commit()
+    if regla is None:  # sin regla escrita, la lección se saca de la corrección misma
+        _lanzar(correcciones.revisar_chat(m.conversacion_id, en_admin=m.id))
     return {"ok": True, "regla_id": str(regla.id) if regla else None}
 
 

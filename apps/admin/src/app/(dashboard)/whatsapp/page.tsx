@@ -772,7 +772,7 @@ function Reglas() {
           <div key={r.id} className="py-3 flex items-start gap-3">
             <button onClick={() => alternar(r)}
               className={`mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${r.activa ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-500'}`}>
-              {r.activa ? ((r.creada_por || '').includes('aprendida sola') ? 'Activa · aprendida sola' : 'Activa') : (r.creada_por || '').includes('frenada') ? `Frenada (${(r.creada_por || '').split('frenada: ')[1] ?? ''})` : (r.creada_por || '').includes('fusionada') ? 'Fusionada' : (r.creada_por || '').startsWith('aprendizaje') ? 'Propuesta · activar' : 'Pausada'}
+              {(r.creada_por || '').startsWith('corrección de Angela') ? `${r.activa ? '' : 'Pausada · '}${r.creada_por}` : r.activa ? ((r.creada_por || '').includes('aprendida sola') ? 'Activa · aprendida sola' : 'Activa') : (r.creada_por || '').includes('frenada') ? `Frenada (${(r.creada_por || '').split('frenada: ')[1] ?? ''})` : (r.creada_por || '').includes('fusionada') ? 'Fusionada' : (r.creada_por || '').startsWith('aprendizaje') ? 'Propuesta · activar' : 'Pausada'}
             </button>
             <p className={`flex-1 text-sm ${r.activa ? 'text-gray-800' : 'text-gray-400 line-through'}`}>{r.texto}</p>
             <button onClick={() => borrar(r)} className="text-gray-300 hover:text-red-500" aria-label="Borrar"><Trash2 className="h-4 w-4" /></button>

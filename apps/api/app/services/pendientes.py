@@ -1215,6 +1215,12 @@ async def bucle() -> None:
                         await sombra.comparar_pendientes()
                     except Exception:
                         log.exception("SOMBRA · comparar")
+                    try:  # lo que Angela le corrigió al agente: se aprende sí o sí
+                        from app.services.correcciones import aprender_correcciones
+
+                        await aprender_correcciones()
+                    except Exception:
+                        log.exception("CORRECCIONES · falló")
                     try:
                         await esponja_horaria()
                     except Exception:
