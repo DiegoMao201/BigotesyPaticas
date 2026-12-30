@@ -71,6 +71,20 @@ def test_aviso_a_iphone(apple):
     assert cuerpo["aps"]["alert"] == {"title": "Listo", "body": "Tu pedido"}
 
 
+def test_aviso_lleva_el_numero_del_icono(apple):
+    cuerpo = {
+        "title": "a",
+        "body": "b",
+        "url": "/orders?x=1",
+        "tag": "t",
+        "id": "77",
+        "sin_leer": 2,
+    }
+    push._enviar_uno({"endpoint": CELULAR}, json.dumps(cuerpo))
+    r = json.loads(apple["pedidos"][0].content)
+    assert r["aps"]["badge"] == 2 and r["url"] == "/orders?x=1&aviso=77"
+
+
 def test_celular_que_ya_no_existe_se_borra(apple):
     apple["respuesta"] = httpx.Response(400, json={"reason": "BadDeviceToken"})
     assert push._enviar_uno({"endpoint": CELULAR}, _cuerpo()) == 410

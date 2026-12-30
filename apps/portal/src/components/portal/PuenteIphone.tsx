@@ -2,8 +2,10 @@
 
 import { useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { enAppIphone, pedirAlIphone } from '@/lib/app-iphone';
 import { useAuthStore } from '@/lib/auth-store';
+import { notifications } from '@/lib/api';
 
 /**
  * Le cuenta a la app de iPhone en qué pantalla está el portal y si la barra inferior nativa
@@ -13,15 +15,27 @@ import { useAuthStore } from '@/lib/auth-store';
 export function PuenteIphone() {
   const router = useRouter();
   const ruta = usePathname();
+  const qc = useQueryClient();
   const sesion = useAuthStore((s) => !!s.customer);
 
   useEffect(() => {
     if (!enAppIphone()) return;
-    (window as unknown as { bigotesIr?: (r: string) => void }).bigotesIr = (r) => router.push(r);
+    // Tocar un aviso trae `?aviso=<id>`: se marca leído y la dirección queda limpia.
+    const leerAviso = (r: string) => {
+      const u = new URL(r, window.location.origin);
+      const id = u.searchParams.get('aviso');
+      if (id) {
+        u.searchParams.delete('aviso');
+        notifications.markRead(id).then(() => qc.invalidateQueries({ queryKey: ['notif-count'] })).catch(() => {});
+      }
+      return u.pathname + u.search;
+    };
+    (window as unknown as { bigotesIr?: (r: string) => void }).bigotesIr = (r) => router.push(leerAviso(r));
+    if (window.location.search.includes('aviso=')) window.history.replaceState(null, '', leerAviso(window.location.href));
     // Deja que la página use el borde inferior (la rayita del iPhone) y que env() lo mida.
     const vista = document.querySelector<HTMLMetaElement>('meta[name=viewport]');
     if (vista && !vista.content.includes('viewport-fit')) vista.content += ', viewport-fit=cover';
-  }, [router, ruta]);
+  }, [router, ruta, qc]);
 
   useEffect(() => {
     if (!enAppIphone()) return;

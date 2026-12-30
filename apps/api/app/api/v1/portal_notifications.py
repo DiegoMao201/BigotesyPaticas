@@ -77,7 +77,7 @@ async def notify_customer(
     # 8-nov-2026: también al celular, aunque la app esté cerrada.
     from app.services import push
 
-    push.enviar_en_fondo(cid, notif_type, title, body, data)
+    push.enviar_en_fondo(cid, notif_type, title, body, data, notif.id)
 
 
 async def notify_admins(

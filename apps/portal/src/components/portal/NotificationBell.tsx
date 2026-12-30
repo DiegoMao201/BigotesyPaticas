@@ -8,6 +8,7 @@ import { Bell, X, Check, ChevronRight } from 'lucide-react';
 import { toast } from 'sonner';
 import { notifications, type PortalNotification } from '@/lib/api';
 import { useAuthStore } from '@/lib/auth-store';
+import { enAppIphone, pedirAlIphone } from '@/lib/app-iphone';
 import { AvisosCelular } from '@/components/portal/Avisos';
 
 const TYPE_COLORS: Record<string, { bg: string; dot: string }> = {
@@ -31,12 +32,18 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const evtRef = useRef<EventSource | null>(null);
 
-  const { data: countData } = useQuery({
+  const { data: countData, dataUpdatedAt } = useQuery({
     queryKey: ['notif-count'],
     queryFn: notifications.unreadCount,
     refetchInterval: 30 * 1000,
+    refetchOnWindowFocus: enAppIphone() ? 'always' : false, // al volver a la app, el número al día
     enabled: !!customer,
   });
+
+  // El número rojo sobre el ícono del iPhone es el mismo de la campana.
+  useEffect(() => {
+    if (countData && enAppIphone()) pedirAlIphone('insignia', { numero: countData.unread }).catch(() => {});
+  }, [countData, dataUpdatedAt]); // en cada consulta, aunque la cuenta no cambie
 
   const { data: notifList } = useQuery({
     queryKey: ['notif-list'],

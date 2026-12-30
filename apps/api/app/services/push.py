@@ -99,6 +99,11 @@ def _firma_apple() -> str:
     return _firma_guardada[1]
 
 
+def _con_aviso(url: str, aviso: str | None) -> str:
+    """Al tocar el aviso, el portal lo marca leído y el número del ícono baja solo."""
+    return f"{url}{'&' if '?' in url else '?'}aviso={aviso}" if aviso else url
+
+
 def _enviar_apple(endpoint: str, cuerpo: str) -> int | None:
     if not (APNS_KEY and APNS_KEY_ID and APNS_TEAM_ID):
         return 0
@@ -107,6 +112,13 @@ def _enviar_apple(endpoint: str, cuerpo: str) -> int | None:
     d = json.loads(cuerpo)
     if d["tag"] in ("promo", "promos"):
         return 0  # Apple solo admite promociones con permiso expreso (4.5.4) y hoy no se pide
+    aps = {
+        "alert": {"title": d["title"], "body": d["body"]},
+        "sound": "default",
+        "thread-id": d["tag"],
+    }
+    if d.get("sin_leer"):
+        aps["badge"] = d["sin_leer"]  # el número rojo sobre el ícono
     try:
         with httpx.Client(http2=True, timeout=10) as c:
             r = c.post(
@@ -118,14 +130,7 @@ def _enviar_apple(endpoint: str, cuerpo: str) -> int | None:
                     "apns-priority": "10",
                     "apns-expiration": str(int(time.time()) + 86400),
                 },
-                json={
-                    "aps": {
-                        "alert": {"title": d["title"], "body": d["body"]},
-                        "sound": "default",
-                        "thread-id": d["tag"],
-                    },
-                    "url": d["url"],
-                },
+                json={"aps": aps, "url": _con_aviso(d["url"], d.get("id"))},
             )
         if r.status_code == 200:
             return None
@@ -161,15 +166,21 @@ def _enviar_uno(sub: dict, cuerpo: str) -> int | None:
 
 
 async def enviar(
-    customer_id: uuid.UUID | str, tipo: str, title: str, body: str, data: dict | None = None
+    customer_id: uuid.UUID | str,
+    tipo: str,
+    title: str,
+    body: str,
+    data: dict | None = None,
+    aviso: uuid.UUID | None = None,
 ) -> int:
     """Manda el push a todos los celulares del cliente. Devuelve cuántos salieron."""
     if not activo():
         return 0
-    from sqlalchemy import select
+    from sqlalchemy import func, select
 
     from app.db import AsyncSessionLocal
     from app.models.crm import Customer
+    from app.models.portal import PortalNotification
 
     try:
         async with AsyncSessionLocal() as db:
@@ -184,8 +195,24 @@ async def enviar(
             subs = list((c.extra or {}).get("push", []))
             if not subs:
                 return 0
+            # Este aviso puede no estar guardado todavía (sale en otra sesión): se cuenta aparte.
+            otros = select(func.count()).where(
+                PortalNotification.customer_id == c.id,
+                PortalNotification.is_admin == False,
+                PortalNotification.read_at == None,
+            )
+            if aviso:
+                otros = otros.where(PortalNotification.id != aviso)
+            sin_leer = (await db.execute(otros)).scalar_one() + 1
             cuerpo = json.dumps(
-                {"title": title, "body": body, "url": url_para(tipo, data), "tag": tipo}
+                {
+                    "title": title,
+                    "body": body,
+                    "url": url_para(tipo, data),
+                    "tag": tipo,
+                    "id": str(aviso) if aviso else None,
+                    "sin_leer": sin_leer,
+                }
             )
             codigos = await asyncio.gather(
                 *[asyncio.to_thread(_enviar_uno, s["sub"], cuerpo) for s in subs]
@@ -216,13 +243,20 @@ _tareas: set = set()
 
 
 def enviar_en_fondo(
-    customer_id, tipo: str, title: str, body: str, data: dict | None = None
+    customer_id,
+    tipo: str,
+    title: str,
+    body: str,
+    data: dict | None = None,
+    aviso: uuid.UUID | None = None,
 ) -> None:
     """Desde código que no debe esperar (crear la notificación no se demora por el push)."""
     if not activo():
         return
     try:
-        t = asyncio.get_running_loop().create_task(enviar(customer_id, tipo, title, body, data))
+        t = asyncio.get_running_loop().create_task(
+            enviar(customer_id, tipo, title, body, data, aviso)
+        )
         _tareas.add(t)
         t.add_done_callback(_tareas.discard)
     except RuntimeError:
