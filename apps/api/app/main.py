@@ -8,10 +8,11 @@ from pathlib import Path
 
 import structlog
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app import __version__
@@ -22,6 +23,10 @@ from app.middleware import RequestIDMiddleware, configure_logging
 settings = get_settings()
 configure_logging(settings.log_level)
 log = structlog.get_logger("startup")
+
+
+def _revisa(detalle: str) -> JSONResponse:
+    return JSONResponse(status_code=422, content={"detail": detalle})
 
 
 def create_app() -> FastAPI:
@@ -105,6 +110,43 @@ def create_app() -> FastAPI:
                 "detail": "Ese dato ya está registrado (por ejemplo, la cédula o el código). Revisa si ya existe."
             },
         )
+
+    # 30-dic-2026: un dato que la base no acepta (un peso de 4500, un texto larguísimo) salía
+    # como "error en el servidor". Es un dato por corregir, y así se le dice a la persona.
+    @app.exception_handler(DBAPIError)
+    async def _dato_fuera_de_rango(request: Request, exc: DBAPIError) -> JSONResponse:
+        clase = str(getattr(exc.orig, "sqlstate", None) or "")[:2]
+        if clase != "22" and "invalid input for query argument" not in str(exc.orig):
+            raise exc
+        log.warning("dato_invalido", path=request.url.path, error=str(exc.orig)[:300])
+        return _revisa(
+            "Un dato no es válido: revisa los números, las fechas y los textos muy largos."
+        )
+
+    @app.exception_handler(ValueError)
+    async def _fecha_o_id_mal_escrito(request: Request, exc: ValueError) -> JSONResponse:
+        t = str(exc)
+        if "isoformat" not in t and "hexadecimal UUID" not in t:
+            raise exc
+        log.warning("dato_invalido", path=request.url.path, error=t[:300])
+        return _revisa("Una fecha o un código no es válido. Revísalo e intenta de nuevo.")
+
+    # El detalle de FastAPI es una lista en inglés: las apps mostraban "Error de API".
+    @app.exception_handler(RequestValidationError)
+    async def _formulario(request: Request, exc: RequestValidationError) -> JSONResponse:
+        e = exc.errors()[0] if exc.errors() else {}
+        msg = str(e.get("msg", ""))
+        if msg.startswith("Value error, "):
+            detalle = msg.removeprefix("Value error, ")
+        else:
+            campo = str((e.get("loc") or ["un dato"])[-1]).replace("_", " ")
+            detalle = f"Revisa este dato: {campo}."
+        log.warning(
+            "formulario_invalido",
+            path=request.url.path,
+            campos=[(".".join(map(str, x["loc"])), x["type"]) for x in exc.errors()][:6],
+        )
+        return _revisa(detalle)
 
     app.include_router(api_router)
 

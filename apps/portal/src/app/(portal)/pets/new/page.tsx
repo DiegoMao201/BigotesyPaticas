@@ -28,6 +28,9 @@ export default function NewPetPage() {
     color_theme: 'teal',
   });
 
+  // Como texto: el campo numérico borraba la coma al escribir 4,5 y quedaba 45.
+  const [peso, setPeso] = useState('');
+
   const set = (k: keyof PetCreate, v: any) => setForm((f) => ({ ...f, [k]: v }));
 
   const { mutate, isPending } = useMutation({
@@ -44,7 +47,9 @@ export default function NewPetPage() {
     e.preventDefault();
     if (!form.name?.trim()) { toast.error('El nombre es obligatorio'); return; }
     if (!form.species) { toast.error('Selecciona la especie'); return; }
-    mutate(form as PetCreate);
+    const kg = peso.trim() ? Number(peso.trim().replace(',', '.')) : undefined;
+    if (kg !== undefined && !(kg > 0 && kg < 150)) { toast.error('Escribe el peso en kilos, por ejemplo 4,5'); return; }
+    mutate({ ...form, weight_kg: kg } as PetCreate);
   }
 
   return (
@@ -112,13 +117,11 @@ export default function NewPetPage() {
           <div>
             <label className="text-xs font-semibold text-muted uppercase tracking-wide mb-1.5 block">Peso (kg)</label>
             <input
-              type="number"
-              step="0.1"
-              min="0"
+              inputMode="decimal"
               className="input-field"
-              placeholder="0.0"
-              value={form.weight_kg ?? ''}
-              onChange={(e) => set('weight_kg', parseFloat(e.target.value) || undefined)}
+              placeholder="Ej: 4,5"
+              value={peso}
+              onChange={(e) => setPeso(e.target.value)}
             />
           </div>
         </div>

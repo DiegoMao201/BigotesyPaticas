@@ -371,7 +371,7 @@ async def _get_or_create_category(db, cat_name: str, cat_map: dict) -> uuid.UUID
     await db.execute(
         text("""
         INSERT INTO catalog.categories (id, name, slug, is_active, sort_order, created_at, updated_at)
-        VALUES (:id::uuid, :name, :slug, true, 0, NOW(), NOW())
+        VALUES (CAST(:id AS uuid), :name, :slug, true, 0, NOW(), NOW())
     """),
         {"id": str(new_id), "name": cat_name.strip(), "slug": slug},
     )
@@ -396,7 +396,7 @@ async def _get_or_create_brand(db, brand_name: str, brand_map: dict) -> uuid.UUI
     await db.execute(
         text("""
         INSERT INTO catalog.brands (id, name, slug, is_active, created_at, updated_at)
-        VALUES (:id::uuid, :name, :slug, true, NOW(), NOW())
+        VALUES (CAST(:id AS uuid), :name, :slug, true, NOW(), NOW())
     """),
         {"id": str(new_id), "name": brand_name.strip(), "slug": slug},
     )
@@ -496,6 +496,9 @@ async def import_products_excel(
             pid = None
 
         if pid is None:
+            # La leyenda de colores que el propio Excel trae al final no es un producto.
+            if name_raw and " = " in name_raw and row_data.get("price") in (None, ""):
+                continue
             # Fila sin ID → crear producto nuevo
             if not name_raw:
                 errors.append("Fila sin ID ni Nombre — omitida")
@@ -528,13 +531,13 @@ async def import_products_excel(
                    tags, attributes,
                    images, created_at, updated_at)
                 VALUES
-                  (:id::uuid, :sku, :name, :slug, :cat_id::uuid, :brand_id::uuid,
+                  (CAST(:id AS uuid), :sku, :name, :slug, CAST(:cat_id AS uuid), CAST(:brand_id AS uuid),
                    :short_desc, :desc,
                    :price, :cost, :cap,
                    :is_active, :is_published, :is_featured,
                    :img, :pet_type, :life_stage, :size_range,
                    :seo_t, :seo_d,
-                   :tags::jsonb, :attrs::jsonb,
+                   CAST(:tags AS jsonb), CAST(:attrs AS jsonb),
                    '[]'::jsonb, NOW(), NOW())
             """),
                 {
@@ -572,6 +575,7 @@ async def import_products_excel(
         params: dict[str, object] = {
             "pid": str(pid),
             "cat_id": str(cat_id) if cat_id else None,
+            "cat_nombre": cat_name_raw,
             "brand_id": str(brand_id) if brand_id else None,
             "name": name_raw,
             "short_desc": _str(row_data.get("short_description")),
@@ -603,8 +607,12 @@ async def import_products_excel(
             text("""
             UPDATE catalog.products SET
                 name              = COALESCE(:name, name),
-                category_id       = :cat_id::uuid,
-                brand_id          = :brand_id::uuid,
+                -- Hay categorías con el mismo nombre: si el nombre no cambió, se queda la suya.
+                category_id       = CASE WHEN lower(CAST(:cat_nombre AS text)) = (
+                                        SELECT lower(trim(c.name)) FROM catalog.categories c
+                                        WHERE c.id = catalog.products.category_id)
+                                    THEN category_id ELSE CAST(:cat_id AS uuid) END,
+                brand_id          = CAST(:brand_id AS uuid),
                 short_description = :short_desc,
                 description       = :desc,
                 price             = COALESCE(:price, price),
@@ -619,9 +627,9 @@ async def import_products_excel(
                 size_range        = :size_range,
                 seo_title         = :seo_t,
                 seo_description   = :seo_d,
-                tags              = :tags::jsonb,
+                tags              = CAST(:tags AS jsonb),
                 updated_at        = NOW()
-            WHERE id = :pid::uuid AND deleted_at IS NULL
+            WHERE id = CAST(:pid AS uuid) AND deleted_at IS NULL
         """),
             params,
         )
@@ -630,9 +638,9 @@ async def import_products_excel(
             await db.execute(
                 text("""
                 UPDATE catalog.products
-                SET attributes = attributes || jsonb_build_object('peso', :peso::text),
+                SET attributes = attributes || jsonb_build_object('peso', CAST(:peso AS text)),
                     updated_at = NOW()
-                WHERE id = :pid::uuid
+                WHERE id = CAST(:pid AS uuid)
             """),
                 {"peso": peso_val, "pid": str(pid)},
             )

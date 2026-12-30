@@ -26,4 +26,8 @@ COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/next.config.mjs ./next.config.mjs
 USER nextjs
 EXPOSE 3000
+# Con esto el despliegue espera a que la versión nueva responda antes de apagar la vieja:
+# sin él había unos segundos de "no se pudo conectar" en cada publicación (30-dic-2026).
+HEALTHCHECK --interval=5s --timeout=5s --start-period=60s --retries=12 \
+    CMD wget -q -O /dev/null http://127.0.0.1:3000/terminos || exit 1
 CMD ["node_modules/.bin/next", "start", "-p", "3000"]

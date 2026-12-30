@@ -14,8 +14,27 @@ class ApiError extends Error {
   }
 }
 
+/**
+ * `fetch` con paciencia: el celular pierde la red al despertar o al cambiar de wifi a datos, y
+ * ahí el navegador falla con un «Load failed» en inglés. Las lecturas se repiten solas; lo que
+ * guarda algo NO, porque el primer intento pudo haber llegado.
+ */
+async function pedir(url: string, init?: RequestInit): Promise<Response> {
+  const lectura = !init?.method || init.method === 'GET';
+  for (const espera of lectura ? [800, 2500, 0] : [0]) {
+    try {
+      const r = await fetch(url, init);
+      if (!(lectura && espera && [502, 503, 504].includes(r.status))) return r;
+    } catch (e) {
+      if (!espera) throw e instanceof TypeError ? new ApiError(0, 'Se cortó la conexión. Revisa tu internet e intenta de nuevo.') : e;
+    }
+    await new Promise((ok) => setTimeout(ok, espera));
+  }
+  throw new ApiError(0, 'Se cortó la conexión. Revisa tu internet e intenta de nuevo.');
+}
+
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
+  const res = await pedir(`${BASE}${path}`, {
     credentials: 'include',
     headers: { 'Content-Type': 'application/json', ...init?.headers },
     ...init,
@@ -155,7 +174,7 @@ export const pets = {
   uploadPhoto: async (petId: string, file: File): Promise<Pet> => {
     const form = new FormData();
     form.append('file', file);
-    const res = await fetch(`${BASE}/pets/${petId}/photo`, {
+    const res = await pedir(`${BASE}/pets/${petId}/photo`, {
       method: 'POST',
       credentials: 'include',
       body: form,
@@ -176,7 +195,7 @@ const SOS_BASE = '/api/v1/sos';
 const ADOPTION_BASE = '/api/v1/adoption';
 
 async function requestBase<T>(base: string, path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${base}${path}`, {
+  const res = await pedir(`${base}${path}`, {
     credentials: 'include',
     headers: { 'Content-Type': 'application/json', ...init?.headers },
     ...init,
@@ -278,7 +297,7 @@ export const sos = {
   ): Promise<{ ok: boolean; url: string; thumb_url: string; photos: string[] }> => {
     const form = new FormData();
     form.append('file', file);
-    const res = await fetch(`${SOS_BASE}/${id}/photos`, {
+    const res = await pedir(`${SOS_BASE}/${id}/photos`, {
       method: 'POST',
       credentials: 'include',
       body: form,
@@ -355,7 +374,7 @@ export const rescues = {
     const form = new FormData();
     files.forEach((f) => form.append('files', f));
     if (descriptions) form.append('descriptions', JSON.stringify(descriptions));
-    const res = await fetch(`${SOS_BASE}/rescues/${eventId}/animals`, {
+    const res = await pedir(`${SOS_BASE}/rescues/${eventId}/animals`, {
       method: 'POST',
       credentials: 'include',
       body: form,
@@ -415,7 +434,7 @@ export const adoption = {
   uploadPhotos: async (listingId: string, files: File[]): Promise<{ ok: boolean; photos: string[] }> => {
     const form = new FormData();
     files.forEach((f) => form.append('files', f));
-    const res = await fetch(`${ADOPTION_BASE}/listings/${listingId}/photos`, {
+    const res = await pedir(`${ADOPTION_BASE}/listings/${listingId}/photos`, {
       method: 'POST',
       credentials: 'include',
       body: form,
@@ -530,7 +549,7 @@ export const portalLocation = {
 const PARTNERS_BASE = '/api/v1/partners';
 
 async function requestPartners<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${PARTNERS_BASE}${path}`, {
+  const res = await pedir(`${PARTNERS_BASE}${path}`, {
     credentials: 'include',
     headers: { 'Content-Type': 'application/json', ...init?.headers },
     ...init,
@@ -640,7 +659,7 @@ export const partners = {
 const BOOKINGS_BASE = '/api/v1/portal/bookings';
 
 async function requestBookings<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BOOKINGS_BASE}${path}`, {
+  const res = await pedir(`${BOOKINGS_BASE}${path}`, {
     credentials: 'include',
     headers: { 'Content-Type': 'application/json', ...init?.headers },
     ...init,
@@ -867,7 +886,7 @@ export const catalog = {
     const params = new URLSearchParams({ is_published: 'true', per_page: '100' });
     if (search) params.set('q', search);
     if (categoryId) params.set('category_id', categoryId);
-    return fetch(`/api/v1/products?${params}`)
+    return pedir(`/api/v1/products?${params}`)
       .then((r) => r.json())
       .then((data: { items: Record<string, unknown>[] }) => ({
         items: data.items.map((p) => ({
@@ -970,7 +989,7 @@ export interface ServiceStatus {
 
 export const serviceStatus = {
   get: () => {
-    return fetch('/api/v1/portal/service-status', { credentials: 'include' })
+    return pedir('/api/v1/portal/service-status', { credentials: 'include' })
       .then((r) => r.json()) as Promise<ServiceStatus>;
   },
 };

@@ -29,4 +29,8 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 USER nextjs
 EXPOSE 3001
+# Con esto el despliegue espera a que la versión nueva responda antes de apagar la vieja:
+# sin él había unos segundos de "no se pudo conectar" en cada publicación (30-dic-2026).
+HEALTHCHECK --interval=5s --timeout=5s --start-period=60s --retries=12 \
+    CMD wget -q -O /dev/null http://$HOSTNAME:3001/login || exit 1
 CMD ["node", "server.js"]

@@ -43,12 +43,21 @@ def _solo_foto_propia(v: str | None) -> str | None:
 FotoPropia = Annotated[str | None, AfterValidator(_solo_foto_propia)]
 
 
+def _peso_en_kilos(v: float | None) -> float | None:
+    if v is not None and not 0 < v < 150:
+        raise ValueError("Escribe el peso en kilos, por ejemplo 4,5")
+    return v
+
+
+Peso = Annotated[float | None, AfterValidator(_peso_en_kilos)]
+
+
 class PetIn(BaseModel):
     name: str
     species: str
     breed: str | None = None
     birth_date: str | None = None  # YYYY-MM-DD
-    weight_kg: float | None = None
+    weight_kg: Peso = None
     food_brand: str | None = None
     food_freq_days: int | None = None
     color_theme: str = "teal"
@@ -61,7 +70,7 @@ class PetUpdate(BaseModel):
     species: str | None = None
     breed: str | None = None
     birth_date: str | None = None
-    weight_kg: float | None = None
+    weight_kg: Peso = None
     food_brand: str | None = None
     food_freq_days: int | None = None
     color_theme: str | None = None

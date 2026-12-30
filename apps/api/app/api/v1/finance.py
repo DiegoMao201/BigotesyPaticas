@@ -661,6 +661,7 @@ async def get_closing_by_date(
         saldo_inicial=base_caja,
         base_caja=base_caja,
         gastos_efectivo=Decimal("0"),
+        consignaciones=Decimal("0"),
     )
     live = await _compute_live_totals(db, fecha)
     out = _build_closing_out(virtual, live, alerta_apertura=alerta_apertura)

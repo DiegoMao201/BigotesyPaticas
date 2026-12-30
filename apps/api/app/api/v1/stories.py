@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -185,7 +186,7 @@ async def create_manual_story(
         VALUES
           (:id, :tc, 'manual_upload', 'video', :vu,
            :cap, :suu, 'pending_approval', false, :sa,
-           :sa::timestamp + INTERVAL '24 hours', NOW(), NOW())
+           CAST(:sa AS timestamp) + INTERVAL '24 hours', NOW(), NOW())
     """),
         {
             "id": story_id,
@@ -193,7 +194,7 @@ async def create_manual_story(
             "vu": body.video_url,
             "cap": body.caption,
             "suu": body.swipe_up_url,
-            "sa": body.scheduled_at,
+            "sa": datetime.fromisoformat(body.scheduled_at),
         },
     )
     await db.commit()

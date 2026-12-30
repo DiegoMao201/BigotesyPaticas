@@ -78,9 +78,9 @@ const FETCH_TIMEOUT_MS = 20_000; // 20 s — operaciones de escritura raramente 
 
 export async function api<T = unknown>(
   path: string,
-  init: RequestInit & { auth?: boolean; _retry?: boolean; _netRetry?: boolean; timeoutMs?: number } = {},
+  init: RequestInit & { auth?: boolean; _retry?: boolean; _intento?: number; timeoutMs?: number } = {},
 ): Promise<T> {
-  const { auth = true, _retry = false, _netRetry = false, timeoutMs = FETCH_TIMEOUT_MS, headers, ...rest } = init;
+  const { auth = true, _retry = false, _intento = 0, timeoutMs = FETCH_TIMEOUT_MS, headers, ...rest } = init;
   const url = path.startsWith('http') ? path : `${API_BASE}${path}`;
   const token = auth ? getToken() : null;
   const finalHeaders: Record<string, string> = {
@@ -100,15 +100,16 @@ export async function api<T = unknown>(
     clearTimeout(timeoutId);
     const isAbort = err instanceof DOMException && err.name === 'AbortError';
     const msg = isAbort
-      ? 'El servidor tardó demasiado. Verificá tu conexión e intentá de nuevo.'
-      : 'No se pudo conectar con el servidor. Verificá tu conexión e intentá de nuevo.';
-    // Un reintento automático para errores de red transitorios (API reiniciando), SOLO en
-    // lecturas: reintentar un POST/PATCH/DELETE puede duplicar lo que el primero sí guardó
-    // (29-sep-2026).
+      ? 'El servidor tardó demasiado. Revisa tu internet e intenta de nuevo.'
+      : 'No se pudo conectar con el servidor. Revisa tu internet e intenta de nuevo.';
+    // Reintentos automáticos para cortes breves (el computador despierta, cambia la red, la API
+    // se está publicando), SOLO en lecturas: reintentar un POST/PATCH/DELETE puede duplicar lo
+    // que el primero sí guardó (29-sep-2026).
     const metodo = (rest.method ?? 'GET').toUpperCase();
-    if (!_netRetry && (metodo === 'GET' || metodo === 'HEAD')) {
-      await new Promise((r) => setTimeout(r, 1200));
-      return api<T>(path, { ...init, _netRetry: true });
+    const espera = [1200, 3000, 6000][_intento];
+    if (espera && !isAbort && (metodo === 'GET' || metodo === 'HEAD')) {
+      await new Promise((r) => setTimeout(r, espera));
+      return api<T>(path, { ...init, _intento: _intento + 1 });
     }
     throw new ApiError(msg, 0, null);
   }
