@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { ShoppingBag, Search, Menu, User, X, ChevronRight, MessageCircle, Dog, Cat, Bone, Sparkles, LayoutGrid, Heart, BookOpen, Newspaper, Store, MapPin, Scissors, LifeBuoy } from 'lucide-react';
+import { ShoppingBag, Search, Menu, User, X, ChevronRight, MessageCircle, Dog, Cat, Bone, Sparkles, LayoutGrid, Heart, BookOpen, Newspaper, Store, MapPin, Scissors, LifeBuoy, Gift } from 'lucide-react';
 import { useCart } from '@/lib/cart-store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -21,6 +21,7 @@ const MENU_MOVIL = [
   { href: '/categorias/accesorios', label: 'Accesorios', Icono: Sparkles },
   { href: '/categorias/todos', label: 'Todo el catálogo', Icono: LayoutGrid },
   { href: '/peluqueria', label: 'Peluquería', Icono: Scissors },
+  { href: '/premios', label: 'Puntos y premios', Icono: Gift },
   { href: '/mascotas-perdidas', label: 'SOS mascotas perdidas', Icono: LifeBuoy },
   { href: '/adopcion', label: 'Adopción', Icono: Heart },
   { href: '/blog', label: 'Blog', Icono: BookOpen },
@@ -84,6 +85,7 @@ export function Header() {
             <Link href="/categorias/accesorios" className="hover:text-brand transition-colors">Accesorios</Link>
             <Link href="/categorias/snacks" className="hover:text-brand transition-colors">Snacks</Link>
             <Link href="/peluqueria" className="hover:text-brand transition-colors">Peluquería</Link>
+            <Link href="/premios" className="hover:text-brand transition-colors">Premios</Link>
             <Link href="/blog" className="hover:text-brand transition-colors">Blog</Link>
             <Link href="/noticias" className="hover:text-teal-700 transition-colors">Noticias</Link>
             <Link href="/adopcion" className="text-[#187f77] font-semibold hover:text-[#0d4a45] transition-colors inline-flex items-center gap-1"><Heart className="h-3.5 w-3.5" />Adopción</Link>

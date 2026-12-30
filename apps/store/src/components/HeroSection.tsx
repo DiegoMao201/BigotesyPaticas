@@ -3,7 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRef, useState, useEffect } from 'react';
-import { ArrowRight, Star, Truck, VolumeX, Volume2, MapPin, MessageCircle, Smartphone, Search } from 'lucide-react';
+import { ArrowRight, Star, Truck, VolumeX, Volume2, MapPin, MessageCircle, Gift, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 const CDN = 'https://catalogo-ferreinox.nyc3.cdn.digitaloceanspaces.com/bigotesypaticas/branding';
@@ -173,7 +173,7 @@ export function HeroSection() {
               { href: '/domicilio-mascotas', Icono: Truck, t: despachandoHoy ? 'Llega hoy' : 'Domicilio en el día', d: 'Gratis desde $30.000 · y a toda Colombia' },
               { href: '/mascotas-perdidas', Icono: Search, t: 'SOS mascotas', d: perdidas.length ? `${perdidas.length} buscando su casa ahora` : 'Red de búsqueda local' },
               { href: '/don-bigotes', Icono: MessageCircle, t: 'Don Bigotes', d: 'Te asesora al instante' },
-              { href: 'https://mi.bigotesypaticas.com', Icono: Smartphone, t: 'Tu portal', d: 'Mascotas, citas y puntos' },
+              { href: '/premios', Icono: Gift, t: 'Snacks gratis', d: 'Acumula puntos con cada compra' },
             ].map(({ href, Icono, t, d }) => (
               <li key={t}>
                 <Link

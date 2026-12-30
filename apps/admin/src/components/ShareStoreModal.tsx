@@ -89,7 +89,7 @@ const SCENARIOS: Scenario[] = [
       '¿Qué podés hacer?\n' +
       '✓ Pedir domicilio sin llamar\n' +
       '✓ Ver el historial de productos y salud de tu mascota\n' +
-      '✓ Ganar *Puntos Bigotes* con cada compra y canjearlos por descuentos\n' +
+      '✓ Ganar *Puntos Bigotes* con cada compra y reclamar snacks gratis\n' +
       '✓ Calificar tus compras y ganar puntos extra\n\n' +
       '🆓 Es gratis y tardás 30 segundos en registrarte.\n' +
       'Desde el celular, abrís el link y podés instalarlo como app.\n\n' +

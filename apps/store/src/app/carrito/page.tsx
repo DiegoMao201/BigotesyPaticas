@@ -208,12 +208,12 @@ export default function CartPage() {
               📱 Descarga la App Bigotes
             </h3>
             <p className="text-white/80 mb-6">
-              Carnet digital de tu mascota + recordatorios + 5% extra de Puntos en cada compra
+              Carnet digital de tu mascota y puntos que se vuelven snacks gratis
             </p>
             <ul className="space-y-2 mb-8">
               {[
                 'Pide en 1 clic con tu historial guardado',
-                'Recordatorios de vacunas y desparasitación',
+                'Acumula puntos y reclama snacks gratis',
                 'Comparte con un amigo, ambos ganan puntos',
               ].map((item) => (
                 <li key={item} className="flex items-center gap-2 text-white/90 text-sm">

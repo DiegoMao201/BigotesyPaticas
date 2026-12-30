@@ -114,7 +114,7 @@ export function CartDrawer({ open, onClose }: Props) {
               <span>{shipping === 0 ? 'Gratis' : formatCOP(shipping)}</span>
             </div>
             <p className="text-xs text-teal-600 text-center">
-              🌟 Ganarás {pointsToEarn} Puntos Bigotes con este pedido
+              Al entregarlo sumas {pointsToEarn} puntos para tu snack gratis
             </p>
             <button
               onClick={goToCheckout}

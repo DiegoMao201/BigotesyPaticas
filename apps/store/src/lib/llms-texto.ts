@@ -56,6 +56,11 @@ deducir que también hay veterinario, y no lo hay:
 - También se puede **recoger en la tienda** sin costo, de lunes a sábado de 10:00 a 19:00
 - Se puede **pagar contraentrega**, al recibir el pedido
 
+## Puntos y premios
+
+- Cada $1.000 COP de compra suman 1 Punto Bigotes, en la tienda, la web o la app
+- Los puntos se cambian por snacks gratis. Escala y premios del día: ${BASE}/premios
+
 ## Catálogo
 
 - [Todos los productos](${BASE}/categorias/todos): el catálogo completo

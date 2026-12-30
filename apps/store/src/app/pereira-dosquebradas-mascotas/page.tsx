@@ -220,7 +220,7 @@ export default async function PereiraPage() {
               {
                 icon: '🐾',
                 title: 'Portal de fidelización',
-                desc: 'Crea tu cuenta gratis, acumula puntos en cada compra, lleva el carnet digital de salud de tu mascota y recibe recordatorios de vacunas.',
+                desc: 'Crea tu cuenta gratis, acumula puntos en cada compra, reclama snacks gratis y lleva el carnet digital de salud de tu mascota.',
               },
             ].map((b) => (
               <div key={b.title}>

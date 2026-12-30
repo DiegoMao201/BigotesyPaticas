@@ -8,6 +8,7 @@ from app.api.v1 import (
     admin_etl,
     admin_partners,
     admin_portal,
+    admin_premios,
     adoption,
     analytics,
     antifraude,
@@ -156,6 +157,8 @@ api_router.include_router(payment_links.router, prefix="/v1")
 # Pago libre: el cliente arma su propio cobro, sin pedido detrás (abonos, saldos).
 api_router.include_router(payment_links.publico, prefix="/v1")
 api_router.include_router(portal_loyalty.router, prefix="/v1")
+api_router.include_router(admin_premios.router, prefix="/v1")
+api_router.include_router(admin_premios.publico, prefix="/v1")
 api_router.include_router(portal_monitor.router, prefix="/v1")
 api_router.include_router(portal_intelligence.router, prefix="/v1")
 api_router.include_router(portal_notifications.router, prefix="/v1")

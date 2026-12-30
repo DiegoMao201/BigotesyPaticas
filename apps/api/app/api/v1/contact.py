@@ -217,7 +217,7 @@ def _welcome_html(email: str) -> str:
                 <td style="vertical-align:middle;padding-left:16px;">
                   <p style="color:#187f77;font-weight:800;font-size:15px;margin:0 0 3px;">50 Puntos Bigotes te esperan</p>
                   <p style="color:#555;font-size:13px;margin:0;">
-                    Regístrate en el portal de clientes y reclama tus puntos. ¡Acumula y canjea por descuentos!
+                    Regístrate en el portal de clientes y recibe tus puntos. Con cada compra sumas más y reclamas snacks gratis.
                   </p>
                 </td>
               </tr>

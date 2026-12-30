@@ -65,7 +65,9 @@ export function NotificationBell({ clara = false }: { clara?: boolean }) {
     es.onmessage = (e) => {
       try {
         const data = JSON.parse(e.data);
-        if (data.type === 'connected') return;
+        // Sin título no es un aviso (p. ej. «error» cuando se corta el canal):
+        // mostrarlo dejaba una tarjeta en blanco tapando la pantalla.
+        if (data.type === 'connected' || !data.title) return;
         qc.invalidateQueries({ queryKey: ['notif-count'] });
         qc.invalidateQueries({ queryKey: ['notif-list'] });
         toast(data.title, {

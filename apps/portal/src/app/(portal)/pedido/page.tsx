@@ -250,7 +250,7 @@ export default function PedidoPage() {
             <span className="text-teal-700">{formatCOP(total)}</span>
           </div>
           <p className="flex items-center justify-center gap-1.5 text-xs text-teal-600 pt-1">
-            <Sparkles className="h-3.5 w-3.5" /> Ganarás <strong>{pointsToEarn} Puntos Bigotes</strong> con este pedido
+            <Sparkles className="h-3.5 w-3.5" /> Al entregarlo sumas <strong>{pointsToEarn} puntos</strong> para tu snack gratis
           </p>
         </div>
 

@@ -65,10 +65,10 @@ export function Footer() {
       <section className="bg-[#187f77]/5 py-12">
         <div className="container mx-auto px-6 text-center max-w-2xl">
           <h3 className="text-2xl font-bold text-[#0d4a45] mb-2">
-            🎁 Suscríbete y gana 50 Puntos Bigotes
+            Suscríbete y recibe $5.000
           </h3>
           <p className="text-gray-600 mb-6">
-            En tu primera compra. Cero spam, solo ofertas y tips de cuidado de mascotas.
+            En tu primera compra desde $30.000. Cero spam, solo ofertas y tips de cuidado de mascotas.
           </p>
           <NewsletterForm />
           <p className="text-xs text-gray-500 mt-3">
@@ -169,6 +169,7 @@ export function Footer() {
           <h4 className="font-display font-semibold text-sm mb-4 uppercase tracking-wider">Empresa</h4>
           <ul className="space-y-2 text-sm">
             <li><Link href="/peluqueria" className="text-muted-foreground hover:text-brand">Peluquería canina y felina</Link></li>
+            <li><Link href="/premios" className="text-muted-foreground hover:text-brand">Puntos y premios</Link></li>
             <li><Link href="/mas-vendidos" className="text-muted-foreground hover:text-brand">Lo más comprado</Link></li>
             <li><Link href="/don-bigotes" className="text-muted-foreground hover:text-brand">Pregúntale a Don Bigotes 🐾</Link></li>
             <li><Link href="/nosotros" className="text-muted-foreground hover:text-brand">Sobre nosotros</Link></li>

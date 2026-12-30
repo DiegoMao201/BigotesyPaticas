@@ -13,6 +13,7 @@
  *  - Después de facturar el pedido queda bloqueado (la venta ya existe).
  *  - WhatsApp se abre en una sola pestaña o en la app (lib/whatsapp.ts): no tumba la sesión.
  */
+import { PremiosCliente } from '@/components/PremiosCliente';
 import { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -567,6 +568,9 @@ export function OrderDetailDrawer({ orderId, onClose, onRefreshList }: Props) {
                   </div>
                 </div>
               )}
+
+              {/* Premios que reclamó y van con este pedido */}
+              {order.customer_id && <PremiosCliente customerId={order.customer_id} soloPendientes />}
 
               {/* Items */}
               {order.items.map((item) => (

@@ -833,8 +833,21 @@ export interface LoyaltyBalance {
   }[];
 }
 
+export interface Premio { id: string; nombre: string; slug: string; imagen: string | null; precio: number; especie: string | null }
+export interface NivelPremio { nombre: string; puntos: number; premios: Premio[] }
+export interface MiPremio {
+  id: string; codigo: string; producto: string; product_id: string; nivel: string; puntos: number;
+  entrega: 'tienda' | 'pedido'; estado: 'pendiente' | 'entregado' | 'cancelado' | 'vencido';
+  creado: string; vence: string; cerrado: string | null; imagen?: string | null;
+}
+export interface PremiosData { saldo: number; niveles: NivelPremio[]; mis_premios: MiPremio[]; historial: LoyaltyBalance['history'] }
+
 export const loyalty = {
   balance: () => request<LoyaltyBalance>('/loyalty/balance'),
+  premios: () => request<PremiosData>('/loyalty/premios'),
+  reclamar: (product_id: string, entrega: 'tienda' | 'pedido') =>
+    request<MiPremio>('/loyalty/premios/reclamar', { method: 'POST', body: JSON.stringify({ product_id, entrega }) }),
+  cancelarPremio: (id: string) => request<MiPremio>(`/loyalty/premios/${id}/cancelar`, { method: 'POST' }),
 };
 
 // ── Productos públicos (para el catálogo de pedidos) ──────────────────

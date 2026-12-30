@@ -4,7 +4,7 @@ import { Logo } from '@/components/brand/Logo';
 
 // Solo lo que el portal hace hoy (27-dic-2026). Se quitó "Recordatorio baño": no existe.
 const FEATURES: { Icono: LucideIcon; label: string }[] = [
-  { Icono: Gift, label: 'Puntos Bigotes' },
+  { Icono: Gift, label: 'Puntos que se vuelven snacks' },
   { Icono: IdCard, label: 'Carnet digital' },
   { Icono: CalendarHeart, label: 'Citas de peluquería' },
   { Icono: PackageCheck, label: 'Pedidos con seguimiento' },
@@ -28,8 +28,8 @@ export function PortalCTA() {
               Todo sobre tu mascota,<br />en un solo lugar
             </h2>
             <p className="text-white/75 text-sm leading-relaxed mb-6 max-w-sm">
-              Gestiona la salud, vacunas, historial y puntos de fidelidad de tu mascota
-              desde el portal exclusivo de Bigotes y Paticas.
+              Su carnet, sus citas, tus pedidos y los puntos que reclamas en snacks gratis,
+              en el portal de Bigotes y Paticas.
             </p>
 
             {/* Feature chips */}
@@ -95,7 +95,7 @@ export function PortalCTA() {
                   {/* Points */}
                   <div className="rounded-xl bg-white/10 p-3">
                     <div className="text-white/55 text-[9px] mb-0.5">Mis puntos</div>
-                    <div className="text-white font-bold text-lg">1.250 pts</div>
+                    <div className="text-white font-bold text-lg">400 puntos</div>
                     <div className="mt-2 h-1 rounded-full bg-white/20">
                       <div className="h-full w-3/5 rounded-full bg-amber-400" />
                     </div>

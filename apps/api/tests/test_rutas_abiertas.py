@@ -30,6 +30,7 @@ PUBLICAS = {
     "GET /v1/products/by-barcode/{code:path}", "GET /v1/products/by-slug/{slug}",
     "GET /v1/products/by-slug/{slug}/redirect-target",
     "GET /v1/products/{product_id}/presentaciones", "GET /v1/products/{product_id}/related",
+    "GET /v1/premios",
     "GET /v1/brands", "GET /v1/categories", "GET /v1/products/{product_id}/reviews", "GET /v1/reviews/feed",
     "POST /v1/products/{product_id}/reviews/{review_id}/helpful", "GET /v1/public/gbp-reviews",
     "POST /v1/contact/send", "POST /v1/contact/review", "POST /v1/contact/newsletter",

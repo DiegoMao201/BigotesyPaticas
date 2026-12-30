@@ -4,8 +4,9 @@ import { DashboardShop } from '@/components/shop/DashboardShop';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Star, Package, Calendar, ChevronRight, RefreshCw, PartyPopper, PawPrint, ShoppingBag, CalendarHeart, Gift, Stethoscope, LifeBuoy, HeartHandshake, Heart, FolderHeart } from 'lucide-react';
-import { pets, loyalty, orders, intelligence } from '@/lib/api';
+import { Package, Calendar, ChevronRight, RefreshCw, PartyPopper, PawPrint, ShoppingBag, CalendarHeart, Gift, Stethoscope, LifeBuoy, HeartHandshake, Heart, FolderHeart } from 'lucide-react';
+import { pets, orders, intelligence } from '@/lib/api';
+import { TarjetaPuntos } from '@/components/portal/TarjetaPuntos';
 import { useAuthStore } from '@/lib/auth-store';
 import { usePetStore } from '@/lib/pet-store';
 import { formatCOP, formatRelativeDate, getSpeciesEmoji } from '@/lib/utils';
@@ -50,12 +51,6 @@ export default function DashboardPage() {
     queryFn: pets.list,
   });
 
-  const { data: loyaltyData } = useQuery({
-    queryKey: ['portal-loyalty'],
-    queryFn: loyalty.balance,
-    staleTime: 30 * 1000,
-  });
-
   const { data: recentOrders } = useQuery({
     queryKey: ['portal-orders', 1],
     queryFn: () => orders.list(1),
@@ -75,12 +70,6 @@ export default function DashboardPage() {
   const urgentAlerts = smartCards?.filter((c) => c.urgency === 'high').length ?? 0;
 
   if (petsLoading) return <LoadingSpinner />;
-
-  // Premio próximo (cada 1500 pts = $15,000 off)
-  const pts = loyaltyData?.total_active ?? 0;
-  const PRIZE_THRESHOLD = 1500;
-  const ptsToNextPrize = PRIZE_THRESHOLD - (pts % PRIZE_THRESHOLD);
-  const prizeProgress = ((pts % PRIZE_THRESHOLD) / PRIZE_THRESHOLD) * 100;
 
   return (
     <>
@@ -264,53 +253,8 @@ export default function DashboardPage() {
       {/* ── Tienda en el inicio (8-nov-2026) ──────────────────────────── */}
       <DashboardShop />
 
-      {/* ── Puntos Bigotes ────────────────────────────────────────────── */}
-      {loyaltyData !== undefined && (
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.15 }}
-          className="brand-dark-card relative overflow-hidden"
-        >
-          {/* Textura de marca — huellas sutiles */}
-          <div
-            className="absolute inset-0 opacity-[0.06] pointer-events-none"
-            style={{
-              backgroundImage:
-                "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80'%3E%3Cg fill='%23ffffff'%3E%3Cellipse cx='26' cy='20' rx='5' ry='7'/%3E%3Cellipse cx='38' cy='16' rx='4' ry='6'/%3E%3Cellipse cx='49' cy='20' rx='4' ry='6'/%3E%3Cellipse cx='57' cy='30' rx='4' ry='5'/%3E%3Cellipse cx='38' cy='38' rx='10' ry='13'/%3E%3C/g%3E%3C/svg%3E\")",
-              backgroundSize: '80px 80px',
-            }}
-          />
-          <div className="relative flex items-center justify-between mb-3">
-            <p className="text-white/60 text-[10px] font-bold uppercase tracking-[0.12em]">
-              Puntos Bigotes
-            </p>
-            <div className="h-8 w-8 rounded-lg bg-white/10 flex items-center justify-center">
-              <Star className="h-4 w-4 text-amber-400 fill-amber-400" />
-            </div>
-          </div>
-          <div className="relative flex items-end justify-between">
-            <p className="text-white text-4xl font-display font-extrabold leading-none count-up tracking-tight">
-              {loyaltyData.total_active.toLocaleString('es-CO')}
-            </p>
-            <div className="text-right">
-              <p className="text-white/50 text-[10px] uppercase tracking-wide">Próximo premio</p>
-              <p className="text-amber-400 font-bold text-sm">$15.000 off</p>
-            </div>
-          </div>
-          {/* Barra de progreso */}
-          <div className="relative h-2 rounded-full bg-white/10 overflow-hidden mt-3">
-            <motion.div
-              className="h-full rounded-full"
-              style={{ background: 'linear-gradient(90deg, #f5a641, #fbbf24)' }}
-              initial={{ width: 0 }}
-              animate={{ width: `${prizeProgress}%` }}
-              transition={{ duration: 1, ease: 'easeOut', delay: 0.3 }}
-            />
-          </div>
-          <p className="relative text-white/50 text-[10px] mt-1.5">{ptsToNextPrize} puntos más para tu próximo premio</p>
-        </motion.div>
-      )}
+      {/* ── Puntos y premios ──────────────────────────────────────────── */}
+      <TarjetaPuntos />
 
       {/* ── Banner horario/delivery ──────────────────────────────────── */}
       <ServiceStatusBanner />

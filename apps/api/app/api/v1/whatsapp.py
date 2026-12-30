@@ -30,9 +30,8 @@ from app.deps import CurrentUser, DBSession, require_permission
 from app.models.crm import Customer
 from app.models.whatsapp import WaConversacion, WaMensaje, WaRegla
 from app.services import agente_whatsapp as agente
-from app.services import correcciones
+from app.services import correcciones, sombra
 from app.services import pendientes as pend
-from app.services import sombra
 from app.services import whatsapp_cloud as wa
 
 log = logging.getLogger(__name__)
@@ -498,6 +497,7 @@ async def _ultimo_evento(db) -> dict | None:
                 PortalNotification.is_admin.is_(True),
                 or_(
                     PortalNotification.type == "whatsapp_handoff",
+                    PortalNotification.type == "loyalty",  # reclamaron un premio
                     PortalNotification.data["origen"].astext == "whatsapp",
                 ),
             )

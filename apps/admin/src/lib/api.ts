@@ -3296,3 +3296,34 @@ export interface CobrosBold {
   sin_facturar: number;
   extra: number;
 }
+
+// ─── Premios por puntos (29-dic-2026) ──────────────────────────────────────
+
+export interface PremioCliente {
+  id: string; codigo: string; producto: string; product_id: string; nivel: string; puntos: number;
+  entrega: 'tienda' | 'pedido'; estado: 'pendiente' | 'entregado' | 'cancelado' | 'vencido';
+  creado: string; vence: string; cerrado: string | null; imagen: string | null;
+}
+export interface ReclamoPremio extends PremioCliente { cliente: string; telefono: string | null }
+export interface NivelAdmin {
+  id: string; nombre: string; puntos: number; precio_min: number; precio_max: number; activo: boolean;
+  productos: { id: string; nombre: string; imagen: string | null; precio: number; costo: number; stock: number; excluido: boolean }[];
+}
+type NivelEditable = Pick<NivelAdmin, 'nombre' | 'puntos' | 'precio_min' | 'precio_max' | 'activo'>;
+
+export const premios = {
+  reclamos: () => api<{ items: ReclamoPremio[]; entregados_30d: number; costo_30d: number }>('/v1/admin/premios/reclamos'),
+  entregar: (id: string) => api<PremioCliente>(`/v1/admin/premios/reclamos/${id}/entregar`, { method: 'POST' }),
+  cancelar: (id: string) => api<PremioCliente>(`/v1/admin/premios/reclamos/${id}/cancelar`, { method: 'POST' }),
+  cliente: (id: string) =>
+    api<{
+      saldo: number; siguiente: number | null; pendientes: PremioCliente[];
+      alcanza: { nombre: string; puntos: number; premios: { id: string; nombre: string }[] }[];
+    }>(`/v1/admin/premios/cliente/${id}`),
+  canjear: (id: string, product_id: string) =>
+    api<PremioCliente & { saldo: number }>(`/v1/admin/premios/cliente/${id}/canjear`, { method: 'POST', body: JSON.stringify({ product_id }) }),
+  niveles: () => api<NivelAdmin[]>('/v1/admin/premios/niveles'),
+  editarNivel: (id: string, d: NivelEditable) => api(`/v1/admin/premios/niveles/${id}`, { method: 'PUT', body: JSON.stringify(d) }),
+  excluir: (id: string, product_id: string, excluido: boolean) =>
+    api(`/v1/admin/premios/niveles/${id}/excluir`, { method: 'POST', body: JSON.stringify({ product_id, excluido }) }),
+};

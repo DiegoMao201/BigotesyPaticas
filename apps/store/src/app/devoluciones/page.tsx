@@ -95,7 +95,6 @@ export default function DevolucionesPage() {
           <h2 className="text-xl font-bold text-gray-900 mb-3">Métodos de reembolso</h2>
           <ul className="list-disc pl-5 space-y-1">
             <li>Transferencia bancaria o Nequi/Daviplata al mismo medio de pago original</li>
-            <li>Crédito en Puntos Bigotes (opcional, con bono del 5% adicional)</li>
             <li>Cambio por otro producto de igual o mayor valor</li>
           </ul>
         </section>

@@ -13,6 +13,7 @@ import { formatCurrency } from '@/lib/utils';
 import { HeroSection } from '@/components/HeroSection';
 import { VitrinaCategorias } from '@/components/home/VitrinaCategorias';
 import { PortalCTA } from '@/components/PortalCTA';
+import { PremiosInicio } from '@/components/home/PremiosInicio';
 import { CommunityCTA } from '@/components/CommunityCTA';
 import { NewsletterForm } from '@/components/NewsletterForm';
 import { RealReviewsSection } from '@/components/reviews/RealReviewsSection';
@@ -45,6 +46,7 @@ const MARQUEE_ITEMS = [
   'Más de 650 productos publicados',
   'Entrega el mismo día en Pereira y Dosquebradas',
   '$5.000 de bienvenida al suscribirte',
+  'Acumula puntos y reclama snacks gratis',
   'Carnet digital de tu mascota en el portal',
   'Peluquería: 10% menos reservando en línea',
   'Envíos a toda Colombia',
@@ -159,6 +161,9 @@ export default async function HomePage() {
           </div>
         </section>
       )}
+
+      {/* PREMIOS — compra, acumula y reclama */}
+      <PremiosInicio />
 
       {/* CATEGORIES — Compra por categoría */}
       <section className="container-wide py-20">

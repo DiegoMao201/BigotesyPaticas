@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import logging
 import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -17,8 +18,9 @@ from app.models.catalog import Product
 from app.models.inventory import Stock, StockLocation, StockMovement
 from app.models.sales import CreditNote, Order, OrderItem, Payment
 from app.schemas.sales import OrderCreate, OrderOut
-from app.services import bono_bienvenida, correo_satisfaccion, notas_credito
+from app.services import bono_bienvenida, correo_satisfaccion, notas_credito, premios
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/sales", tags=["sales"], dependencies=[Depends(marcar_costos)])
 
 
@@ -252,6 +254,16 @@ async def create_order(payload: OrderCreate, db: DBSession, user: CurrentUser) -
         and await correo_satisfaccion.enviar_venta(db, order)
     ):
         await db.commit()
+        await db.refresh(order)
+
+    # Puntos de la compra. Si algo falla aquí no se pierde nada: se vuelven a calcular cuando
+    # el cliente o la caja miren su saldo. Facturar nunca puede fallar por los puntos.
+    if order.customer_id:
+        try:
+            await premios.avisar_venta(db, order.customer_id)
+        except Exception:
+            log.exception("puntos de la venta %s", order.order_number)
+            await db.rollback()
         await db.refresh(order)
     return order
 

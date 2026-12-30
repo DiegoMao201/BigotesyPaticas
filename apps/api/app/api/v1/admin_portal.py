@@ -26,7 +26,7 @@ from app.models.portal import (
     PortalOrderItem,
     PortalSession,
 )
-from app.services import correo_satisfaccion
+from app.services import correo_satisfaccion, premios
 from app.services.ga4 import enviar_purchase, enviar_purchase_cita
 from app.services.portal_order_actions import (
     InsufficientStockError,
@@ -1335,6 +1335,7 @@ async def update_portal_appointment(
 
     elif new_status == "completed":
         appt.completed_at = now
+        await premios.acreditar_cita(db, appt)
 
     elif new_status == "cancelled":
         if payload.cancel_reason:
@@ -2641,6 +2642,8 @@ async def complete_appointment(
     # de la venta — ver enviar_purchase_cita, que a propósito no inventa un valor.
     if payload is not None and payload.price is not None:
         appt.price = Decimal(str(payload.price))
+
+    await premios.acreditar_cita(db, appt)
 
     # Este es el momento en que la peluquería es plata de verdad. Si Google está caído
     # esto devuelve False y no estorba: completar una cita nunca puede fallar.

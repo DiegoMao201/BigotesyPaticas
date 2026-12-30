@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogBody, DialogFooter } from '@/components/ui/dialog';
 import { cn, formatCurrency, formatDate } from '@/lib/utils';
+import { PremiosCliente } from '@/components/PremiosCliente';
 import { products, customers, pos, sales, intelligence, API_BASE, type Product, type Customer, type Order, type BonoBienvenida } from '@/lib/api';
 import { useAuth, usePuede } from '@/lib/auth-store';
 import { buildWhatsAppUrl } from '@/lib/phone';
@@ -48,6 +49,9 @@ const PAYMENT_METHODS = [
 
 // ─── WhatsApp message builder ─────────────────────────────────────
 function buildWhatsAppMsg(order: Order, customerName?: string): string {
+  // La misma cuenta de la API: 1 punto por cada $1.000 pagados, sin el domicilio.
+  const puntos = customerName && order.payment_status === 'Pagado'
+    ? Math.floor((Number(order.grand_total) - Number(order.shipping_total ?? 0)) / 1000) : 0;
   const name = customerName || 'estimado cliente';
   const items = order.items.map((i) =>
     `  • ${i.name_snapshot} x${i.quantity} → ${formatCurrency(Number(i.line_total))}`
@@ -66,6 +70,7 @@ function buildWhatsAppMsg(order: Order, customerName?: string): string {
     bonoStr +
     `💰 *Total:* *${formatCurrency(Number(order.grand_total))}*\n` +
     `💳 *Pago:* ${order.payment_method || order.payments?.[0]?.method || '—'}${changeStr}\n\n` +
+    (puntos > 0 ? `🎁 Sumaste *${puntos} Puntos Bigotes*. Reclama snacks gratis en https://mi.bigotesypaticas.com/premios\n\n` : '') +
     `¡Tus mascotas son lo más especial! 🐶🐱\n` +
     `Gracias por confiar en nosotros. ¡Hasta pronto! 🐾✨\n\n` +
     `⭐ ¿Cómo te atendimos? Tu opinión en Google nos ayuda a que más familias de Pereira y Dosquebradas nos encuentren. Te toma un minuto:\n` +
@@ -1063,6 +1068,7 @@ export default function POSPage() {
               </CardHeader>
               <CardContent>
                 <CustomerSelector value={customer} onChange={elegirCliente} onCompletar={() => setPedirDatos(true)} onNuevo={abrirNuevoCliente} />
+                {customer && <PremiosCliente customerId={customer.id} />}
                 <Dialog open={nuevoCliente} onClose={() => setNuevoCliente(false)} title="Cliente nuevo" size="md">
                   <CustomerForm
                     prefijo="pos:clienteNuevo"

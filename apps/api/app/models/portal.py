@@ -430,7 +430,8 @@ class LoyaltyPoint(UUIDPKMixin, Base):
     __table_args__ = (
         CheckConstraint("points <> 0", name="ck_loyalty_points_positive"),
         CheckConstraint(
-            "reason IN ('purchase','portal_order','appointment','referral','manual')",
+            "reason IN ('purchase','portal_order','appointment','referral','manual','review',"
+            "'gbp_review','review_gbp','welcome_bonus','referral_signup')",
             name="ck_loyalty_reason",
         ),
         {"schema": "portal"},
@@ -454,6 +455,8 @@ class LoyaltyPoint(UUIDPKMixin, Base):
         DateTime(timezone=True), nullable=False, index=True
     )
     redeemed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # En qué premio se gastó (portal.redemptions, 29-dic-2026).
+    redemption_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
 
 
 class PortalNotification(UUIDPKMixin, Base):

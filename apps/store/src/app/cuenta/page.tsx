@@ -18,7 +18,7 @@ export default function CuentaPage() {
         </h1>
         <p className="text-gray-500 mb-8 leading-relaxed max-w-xs mx-auto">
           Accede a tu portal personal para gestionar tus mascotas,
-          ver puntos de fidelidad y agendar citas.
+          reclamar premios con tus puntos y agendar citas.
         </p>
 
         <div className="space-y-3">

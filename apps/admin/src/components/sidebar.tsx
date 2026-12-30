@@ -6,7 +6,7 @@ import {
   LayoutDashboard, Package, ShoppingCart, Boxes, Users, BarChart3,
   Settings, LogOut, AlertTriangle, TrendingUp, CreditCard, Tag,
   Building2, ChevronRight, ShoppingBag, Wallet, Truck, ReceiptText, Brain, PawPrint, Star, CalendarDays, Film, Share2,
-  Handshake, LifeBuoy, Heart, Music2, Search, MessageSquare, Calculator, BadgeDollarSign, MessageCircle, Landmark, Flag,
+  Handshake, LifeBuoy, Heart, Music2, Search, MessageSquare, Calculator, BadgeDollarSign, MessageCircle, Landmark, Flag, Gift,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Logo } from '@/components/brand/Logo';
@@ -40,6 +40,7 @@ function EnCurso({ prefijo }: { prefijo: string }) {
 const PANTALLA_PERMISO: Record<string, string> = {
   '/pos': 'sales:write',
   '/sales': 'sales:read',
+  '/premios': 'sales:write',
   '/customers': 'customers:read',
   '/products': 'catalog:read',
   '/inventory': 'inventory:read',
@@ -75,6 +76,7 @@ const NAV_GROUPS = [
       { href: '/whatsapp', label: 'WhatsApp', icon: MessageCircle, highlight: true },
       { href: '/sales', label: 'Ventas', icon: ShoppingCart },
       { href: '/pagos-bold', label: 'Pagos con tarjeta', icon: CreditCard, highlight: true },
+      { href: '/premios', label: 'Premios por puntos', icon: Gift, highlight: true },
       { href: '/customers', label: 'Clientes', icon: Users },
       { href: '/partners', label: 'Aliados', icon: Handshake, highlight: true },
     ],

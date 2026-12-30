@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Minus, Plus, ShoppingBag } from 'lucide-react';
 import { toast } from 'sonner';
@@ -70,6 +71,12 @@ export function AddToCart({ product }: { product: Omit<CartItem, 'quantity'> }) 
           <ShoppingBag className="h-4 w-4" /> Agregar al carrito
         </Button>
       </div>
+      {product.price * qty >= 1000 && (
+        <p className="text-sm text-gray-700">
+          Sumas {Math.floor((product.price * qty) / 1000)} puntos para un{' '}
+          <Link href="/premios" className="font-semibold text-[#187f77] underline underline-offset-2">snack gratis</Link>
+        </p>
+      )}
     </div>
   );
 }

@@ -13,7 +13,6 @@ from sqlalchemy import and_, func, select
 
 from app.api.v1.portal_appointments import _TZ_CO
 from app.api.v1.portal_auth import PortalUser
-from app.api.v1.portal_loyalty import award_points
 from app.deps import DBSession
 from app.models.catalog import Product
 from app.models.crm import Customer
@@ -65,7 +64,7 @@ def _order_out(o: PortalOrder, points: int | None = None) -> OrderOut:
         status=o.status,
         notes=o.notes,
         created_at=o.created_at.isoformat(),
-        points_earned=points,
+        points_earned=points or o.points_awarded or None,
     )
 
 
@@ -176,22 +175,6 @@ async def create_order(
     await db.commit()
     await db.refresh(order)
 
-    # Puntos de fidelidad: 1 punto por cada $1.000
-    points_earned = 0
-    if order.unit_price:
-        total = order.unit_price * order.quantity
-        points_earned = int(total / 1_000)
-        if points_earned > 0:
-            await award_points(
-                customer_id=customer.id,
-                points=points_earned,
-                reason="portal_order",
-                reference_type="portal_order",
-                reference_id=order.id,
-                description=f"Pedido portal: {product.name} x{order.quantity}",
-                db=db,
-            )
-
     # Meta Conversion API — Purchase event
     if order.unit_price and not capi.desde_app_iphone(request):
         total_value = order.unit_price * order.quantity
@@ -215,7 +198,7 @@ async def create_order(
             event_source_url="https://mi.bigotesypaticas.com",
         )
 
-    return _order_out(order, points=points_earned if points_earned else None)
+    return _order_out(order)
 
 
 # ── multi-product order ────────────────────────────────────────────────
@@ -276,7 +259,6 @@ async def create_multi_order(
         0  # portal: domicilio gratis en TODO pedido (Diego 27-sep-2026, para incentivar el portal)
     )
     _total = subtotal + shipping
-    points_to_earn = int(subtotal / 1000)
 
     # Use first product as primary (backward compat with portal_orders columns)
     first_prod = products_map[uuid.UUID(payload.items[0].product_id)]
@@ -336,18 +318,8 @@ async def create_multi_order(
     await db.commit()
     await db.refresh(order)
 
-    import contextlib
-
-    # LOS PUNTOS SE ACREDITAN AL ENTREGAR, NO AL PEDIR — y menos aún al "ir a
-    # pagar". Si el pedido va a pagarse en línea y el cliente abandona el checkout,
-    # habríamos regalado puntos por una compra que nunca ocurrió. Para el resto de
-    # métodos se mantiene el comportamiento de siempre.
-    points_earned = 0
-    if not paga_en_linea:
-        with contextlib.suppress(Exception):
-            points_earned = await award_points(db, customer.id, order.id, points_to_earn)
-
-    salida = _order_out(order, points=points_earned or None)
+    # Los puntos se acreditan al ENTREGAR (`credit_loyalty_points`), nunca al pedir.
+    salida = _order_out(order)
     if paga_en_linea:
         return JSONResponse(
             status_code=status.HTTP_201_CREATED,

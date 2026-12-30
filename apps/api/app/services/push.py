@@ -59,6 +59,8 @@ def url_para(tipo: str, data: dict | None) -> str:
         return f"/sos/{d['sos_event_id']}"
     if d.get("appointment_id") or tipo.startswith("appt") or tipo == "appointment":
         return "/appointments"
+    if tipo == "loyalty":
+        return "/premios"
     if tipo == "health_reminder":
         return "/pets"
     return "/dashboard"

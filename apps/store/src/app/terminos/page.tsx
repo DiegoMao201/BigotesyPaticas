@@ -115,9 +115,13 @@ export default function TerminosPage() {
         <section>
           <h2 className="text-xl font-bold text-gray-900 mb-3">6. Programa de puntos</h2>
           <ul className="list-disc pl-5 space-y-1">
-            <li>Ganas 1 Punto Bigotes por cada $1.000 COP en compras</li>
+            <li>Ganas 1 Punto Bigotes por cada $1.000 COP en compras pagadas, sin contar el domicilio. Las compras en la tienda suman desde el 29 de diciembre de 2026 y debes dar tu cédula al pagar; los pedidos de la web y la app suman al entregarse</li>
             <li>Al registrarte: 50 puntos de bienvenida</li>
             <li>Por referidos: 100 puntos cuando tu referido hace su primera compra</li>
+            <li>50 puntos por cada servicio de baño o peluquería completado</li>
+            <li>Los puntos se cambian por los snacks disponibles en <Link href="/premios" className="underline">la escala de premios</Link>, en la tienda o en el portal. Los premios dependen de las existencias</li>
+            <li>Un premio reclamado se guarda 30 días. Si lo cancelas o no lo recoges, los puntos vuelven a tu cuenta</li>
+            <li>Los puntos vencen a los 12 meses. Si devuelves o anulas una compra, se descuentan los puntos que sumó</li>
             <li>Los puntos no tienen valor en efectivo y son intransferibles</li>
             <li>Nos reservamos el derecho de modificar o cancelar el programa con 30 días de aviso</li>
           </ul>

@@ -67,7 +67,7 @@ export function WhatsAppAlert() {
     toast.success(ev.titulo, {
       description: ev.cuerpo,
       duration: 20_000,
-      action: { label: 'Ver', onClick: () => router.push(ev.tipo === 'new_order' ? '/pet-monitor' : ev.tipo === 'new_appointment' ? '/pet-monitor' : '/whatsapp') },
+      action: { label: 'Ver', onClick: () => router.push(ev.tipo === 'loyalty' ? '/premios' : ev.tipo === 'new_order' ? '/pet-monitor' : ev.tipo === 'new_appointment' ? '/pet-monitor' : '/whatsapp') },
     });
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && document.hidden) {
       new Notification(ev.titulo, { body: ev.cuerpo, tag: 'bp-wa-evento' });
