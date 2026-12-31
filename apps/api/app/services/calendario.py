@@ -79,11 +79,29 @@ async def cerrados_por_diego(db) -> dict[date, str]:
     ).scalar()
     out = {}
     for x in fila or []:
+        if isinstance(x, dict) and x.get("hasta"):
+            continue  # ese día SÍ se abre, solo que hasta más temprano (`cierra_a`)
         try:
             out[date.fromisoformat(x["fecha"])] = x.get("motivo") or "Cerrado"
         except (KeyError, ValueError, TypeError):
             continue
     return out
+
+
+def hora_especial(d: date, marcados: list | None) -> int | None:
+    """La hora a la que se cierra ese día si es antes de lo normal: 13 = "hoy hasta la 1"."""
+    for x in marcados or []:
+        if isinstance(x, dict) and x.get("fecha") == d.isoformat() and x.get("hasta"):
+            return int(x["hasta"])
+    return CIERRE_TEMPRANO.get(d)
+
+
+async def cierra_a(db, d: date) -> int | None:
+    """Lo que Diego marcó en el admin ("abrimos solo hasta las…") o `CIERRE_TEMPRANO`."""
+    fila = (
+        await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'dias_cerrados'"))
+    ).scalar()
+    return hora_especial(d, fila)
 
 
 async def motivo_cierre(db, d: date, extra: dict[date, str] | None = None) -> str | None:

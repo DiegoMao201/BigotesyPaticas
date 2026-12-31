@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter
 
 from app.deps import DBSession
-from app.services.calendario import CIERRE_TEMPRANO, motivo_cierre, proximo_abierto
+from app.services.calendario import cierra_a, motivo_cierre, proximo_abierto
 
 router = APIRouter(prefix="/portal/service-status", tags=["portal"])
 
@@ -41,7 +41,7 @@ async def service_status(db: DBSession) -> dict:
     # un 1 de enero la portada decía "Despachando ahora".
     hoy = now_co.date()
     cierre = await motivo_cierre(db, hoy)
-    hours_end = min(hours_end, CIERRE_TEMPRANO.get(hoy, hours_end))
+    hours_end = min(hours_end, await cierra_a(db, hoy) or hours_end)
 
     is_delivery_day = current_day in delivery_days and cierre is None
     is_delivery_hour = hours_start <= now_co.hour < hours_end

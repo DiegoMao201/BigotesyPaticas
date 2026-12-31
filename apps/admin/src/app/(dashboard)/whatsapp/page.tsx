@@ -788,16 +788,19 @@ function fechaLarga(iso: string) {
   return new Date(y, m - 1, d).toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
+const horaCorta = (h: number) => `${h > 12 ? h - 12 : h}:00 ${h >= 12 ? 'p. m.' : 'a. m.'}`;
+
 function DiasCerrados() {
   const { data, refetch } = useQuery<WaCalendario>({ queryKey: ['wa-calendario'], queryFn: whatsapp.calendario });
   const [fecha, setFecha] = useState('');
   const [motivo, setMotivo] = useState('');
+  const [hasta, setHasta] = useState(''); // '' = cerrado todo el día
   async function cerrar() {
     if (!fecha) return;
     try {
-      await whatsapp.cerrarDia(fecha, motivo.trim() || 'Cerrado');
-      setFecha(''); setMotivo('');
-      toast.success('Día cerrado: el agente y la agenda de peluquería ya lo saben');
+      await whatsapp.cerrarDia(fecha, motivo.trim() || (hasta ? 'Horario especial' : 'Cerrado'), hasta ? Number(hasta) : undefined);
+      setFecha(''); setMotivo(''); setHasta('');
+      toast.success('Guardado: el agente y la agenda de peluquería ya lo saben');
       refetch();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'No se pudo guardar');
@@ -813,22 +816,27 @@ function DiasCerrados() {
     <div className="grid gap-4 md:grid-cols-2 max-w-5xl">
       <div className="bg-white rounded-2xl shadow-sm p-5 space-y-4">
         <div>
-          <p className="font-bold text-gray-800 flex items-center gap-2"><CalendarX className="h-4 w-4" /> Cerrar un día</p>
+          <p className="font-bold text-gray-800 flex items-center gap-2"><CalendarX className="h-4 w-4" /> Cerrar un día o cerrar más temprano</p>
           <p className="text-xs text-gray-500 mt-1">
             Ese día el agente contesta el WhatsApp todo el día y toma pedidos, pero dice que salen el próximo día que abramos, y no
-            ofrece citas de peluquería. Los domingos y festivos ya están cerrados solos.
+            ofrece citas de peluquería. Si eliges «hasta la 1», ese día contesta Angela hasta esa hora y después sigue el agente. Los domingos y festivos ya están cerrados solos.
           </p>
         </div>
         <p className={`text-sm rounded-xl px-3 py-2 ${data.hoy_cerrado ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-800'}`}>
-          Hoy: {data.hoy_cerrado ? `cerrado (${data.hoy_cerrado})` : 'abierto'} · próximo día abierto: {fechaLarga(data.proximo_abierto)}
+          Hoy: {data.hoy_cerrado ? `cerrado (${data.hoy_cerrado})` : data.hoy_hasta ? `abierto solo hasta ${horaCorta(data.hoy_hasta)}` : 'abierto'} · próximo día abierto: {fechaLarga(data.proximo_abierto)}
         </p>
-        <div className="flex flex-col sm:flex-row gap-2">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
           <input type="date" value={fecha} min={data.hoy} onChange={(e) => setFecha(e.target.value)}
             className="rounded-xl border border-gray-200 px-3 py-2 text-sm" />
+          <select value={hasta} onChange={(e) => setHasta(e.target.value)} aria-label="Hasta qué hora se abre"
+            className="rounded-xl border border-gray-200 px-3 py-2 text-sm bg-white">
+            <option value="">Cerrado todo el día</option>
+            {[11, 12, 13, 14, 15, 16, 17, 18].map((h) => <option key={h} value={h}>Abierto hasta {horaCorta(h)}</option>)}
+          </select>
           <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Motivo (ej: inventario, viaje)"
             className="flex-1 rounded-xl border border-gray-200 px-3 py-2 text-sm" />
           <button onClick={cerrar} disabled={!fecha} className="rounded-xl bg-[#0d4a45] text-white text-sm font-semibold px-4 py-2 disabled:opacity-40">
-            Cerrar ese día
+            Guardar
           </button>
         </div>
         <div className="divide-y divide-gray-100">
@@ -836,8 +844,8 @@ function DiasCerrados() {
           {data.cerrados.map((c) => (
             <div key={c.fecha} className="py-2.5 flex items-center gap-3">
               <span className="text-sm font-semibold text-gray-800 capitalize">{fechaLarga(c.fecha)}</span>
-              <span className="text-xs text-gray-500 flex-1">{c.motivo}</span>
-              <button onClick={() => abrir(c.fecha)} className="text-xs text-[#187f77] font-semibold">Abrir</button>
+              <span className="text-xs text-gray-500 flex-1">{c.hasta ? `Hasta ${horaCorta(c.hasta)} · ` : ''}{c.motivo}</span>
+              <button onClick={() => abrir(c.fecha)} className="text-xs text-[#187f77] font-semibold">{c.hasta ? 'Quitar' : 'Abrir'}</button>
             </div>
           ))}
         </div>

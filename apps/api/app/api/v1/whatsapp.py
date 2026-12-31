@@ -193,6 +193,9 @@ def _contenido(m: dict) -> tuple[str, str | None, dict | None]:
         return "text", (m.get("button") or {}).get("text"), None
     if tipo == "reaction":
         return tipo, (m.get("reaction") or {}).get("emoji"), None
+    if tipo in ("edit", "revoke"):
+        # Se guarda lo que mandó Meta: sin eso no se sabe cuál mensaje borró Angela (31-dic-2026).
+        return tipo, None, {"aviso": m.get(tipo), "context": m.get("context")}
     return tipo, None, None
 
 
@@ -1039,6 +1042,14 @@ async def guardar_ajustes(payload: AjustesIn, db: DBSession) -> dict:
 class CierreIn(BaseModel):
     fecha: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     motivo: str = Field(default="Cerrado", max_length=120)
+    hasta: int | None = Field(default=None, ge=11, le=18)  # sí se abre, pero solo hasta esa hora
+
+
+async def _cierres(db) -> list[dict]:
+    fila = (
+        await db.execute(text("SELECT valor FROM wa.ajustes WHERE clave = 'dias_cerrados'"))
+    ).scalar()
+    return [x for x in fila or [] if isinstance(x, dict) and x.get("fecha")]
 
 
 async def _guardar_cierres(db, lista: list[dict]) -> None:
@@ -1057,7 +1068,6 @@ async def calendario_ver(db: DBSession) -> dict:
     from app.services import calendario as cal
 
     hoy = datetime.now(TZ).date()
-    propios = await cal.cerrados_por_diego(db)
     fest = {**cal.festivos(hoy.year), **cal.festivos(hoy.year + 1)}
     return {
         "festivos": [
@@ -1066,10 +1076,13 @@ async def calendario_ver(db: DBSession) -> dict:
             if hoy <= d <= hoy + timedelta(days=200)
         ],
         "cerrados": [
-            {"fecha": d.isoformat(), "motivo": m} for d, m in sorted(propios.items()) if d >= hoy
+            {"fecha": x["fecha"], "motivo": x.get("motivo") or "Cerrado", "hasta": x.get("hasta")}
+            for x in await _cierres(db)
+            if x["fecha"] >= hoy.isoformat()
         ],
         "hoy": hoy.isoformat(),
         "hoy_cerrado": await cal.motivo_cierre(db, hoy),
+        "hoy_hasta": await cal.cierra_a(db, hoy),
         "proximo_abierto": (await cal.proximo_abierto(db, hoy)).isoformat(),
     }
 
@@ -1078,38 +1091,22 @@ async def calendario_ver(db: DBSession) -> dict:
 async def calendario_cerrar(payload: CierreIn, db: DBSession) -> dict:
     from datetime import date as _date
 
-    from app.services import calendario as cal
-
     try:
         f = _date.fromisoformat(payload.fecha)
     except ValueError as exc:
         raise HTTPException(422, "Fecha inválida") from exc
-    propios = await cal.cerrados_por_diego(db)
-    propios[f] = payload.motivo.strip() or "Cerrado"
-    await _guardar_cierres(
-        db,
-        [
-            {"fecha": d.isoformat(), "motivo": m}
-            for d, m in propios.items()
-            if d >= datetime.now(TZ).date() - timedelta(days=7)
-        ],
-    )
+    nuevo = {"fecha": f.isoformat(), "motivo": payload.motivo.strip() or "Cerrado"}
+    if payload.hasta:
+        nuevo["hasta"] = payload.hasta
+    desde = (datetime.now(TZ).date() - timedelta(days=7)).isoformat()
+    otros = [x for x in await _cierres(db) if x["fecha"] >= desde and x["fecha"] != nuevo["fecha"]]
+    await _guardar_cierres(db, [*otros, nuevo])
     return await calendario_ver(db)
 
 
 @router.delete("/calendario/{fecha}")
 async def calendario_abrir(fecha: str, db: DBSession) -> dict:
-    from app.services import calendario as cal
-
-    propios = await cal.cerrados_por_diego(db)
-    await _guardar_cierres(
-        db,
-        [
-            {"fecha": d.isoformat(), "motivo": m}
-            for d, m in propios.items()
-            if d.isoformat() != fecha
-        ],
-    )
+    await _guardar_cierres(db, [x for x in await _cierres(db) if x["fecha"] != fecha])
     return await calendario_ver(db)
 
 

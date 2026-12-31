@@ -96,7 +96,7 @@ async def compute_slots(
     if target_date.weekday() in _CLOSED_WEEKDAYS:
         return []
     # Festivos de Colombia y días que Diego cerró desde el admin (29-nov-2026).
-    from app.services.calendario import motivo_cierre
+    from app.services.calendario import cierra_a, motivo_cierre
 
     if await motivo_cierre(db, target_date):
         return []
@@ -117,7 +117,8 @@ async def compute_slots(
     now = datetime.now(_TZ_CO)
     slots: list[SlotOut] = []
     h = _OPEN_H
-    while day_start + timedelta(hours=h) + dur <= day_start + timedelta(hours=_CLOSE_H):
+    cierra = min(_CLOSE_H, await cierra_a(db, target_date) or _CLOSE_H)  # "ese día hasta la 1"
+    while day_start + timedelta(hours=h) + dur <= day_start + timedelta(hours=cierra):
         ini = day_start + timedelta(hours=h)
         fin = ini + dur
         cruces = sum(

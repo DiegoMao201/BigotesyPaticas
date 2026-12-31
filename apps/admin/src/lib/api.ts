@@ -3153,8 +3153,9 @@ export interface WaAjustes {
 
 export interface WaCalendario {
   festivos: { fecha: string; nombre: string }[];
-  cerrados: { fecha: string; motivo: string }[];
+  cerrados: { fecha: string; motivo: string; hasta?: number | null }[];
   hoy: string;
+  hoy_hasta?: number | null;
   hoy_cerrado: string | null;
   proximo_abierto: string;
 }
@@ -3184,8 +3185,8 @@ export const whatsapp = {
     api<WaJerga[]>('/v1/admin/whatsapp/jerga', { method: 'POST', body: JSON.stringify({ dice, es, conversacion_id }) }),
   borrarJerga: (i: number) => api<WaJerga[]>(`/v1/admin/whatsapp/jerga/${i}`, { method: 'DELETE' }),
   calendario: () => api<WaCalendario>('/v1/admin/whatsapp/calendario'),
-  cerrarDia: (fecha: string, motivo: string) =>
-    api<WaCalendario>('/v1/admin/whatsapp/calendario', { method: 'POST', body: JSON.stringify({ fecha, motivo }) }),
+  cerrarDia: (fecha: string, motivo: string, hasta?: number) =>
+    api<WaCalendario>('/v1/admin/whatsapp/calendario', { method: 'POST', body: JSON.stringify({ fecha, motivo, hasta }) }),
   abrirDia: (fecha: string) => api<WaCalendario>(`/v1/admin/whatsapp/calendario/${fecha}`, { method: 'DELETE' }),
   conversaciones: (filtro: string, q = '') =>
     api<WaConversacion[]>(`/v1/admin/whatsapp/conversaciones?filtro=${filtro}&q=${encodeURIComponent(q)}`),

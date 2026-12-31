@@ -89,15 +89,20 @@ def fuera_de_horario(ahora: datetime | None = None, aj: dict | None = None) -> b
     """Diego, 28-dic-2026: el agente contesta *"después de las 7 de la noche y antes de las 8 am
     y de 12 a 2"*, y *"todo el día los domingos y los festivos"*, y los días que él marque cerrados en el admin (`aj["dias_cerrados"]`). El resto
     contesta Angela."""
-    from app.services.calendario import festivos
+    from app.services.calendario import festivos, hora_especial
 
     ahora = (ahora or datetime.now(TZ)).astimezone(TZ)
     if ahora.weekday() == 6 or ahora.date() in festivos(ahora.year):
         return True
     hoy = ahora.date().isoformat()
-    if any(x.get("fecha") == hoy for x in (aj or {}).get("dias_cerrados") or []):
+    marcados = (aj or {}).get("dias_cerrados") or []
+    if any(x.get("fecha") == hoy and not x.get("hasta") for x in marcados):
         return True
     h = ahora.hour
+    if hasta := hora_especial(ahora.date(), marcados):
+        # Jornada continua hasta esa hora: Angela sigue ahí al mediodía. El 31-dic se metió a
+        # contestar "abrimos a las 2" con la tienda abierta hasta la 1.
+        return h >= hasta or h < 8 or (hasta > 14 and 12 <= h < 14)
     return h >= 19 or h < 8 or 12 <= h < 14
 
 
@@ -224,8 +229,8 @@ Si el mensaje del cliente viene como "[Nota de voz] …", es la transcripción a
 - Si buscas por una palabra general ("antipulgas", "concentrado", "juguete") y salen cosas que no tienen nada que ver, busca por marca.
 
 # Domicilio
-- Gratis en pedidos desde $30.000 en Pereira y Dosquebradas. Esa es la cifra oficial (Diego, 28-dic-2026), aunque en algún chat se haya dicho otra.
-- Pedidos menores: $3.000 hasta 5 km del local y $5.000 hasta 15 km. Usa SIEMPRE `cotizar_domicilio`; no calcules tú.
+- El domicilio es para pedidos de $30.000 en adelante, y es GRATIS en Pereira y Dosquebradas (orden de Diego, 31-dic-2026). Es la única cifra, aunque en algún chat se haya dicho 35 u otra.
+- Si el pedido es de menos de $30.000 no se ofrece domicilio ni se cobra uno: dilo con amabilidad y ofrécele completar con algo más o recogerlo en la tienda. Usa SIEMPRE `cotizar_domicilio`; no calcules tú.
 - Fuera de Pereira y Dosquebradas o a más de 15 km: se envía por transportadora y el costo se confirma. Usa `pasar_a_diego` para eso.
 - También pueden recoger en la tienda.
 
@@ -543,6 +548,17 @@ PROMPT_WEB = """Eres *Don Bigotes* 🐾, el asesor experto de *Bigotes y Paticas
 """
 
 
+# En la web el pago ya cobra el domicilio de los pedidos pequeños; por WhatsApp no se ofrece.
+_DOMICILIO_WA = PROMPT[
+    PROMPT.index("- El domicilio es para pedidos de $30.000") : PROMPT.index(
+        "- Fuera de Pereira y Dosquebradas o a más"
+    )
+]
+_DOMICILIO_WEB = """- Gratis en pedidos desde $30.000 en Pereira y Dosquebradas.
+- Pedidos menores: $3.000 hasta 5 km del local y $5.000 hasta 15 km. Usa SIEMPRE `cotizar_domicilio`; no calcules tú.
+"""
+
+
 def _prompt_web() -> str:
     base = PROMPT[PROMPT.index("# El flujo de venta") :]
     base = _seccion(base, "Notas de voz")
@@ -550,6 +566,7 @@ def _prompt_web() -> str:
         base.replace("`enviar_fotos`", "`mostrar_productos`")
         .replace(" (o que comparta la ubicación de WhatsApp)", "")
         .replace(", o que comparta la ubicación de WhatsApp", "")
+        .replace(_DOMICILIO_WA, _DOMICILIO_WEB)
         # por la web no entran fotos: se le piden por WhatsApp
         .replace(
             'Pídele una foto del peludito: "Envíame una foto del peludito para poder darte el precio"',
@@ -985,9 +1002,19 @@ async def _verificar_direccion(t: Turno, direccion: str, ubic: dict):
     )
 
 
+DOMICILIO_DESDE = 30_000
+_PEDIDO_CHICO = (
+    "El domicilio es para pedidos de $30.000 en adelante y este va en {v}. Díselo con amabilidad y ofrécele "
+    "completar con algo más (lo que suela comprar) o recogerlo en la tienda. No le cobres domicilio."
+)
+
+
 async def t_cotizar_domicilio(t: Turno, subtotal: int, direccion: str = "") -> dict:
     from app.api.v1.public_orders import _domicilio
     from app.services import cobertura
+
+    if t.conv.canal == "whatsapp" and 0 < subtotal < DOMICILIO_DESDE:
+        return {"domicilio": "no aplica", "nota": _PEDIDO_CHICO.format(v=_pesos(subtotal))}
 
     ubic = (t.conv.datos or {}).get("ubicacion") or {}
     v, sin_ciudad = await _verificar_direccion(t, direccion, ubic)
@@ -1123,6 +1150,8 @@ async def t_crear_pedido(
             return {"error": "Falta la dirección o la ubicación para el domicilio."}
         if sin_ciudad:
             return {"error": sin_ciudad}
+        if t.conv.canal == "whatsapp" and subtotal < DOMICILIO_DESDE:
+            return {"error": _PEDIDO_CHICO.format(v=_pesos(subtotal))}
         envio, envio_texto = _domicilio(subtotal, v.km)
         en_zona = v.cobrable
         if direccion:
@@ -1497,6 +1526,19 @@ EJECUTAR = {
 _DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
 
+_MESES = (
+    "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split()
+)
+
+
+def _fecha_larga(d) -> str:
+    return f"{_DIAS[d.weekday()]} {d.day} de {_MESES[d.month - 1]}"
+
+
+def _hora12(h: int) -> str:
+    return f"{h - 12 if h > 12 else h}:00 {'p.m.' if h >= 12 else 'a.m.'}"
+
+
 async def _momento(db, ref: datetime | None = None) -> str:
     """`ref`: el momento que se está contestando. Al practicar sobre un chat pasado (el examen
     corre los domingos a las 8 p.m.) se le decía la fecha de HOY: todo el examen se contestaba
@@ -1506,8 +1548,19 @@ async def _momento(db, ref: datetime | None = None) -> str:
     ahora = (ref or datetime.now(TZ)).astimezone(TZ)
     hoy = ahora.date()
     cierre = await calendario.motivo_cierre(db, hoy)
-    abierta = cierre is None and 10 <= ahora.hour < 19
-    if (
+    hasta = None if cierre else await calendario.cierra_a(db, hoy)
+    abierta = cierre is None and 10 <= ahora.hour < (hasta or 19)
+    if hasta:
+        cierre_txt = f"HOY abrimos solo hasta las {_hora12(hasta)}"
+        cierre = cierre_txt if ahora.hour >= hasta else None
+    if abierta and hasta:
+        sig = await calendario.proximo_abierto(db, hoy + timedelta(days=1))
+        estado = (
+            f"La tienda está ABIERTA, pero {cierre_txt} y en la tarde NO se vuelve a abrir. Volvemos el "
+            f"{_fecha_larga(sig)} a las 10:00 a.m. Hoy NO rige el horario normal: no digas que abrimos a las 2 "
+            "ni que atendemos hasta las 7."
+        )
+    elif (
         abierta and 12 <= ahora.hour < 14
     ):  # almuerzo, todos los días (lo confirmó Diego el 3-dic-2026)
         estado = (
@@ -1525,18 +1578,24 @@ async def _momento(db, ref: datetime | None = None) -> str:
             else (
                 "mañana"
                 if sig == hoy + timedelta(days=1)
-                else f"el {_DIAS[sig.weekday()]} {sig:%d/%m}"
+                else f"el {_fecha_larga(sig)}"
             )
         )
         estado = (
             f"La tienda está CERRADA{f' hoy ({cierre})' if cierre else ''}. El próximo día que abrimos es {cuando} "
             f"a las 10:00: toma el pedido y di que sale {cuando}."
         )
+        if cierre:
+            estado += " Hoy NO rige el horario normal: ya no se abre más hoy ni salen más domicilios hoy."
+    if hasta and ahora.hour < 10:
+        estado += f" Ojo: {cierre_txt}, en jornada continua, y en la tarde NO se vuelve a abrir."
     manana = hoy + timedelta(days=1)
     cierre_m = await calendario.motivo_cierre(db, manana)
     estado += f" Mañana ({_DIAS[manana.weekday()]} {manana:%d/%m}) " + (
         f"está CERRADO ({cierre_m})."
         if cierre_m
+        else f"se abre solo hasta las {_hora12(hasta_m)}."
+        if (hasta_m := await calendario.cierra_a(db, manana))
         else "se ABRE normal, de 10:00 a.m. a 7:00 p.m. (cerrado de 12 a 2)."
     )
     proximos = await calendario.cierres_proximos(db, hoy, 21)
@@ -1722,7 +1781,7 @@ async def ejemplos_de_diego(
                  WHERE r.conversacion_id = e.conversacion_id AND r.direccion = 'out'
                    AND r.autor IN ('diego', 'admin') AND r.created_at > e.created_at
                    AND r.tipo NOT IN ('edit', 'revoke') AND r.estado <> 'borrado'
-                   AND coalesce(r.texto, '') !~* '\\mla ia\\M'  -- disculpas por el agente: no se copian
+                   AND coalesce(r.texto, '') !~* '\\m(la|con) ia\\M|autom[aá]tic|asistente|un[a]? (agente|gente) (que|de|con)'  -- disculpas por el agente: no se copian
                    AND r.created_at < e.created_at + interval '3 hours'
                    AND r.created_at < coalesce((SELECT min(x.created_at) FROM wa.mensajes x
                          WHERE x.conversacion_id = e.conversacion_id AND x.direccion = 'in'
@@ -1842,7 +1901,7 @@ def _contradice_a_diego(hecho: str) -> bool:
         return True
     return bool(
         re.search(
-            r"pedido m[ií]nimo|\b35(\.000| ?mil)\b.*(domicilio|despach)|(domicilio|despach).*\b35(\.000| ?mil)\b",
+            r"pedido m[ií]nimo|20 minutos antes|\bIA\b|asistente (con|virtual)|agente (que|autom)|\b35(\.000| ?mil)\b.*(domicilio|despach)|(domicilio|despach).*\b35(\.000| ?mil)\b",
             hecho,
             re.I,
         )
@@ -2635,6 +2694,57 @@ def solo_asiente(mensajes: list[dict]) -> bool:
     )
 
 
+_DESEA = re.compile(
+    r"(feliz|pr[oó]spero|buen) (a[ñn]o|202\d|navidad)|felices fiestas|feliz fin de a[ñn]o", re.I
+)
+
+
+def falta_el_deseo(mensajes: list[dict]) -> bool:
+    """Nos deseó feliz año (o navidad) y nadie se lo ha devuelto: eso no se deja en visto."""
+    return bool(
+        _DESEA.search(_dicho(mensajes)) and not _DESEA.search(_texto_de(mensajes, "assistant"))
+    )
+
+
+_TRISTE = re.compile(
+    r"urgencia|veterinari|enferm|muri[oó]|falleci|sangr|v[oó]mit|convuls|se (me )?perdi[oó]|triste|"
+    r"no te preocupes|qu[eé] pena|disculp|lo siento",
+    re.I,
+)
+
+
+_URGENCIA = re.compile(
+    r"(vomit|orin|bot|ech|sal|defec|pop|caga|toci|toce|perd)\w*( \w+){0,3} sangre|sangr(a|ando)\b|desangr|"
+    r"convulsi|ataque epil|envenen|intoxic|atropell|no (puede )?respira|se (est[aá] )?ahoga|"
+    r"no (se )?(mueve|reacciona|despierta)|se (est[aá] )?mur(e|iendo)|raticida",
+    re.I,
+)
+
+
+def primero_la_urgencia(respuesta: str, mensajes: list[dict]) -> str:
+    """Una vida no puede depender de que el modelo se acuerde: en las pruebas del 31-dic-2026, una de
+    dos veces contestó "espero que se mejore" a un perro que vomitaba sangre."""
+    dicho = _dicho(mensajes)
+    if not _URGENCIA.search(dicho) or re.search(r"\bll[eé]v\w*.{0,60}veterinari", respuesta, re.I):
+        return respuesta
+    return f"Esto es una urgencia: llévalo YA a un veterinario, por favor, no esperes.\n\n{respuesta}"
+
+
+def feliz_anio(respuesta: str, mensajes: list[dict], ahora: datetime | None = None, web: bool = False) -> str:
+    """Diego, 31-dic-2026: desearle un feliz año a los clientes que escriban. Del 31 de diciembre al
+    15 de enero (lo mismo que dura el banner de la web y el portal), una sola vez por chat y nunca a quien está contando algo triste o molesto."""
+    d = (ahora or datetime.now(TZ)).astimezone(TZ)
+    if not ((d.month, d.day) == (12, 31) or (d.month == 1 and d.day <= 15)):
+        return respuesta
+    if _DESEA.search(respuesta + _texto_de(mensajes, "assistant")):
+        return respuesta
+    if _TRISTE.search(respuesta) or _TRISTE.search(_dicho(mensajes)):
+        return respuesta
+    if web:  # los tres de la portada y de las redes
+        return f"{respuesta}\n\n¡Oro, Missi y Luna te desean un feliz año! 🎉"
+    return f"{respuesta}\n\n¡Y que tengas un feliz año! 🎉"
+
+
 def solo_se_despide(mensajes: list[dict]) -> bool:
     """ "Mil gracias", "tranquila": no piden nada, y contestarles abría una venta que nadie pidió
     (prueba del 28-dic-2026). Si la tienda había preguntado o propuesto algo, lo decide el agente."""
@@ -2824,7 +2934,17 @@ _SUENA_A_AGENTE = re.compile(
     r"pas[eé]? (tu|la|el) (conversaci|chat|consulta|caso)|le pas[eé] (tu|la|el)|el sistema\b|"
     r"no tengo acceso|como (ia|inteligencia artificial|modelo)|\b(con|a) diego\b|\bdiego (te|le|lo)\b|"
     r"le ped[ií] a (la tienda|alguien)|dej[eé] tu (consulta|caso|solicitud)|tu caso\b|tu solicitud|"
+    r"(asistente|agente|respuesta|mensaje|contestador)\w* (virtual|autom[aá]tic|con ia|con inteligencia)\w*|"
     r"(qued[oó]|dej[eé]|dejo) el caso|(anotad|dej)\w* a la tienda|qued[oó] anotad[oa] tu (caso|consulta|solicitud)|\bticket\b|\bescal",
+    re.I,
+)
+
+
+# Si preguntan en serio, no se miente (orden vigente desde el 30-nov-2026).
+_ASISTENTE = re.compile(r"asistente|agente|autom", re.I)
+_PREGUNTA_SI_ES_BOT = re.compile(
+    r"\b(ro)?bot\b|\bia\b|inteligencia artificial|m[aá]quina|autom[aá]tic|persona real|eres (una )?persona|"
+    r"(eres|es) (angela|humano|real)|con qui[eé]n hablo",
     re.I,
 )
 
@@ -2868,7 +2988,8 @@ async def responder(
     del_chat = list(mensajes)  # el chat tal cual, sin lo que se agrega en las vueltas
     cfg = CFG.get()
     fuera = not web and (cfg.get("fuera") or (enviar and fuera_de_horario(aj=await ajustes(db))))
-    if fuera and (solo_se_despide(mensajes) or solo_asiente(mensajes)):
+    desea = falta_el_deseo(mensajes)
+    if fuera and not desea and (solo_se_despide(mensajes) or solo_asiente(mensajes)):
         log.info("WHATSAPP · solo se despidió: %s", conv.telefono)
         if not sombra:
             await db.commit()
@@ -3006,7 +3127,11 @@ async def responder(
                 cruzados.append(
                     "dice que el pedido quedó hecho, pero NO llamaste crear_pedido: el pedido no existe"
                 )
-            if not web and (m_ag := _SUENA_A_AGENTE.search(respuesta_txt)):
+            if (
+                not web
+                and (m_ag := _SUENA_A_AGENTE.search(respuesta_txt))
+                and not (_ASISTENTE.search(m_ag[0]) and _PREGUNTA_SI_ES_BOT.search(_dicho(del_chat)))
+            ):
                 cruzados.append(
                     f"dice «{m_ag.group(0)}», y eso delata que no le escribe una persona: habla en primera "
                     "persona («déjame lo reviso y ya te confirmo») sin mencionar a nadie más"
@@ -3115,6 +3240,8 @@ async def responder(
                 )
         mensajes.append({"role": "user", "content": resultados})
 
+    if NO_RESPONDER in respuesta_txt and desea:
+        respuesta_txt = "¡Muchas gracias! Igualmente, un feliz año para ti y los tuyos 🎉"
     if fuera and NO_RESPONDER in respuesta_txt:
         log.info("WHATSAPP · no hacía falta contestar a %s", conv.telefono)
         if sombra:
@@ -3134,7 +3261,8 @@ async def responder(
     if not web and falta_pedir_foto(respuesta_txt, del_chat):
         respuesta_txt += "\n\nEnvíame una foto del peludito para poder darte el precio 🐾"
 
-    respuesta_txt = saludar(respuesta_txt, del_chat, hasta)
+    respuesta_txt = primero_la_urgencia(respuesta_txt, del_chat)
+    respuesta_txt = feliz_anio(saludar(respuesta_txt, del_chat, hasta), del_chat, hasta, web)
 
     # Prometió que el equipo le confirma pero no lo pasó: el cliente quedaría esperando a
     # nadie. Se pasa solo, con lo que el agente dijo.
