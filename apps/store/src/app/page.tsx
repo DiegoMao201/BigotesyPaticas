@@ -12,7 +12,6 @@ export const metadata: Metadata = {
 import { storeApi } from '@/lib/api';
 import { formatCurrency } from '@/lib/utils';
 import { HeroSection } from '@/components/HeroSection';
-import { BannerAnioNuevo } from '@/components/home/BannerAnioNuevo';
 import { VitrinaCategorias } from '@/components/home/VitrinaCategorias';
 import { PortalCTA } from '@/components/PortalCTA';
 import { PremiosInicio } from '@/components/home/PremiosInicio';
@@ -99,8 +98,6 @@ export default async function HomePage() {
           ))}
         </div>
       </div>
-
-      <BannerAnioNuevo />
 
       {/* HERO — VIDEO */}
       <HeroSection />
