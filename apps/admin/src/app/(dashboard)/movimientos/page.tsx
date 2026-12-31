@@ -10,6 +10,10 @@
  *
  * "Entre mis cuentas" (lo que Diego se pasa a sí mismo y el abono de Bold, cuyas ventas ya se
  * contaron una por una) se muestra pero NO suma: si sumara, la misma plata entraría dos veces.
+ *
+ * Diego (30-dic-2026): *"solo lo estás mostrando… necesito que las concilies con las ventas"*. Cada
+ * entrada trae su venta (apps/api/app/services/conciliar.py); lo que el sistema no puede asegurar
+ * se decide aquí con un toque (components/movimientos/Conciliar.tsx).
  */
 
 import { useMemo, useState } from 'react';
@@ -18,6 +22,7 @@ import { ArrowDownLeft, ArrowUpRight, EyeOff, Landmark, Repeat, RefreshCw, Searc
 import { toast } from 'sonner';
 import { api, ApiError } from '@/lib/api';
 import { cn, formatCurrency } from '@/lib/utils';
+import { Conciliar, porRevisar, type Conciliacion, type VentaLibre } from '@/components/movimientos/Conciliar';
 
 type Dir = 'entra' | 'sale' | 'interno' | 'revisar';
 
@@ -33,12 +38,16 @@ interface Mov {
   referencia: string | null;
   asunto: string | null;
   duplicado_de: number | null;
+  conciliacion: Conciliacion | null;
 }
+interface Suma { n: number; monto: number }
 interface Dia { dia: string; entra: number; sale: number; neto: number; n_entra: number; n_sale: number }
 interface Resp {
   items: Mov[];
   dias: Dia[];
   totales: { entra: number; sale: number; neto: number; interno: number; por_revisar: number };
+  conciliacion: { con_venta: Suma; por_revisar: Suma; no_venta: Suma };
+  ventas_sin_aviso: VentaLibre[];
   fuentes: string[];
   ultima_lectura: string | null;
 }
@@ -65,6 +74,14 @@ const RANGOS: { id: string; txt: string; calc: () => [string, string] }[] = [
   },
 ];
 
+type Ver = 'todo' | 'por_revisar' | 'con_venta' | 'no_venta' | 'sin_aviso';
+const SIRVE: Record<Exclude<Ver, 'sin_aviso'>, (m: Mov) => boolean> = {
+  todo: () => true,
+  por_revisar: (m) => porRevisar(m.conciliacion),
+  con_venta: (m) => m.conciliacion?.estado === 'con_venta',
+  no_venta: (m) => m.conciliacion?.estado === 'no_venta',
+};
+
 const DIR: Record<Dir, { txt: string; icon: typeof ArrowDownLeft; cls: string; signo: string }> = {
   entra: { txt: 'Me pagan', icon: ArrowDownLeft, cls: 'text-emerald-700 bg-emerald-50', signo: '+' },
   sale: { txt: 'Pago yo', icon: ArrowUpRight, cls: 'text-rose-700 bg-rose-50', signo: '−' },
@@ -88,6 +105,7 @@ export default function MovimientosPage() {
   const [cuenta, setCuenta] = useState('');
   const [fuente, setFuente] = useState('');
   const [q, setQ] = useState('');
+  const [ver, setVer] = useState<Ver>('todo');
 
   const params = new URLSearchParams({ desde, hasta });
   if (direccion) params.set('direccion', direccion);
@@ -120,41 +138,51 @@ export default function MovimientosPage() {
 
   const porDia = useMemo(() => {
     const m = new Map<string, Mov[]>();
+    if (ver === 'sin_aviso') return m;
     for (const it of data?.items ?? []) {
+      if (!SIRVE[ver](it)) continue;
       const k = it.fecha.slice(0, 10);
       m.set(k, [...(m.get(k) ?? []), it]);
     }
     return m;
-  }, [data]);
+  }, [data, ver]);
 
   if (error instanceof ApiError && error.status === 403)
     return <div className="p-8 text-center text-gray-500">Esta pantalla es solo para el dueño.</div>;
 
   const t = data?.totales;
+  const c = data?.conciliacion;
+  const vistas: { id: Ver; txt: string; n?: number }[] = [
+    { id: 'todo', txt: 'Todo' },
+    { id: 'por_revisar', txt: 'Por revisar', n: c?.por_revisar.n },
+    { id: 'con_venta', txt: 'Con su venta', n: c?.con_venta.n },
+    { id: 'no_venta', txt: 'No son ventas', n: c?.no_venta.n },
+    { id: 'sin_aviso', txt: 'Ventas sin aviso del banco', n: data?.ventas_sin_aviso.length },
+  ];
 
   return (
-    <div className="p-4 md:p-6 max-w-5xl mx-auto space-y-5">
+    <div className="p-4 md:p-6 max-w-5xl mx-auto space-y-5 [color-scheme:light]">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#0d4a45] flex items-center gap-2">
+          <h1 className="text-2xl font-bold text-[#0d4a45] dark:text-emerald-200 flex items-center gap-2">
             <Landmark className="h-6 w-6" /> Movimientos del correo
           </h1>
-          <p className="text-sm text-gray-500 mt-1">
+          <p className="text-sm text-gray-500 dark:text-gray-300 mt-1">
             Lo que te pagan y lo que pagas, leído de los avisos de los bancos que llegan a tus dos
-            correos. Se actualiza solo cada 5 minutos.
+            correos. Cada 5 minutos el sistema busca la venta de cada pago.
           </p>
         </div>
         <button
           onClick={() => leer.mutate()}
           disabled={leer.isPending}
-          className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-medium hover:bg-gray-50 disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white text-gray-800 px-3 py-2 text-sm font-medium hover:bg-gray-50 disabled:opacity-50"
         >
           <RefreshCw className={cn('h-4 w-4', leer.isPending && 'animate-spin')} /> Leer correo ahora
         </button>
       </div>
 
       {/* Filtros */}
-      <div className="bg-white rounded-2xl shadow-sm p-4 space-y-3">
+      <div className="bg-white text-gray-800 rounded-2xl shadow-sm p-4 space-y-3">
         <div className="flex flex-wrap gap-2">
           {RANGOS.map((r) => (
             <button
@@ -218,16 +246,62 @@ export default function MovimientosPage() {
         </p>
       )}
 
+      {/* Conciliación: cada transferencia que entra, con su venta */}
+      {c && (
+        <div className="bg-white text-gray-800 rounded-2xl shadow-sm p-4 space-y-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <h2 className="font-semibold text-gray-800">Transferencias y sus ventas</h2>
+            <p className="text-sm text-gray-600 tabular-nums">
+              <span className="font-semibold text-emerald-700">{formatCurrency(c.con_venta.monto)}</span> con su venta
+              {c.por_revisar.n > 0 && <> · <span className="font-semibold text-amber-700">{formatCurrency(c.por_revisar.monto)}</span> por revisar</>}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {vistas.map((v) => (
+              <button key={v.id} onClick={() => setVer(v.id)} aria-pressed={ver === v.id}
+                className={cn('rounded-full px-3 py-1.5 text-sm font-medium transition-colors',
+                  ver === v.id ? 'bg-[#187f77] text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200')}>
+                {v.txt}{v.n !== undefined && ` (${v.n})`}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {ver === 'sin_aviso' && data && (
+        <section className="bg-white text-gray-800 rounded-2xl shadow-sm overflow-hidden">
+          <p className="px-4 py-3 text-sm text-gray-600 border-b border-gray-100">
+            Estas ventas dicen Transferencia, pero ningún banco avisó por correo. Es normal cuando pagan al número de Nequi,
+            que no manda aviso. Si no fue así, mira que la plata sí haya entrado.
+          </p>
+          <ul className="divide-y divide-gray-50">
+            {data.ventas_sin_aviso.map((v) => (
+              <li key={v.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                <span className="min-w-0">
+                  <span className="block truncate font-medium text-gray-800">{v.cliente ?? 'Sin cliente'} · {v.order_number}</span>
+                  <span className="block text-xs text-gray-500">{diaLargo(v.fecha.slice(0, 10))}, {hora(v.fecha)} · {v.metodo}</span>
+                </span>
+                <span className="shrink-0 font-semibold tabular-nums">{formatCurrency(v.valor)}</span>
+              </li>
+            ))}
+            {!data.ventas_sin_aviso.length && <li className="p-6 text-center text-sm text-gray-500">Todas tienen su aviso.</li>}
+          </ul>
+        </section>
+      )}
+      {ver !== 'todo' && ver !== 'sin_aviso' && data && porDia.size === 0 && (
+        <div className="bg-white text-gray-800 rounded-2xl shadow-sm p-8 text-center text-gray-500">No hay nada aquí en estas fechas.</div>
+      )}
+
       {isLoading && <div className="p-8 text-center text-gray-400">Leyendo…</div>}
       {data && data.dias.length === 0 && (
-        <div className="bg-white rounded-2xl shadow-sm p-8 text-center text-gray-500">
+        <div className="bg-white text-gray-800 rounded-2xl shadow-sm p-8 text-center text-gray-500">
           No hay avisos de pago en este rango.
         </div>
       )}
 
       {/* Un bloque por día: total arriba, transacciones abajo */}
-      {data?.dias.map((d) => (
-        <section key={d.dia} className="bg-white rounded-2xl shadow-sm overflow-hidden">
+      {data?.dias.filter((d) => ver === 'todo' || porDia.has(d.dia)).map((d) => (
+        <section key={d.dia} className="bg-white text-gray-800 rounded-2xl shadow-sm overflow-hidden">
           <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-gray-100 px-4 py-3 bg-gray-50/60">
             <h2 className="font-semibold text-gray-800 first-letter:uppercase">{diaLargo(d.dia)}</h2>
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm tabular-nums">
@@ -243,7 +317,8 @@ export default function MovimientosPage() {
               const s = DIR[m.direccion];
               const Icono = s.icon;
               return (
-                <li key={m.id} className="flex items-center gap-3 px-4 py-2.5">
+                <li key={m.id} className="px-4 py-2.5">
+                 <div className="flex items-center gap-3">
                   <span className={cn('grid h-8 w-8 shrink-0 place-items-center rounded-full', s.cls)} title={s.txt}>
                     <Icono className="h-4 w-4" />
                   </span>
@@ -273,6 +348,8 @@ export default function MovimientosPage() {
                   >
                     <EyeOff className="h-4 w-4" />
                   </button>
+                 </div>
+                 {m.conciliacion && <Conciliar id={m.id} monto={m.monto} quien={m.contraparte} c={m.conciliacion} />}
                 </li>
               );
             })}
@@ -291,7 +368,7 @@ export default function MovimientosPage() {
 
 function Tarjeta({ titulo, valor, cls, nota }: { titulo: string; valor?: number; cls: string; nota?: string }) {
   return (
-    <div className="bg-white rounded-2xl shadow-sm p-4">
+    <div className="bg-white text-gray-800 rounded-2xl shadow-sm p-4">
       <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">{titulo}</p>
       <p className={cn('mt-1 text-xl md:text-2xl font-bold tabular-nums', cls)}>
         {valor === undefined ? '—' : formatCurrency(valor)}

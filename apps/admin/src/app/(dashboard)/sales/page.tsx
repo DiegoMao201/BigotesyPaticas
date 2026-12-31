@@ -621,6 +621,11 @@ function CruceDeVenta({ order, onListo }: { order: Order; onListo: () => void })
           No es: volver a {c.corrigio}
         </Button>
       )}
+      {pagada && c.amarre && !c.corrigio && anula && (
+        <Button size="sm" variant="outline" className="mt-2" disabled={mut.isPending} onClick={() => mut.mutate(false)}>
+          No es este pago
+        </Button>
+      )}
       {!pagada && (c.sobra ?? 0) > 0 && (
         <p className="mt-1 text-xs">Si confirmas, los {formatCurrency(c.sobra ?? 0)} de más quedan como ingreso adicional de esta venta.</p>
       )}

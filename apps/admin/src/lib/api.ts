@@ -348,6 +348,8 @@ export interface Order {
     sobra?: number;
     /** El medio que decía antes de que el sistema lo corrigiera. */
     corrigio?: string;
+    /** La venta ya estaba pagada: el aviso del banco solo la confirma. */
+    amarre?: boolean;
   } | null;
   /** Cobro de Bold (datáfono o en línea) amarrado a esta venta. */
   bold?: {

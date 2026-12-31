@@ -44,6 +44,7 @@ async def main() -> None:
         r["pagadas"]
         or r["confirmadas"]
         or r["corregidas"]
+        or r["amarradas"]
         or any(r["bold"][k] for k in ("pagadas", "corregidas"))
     ):
         logging.getLogger("cruce_pagos").info("pasada: %s", r)

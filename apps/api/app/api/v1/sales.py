@@ -739,23 +739,16 @@ async def resolver_cruce(order_id: uuid.UUID, payload: CruceIn, db: DBSession, u
         raise HTTPException(status_code=404, detail="Orden no encontrada")
     meta = o.metadata_ or {}
     cruce = meta.get("cruce") or {}
-    if cruce.get("corrigio") and not payload.es:
-        # El sistema cambió el medio de pago y no era: vuelve a como estaba
+    if (cruce.get("corrigio") or cruce.get("amarre")) and not payload.es:
+        # El sistema le puso un pago que no era: vuelve a como estaba
         if not user.has_permission("sales:refund"):
             raise HTTPException(status_code=403, detail="Solo el administrador puede deshacerlo")
-        p = (
-            await db.execute(select(Payment).where(Payment.id == uuid.UUID(cruce["antes"]["pago"])))
-        ).scalar_one_or_none()
-        if p is None or p.order_id != o.id:
-            raise HTTPException(status_code=409, detail="El pago de esta venta ya cambió")
-        p.method = o.payment_method = cruce["corrigio"]
-        p.reference = cruce["antes"]["referencia"]
-        p.updated_by = o.updated_by = user.email
-        o.metadata_ = {
-            **meta,
-            "cruce": None,
-            "cruces_descartados": [*(meta.get("cruces_descartados") or []), *cruce["claves"]],
-        }
+        from app.services.conciliar import soltar
+
+        try:
+            await soltar(db, o, user.email)
+        except ValueError as e:
+            raise HTTPException(status_code=409, detail=str(e)) from e
         await db.commit()
         return {
             "ok": True,

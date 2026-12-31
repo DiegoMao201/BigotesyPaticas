@@ -585,6 +585,32 @@ def _local(d: datetime) -> datetime:
     return d.astimezone(BOGOTA).replace(tzinfo=None) if d.tzinfo else d
 
 
+async def pagadores(db) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+    """Lo aprendido no caduca: cada cruce bueno (o descartado) enseña quién paga por quién."""
+    sabido: dict[str, set[str]] = {}
+    no_son: dict[str, set[str]] = {}
+    veces: dict[tuple, int] = {}
+    for f in (
+        await db.execute(
+            text("""
+        SELECT c.phone, o.metadata->'cruce'->>'quien' AS quien, o.metadata->'pagadores_no' AS no_son,
+               o.metadata->'cruce'->>'estado' AS estado,
+               coalesce(o.metadata->'cruce'->>'por_hora', '') = 'true' AS por_hora
+        FROM sales.orders o JOIN crm.customers c ON c.id = o.customer_id
+        WHERE o.status <> 'cancelled'
+          AND (o.metadata->'cruce'->>'estado' = 'pagada' OR o.metadata ? 'pagadores_no')""")
+        )
+    ).all():
+        if tel := _tel(f.phone):
+            if f.estado == "pagada" and f.quien:
+                # solo por el valor y la hora no enseña hasta que esa pareja se repite
+                veces[tel, f.quien] = veces.get((tel, f.quien), 0) + 1
+                if not f.por_hora or veces[tel, f.quien] > 1:
+                    sabido.setdefault(tel, set()).add(f.quien)
+            no_son.setdefault(tel, set()).update(f.no_son or [])
+    return sabido, no_son
+
+
 async def cargar(
     db, dias: int = DIAS
 ) -> tuple[list[Venta], list[Mov], list[Recibo], list[Cobrada], set[str]]:
@@ -607,23 +633,7 @@ async def cargar(
         )
     ).all()
     ventas, cobradas, usadas = [], [], set()
-    sabido: dict[str, set[str]] = {}
-    no_son: dict[str, set[str]] = {}
-    # Lo aprendido no caduca: cada cruce bueno (o descartado) enseña quién paga por quién
-    for f in (
-        await db.execute(
-            text("""
-        SELECT c.phone, o.metadata->'cruce'->>'quien' AS quien, o.metadata->'pagadores_no' AS no_son,
-               o.metadata->'cruce'->>'estado' AS estado
-        FROM sales.orders o JOIN crm.customers c ON c.id = o.customer_id
-        WHERE o.status <> 'cancelled'
-          AND (o.metadata->'cruce'->>'estado' = 'pagada' OR o.metadata ? 'pagadores_no')""")
-        )
-    ).all():
-        if tel := _tel(f.phone):
-            if f.estado == "pagada" and f.quien:
-                sabido.setdefault(tel, set()).add(f.quien)
-            no_son.setdefault(tel, set()).update(f.no_son or [])
+    sabido, no_son = await pagadores(db)
     for f in filas:
         meta = f.meta or {}
         cruce = meta.get("cruce") or {}
@@ -643,7 +653,8 @@ async def cargar(
                     set(meta.get("cruces_descartados") or []),
                 )
             )
-        for valor in f.cobros or []:
+        # con su pago ya identificado no compite por otro del mismo valor
+        for valor in [] if cruce.get("estado") == "pagada" else f.cobros or []:
             cobradas.append(Cobrada(_tel(f.phone), nombres, valor, _local(f.occurred_at)))
     movs = [
         Mov(f.id, f.fuente, int(f.monto), f.fecha, f.contraparte)
@@ -880,8 +891,16 @@ async def pasada(db) -> dict:
     from app.services import cruce_bold
 
     bold = await cruce_bold.pasada(db)  # primero la tarjeta: esas ventas ya no buscan transferencia
+    from app.services.conciliar import amarrar_pagadas
+
+    await db.flush()
+    _, movs, _, _, usadas = await cargar(db)
+    confirmadas = await _confirmar_con_banco(db, movs, usadas)
+    await db.flush()
+    amarradas = await amarrar_pagadas(db)  # las que ya estaban pagadas, con su aviso del banco
+    await db.flush()
     ventas, movs, recibos, cobradas, usadas = await cargar(db)
-    res = {"pagadas": 0, "posibles": 0, "confirmadas": await _confirmar_con_banco(db, movs, usadas)}
+    res = {"pagadas": 0, "posibles": 0, "confirmadas": confirmadas, "amarradas": amarradas}
     cruces = {v.id: c for c in decidir(ventas, movs, recibos, cobradas, usadas) for v in c.ventas}
     for v in ventas:
         c = cruces.get(v.id)

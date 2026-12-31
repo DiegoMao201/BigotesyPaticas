@@ -100,22 +100,26 @@ def es_de(p: Persona | None, v: Venta) -> bool:
     return mismo_nombre(p.nombre, v.cliente)
 
 
-def cuadra(precio: int, valor: int) -> bool:
+def cuadra(precio: int, valor: int, recargo: float = RECARGO) -> bool:
     """Ese precio explica el valor cobrado: igual, o con el recargo de la tarjeta."""
-    return precio > 0 and 0 <= (valor - precio) / precio <= RECARGO
+    return precio > 0 and 0 <= (valor - precio) / precio <= recargo
 
 
 def productos_para(
-    valor: int, habituales: list[Producto], catalogo: list[Producto], n: int = 4
+    valor: int,
+    habituales: list[Producto],
+    catalogo: list[Producto],
+    n: int = 4,
+    recargo: float = RECARGO,
 ) -> list[dict]:
     """Qué producto (o qué dos de los que ya lleva esa persona) explican ese valor."""
     res = []
     for p in habituales:
-        if cuadra(p.precio, valor):
+        if cuadra(p.precio, valor, recargo):
             res.append((0, p.precio != valor, p, "ya lo ha comprado antes"))
     vistos = {x[2].nombre for x in res}
     for p in catalogo:
-        if p.nombre not in vistos and cuadra(p.precio, valor):
+        if p.nombre not in vistos and cuadra(p.precio, valor, recargo):
             if p.falto:
                 res.append((1, p.precio != valor, p, p.falto))
             elif p.precio == valor and p.vendidos:
@@ -148,9 +152,13 @@ def investigar(
     habituales: list[Producto],
     catalogo: list[Producto],
     procesado: bool = False,
+    transferencia: bool = False,
 ) -> dict:
-    """Todas las pistas de un cobro y la conclusión más probable. Función pura."""
+    """Todas las pistas de un cobro y la conclusión más probable. Función pura.
+    `transferencia`: no es de Bold sino un aviso del banco (sin recargo ni datáfono)."""
     pistas: list[dict] = []
+    recargo = 0.0 if transferencia else RECARGO
+    cobro = "pago" if transferencia else "cobro"
     # Solo las de esos días: lo demás no puede ser
     ventas = [
         v for v in ventas if timedelta(days=-5) <= c.cuando - v.v.cuando <= timedelta(days=15)
@@ -175,14 +183,17 @@ def investigar(
         m = next(iter(chats.values()))
         persona = Persona(m.cliente_id, m.nombre, m.tel, "en su chat se escribió ese valor exacto")
     if nombre_tarjeta:
-        pista("titular", f"La tarjeta está a nombre de {nombre_tarjeta}")
+        pista(
+            "titular",
+            f"{'Transfirió' if transferencia else 'La tarjeta está a nombre de'} {nombre_tarjeta}",
+        )
     if persona:
         pista("persona", f"Probablemente es {persona.nombre}", persona.por)
     for m in list(chats.values())[:3]:
         pista(
             "whatsapp",
             f"En el chat con {m.nombre} {'escribiste' if m.mio else 'escribió'} "
-            f"{dinero(c.monto)} {_dif(m.cuando, c.cuando)} del cobro",
+            f"{dinero(c.monto)} {_dif(m.cuando, c.cuando)} del {cobro}",
             m.texto[:220],
             tel=m.tel,
         )
@@ -195,7 +206,7 @@ def investigar(
         (
             v
             for v in ventas
-            if v.v.en_bold
+            if (v.v.metodo in (None, "Transferencia", "Nequi") if transferencia else v.v.en_bold)
             and abs(v.v.cuando - c.cuando)
             <= (timedelta(days=2) if es_de(persona, v) else timedelta(minutes=45))
         ),
@@ -211,12 +222,12 @@ def investigar(
         pista(
             "venta",
             f"{v.numero} de {v.cliente or 'sin cliente'} por {dinero(v.v.monto)}, "
-            f"{_dif(v.v.cuando, c.cuando)} del cobro",
-            f"Dice {como} y no tiene cobro"
+            f"{_dif(v.v.cuando, c.cuando)} del {cobro}",
+            f"Dice {como} y no tiene {'su pago identificado' if transferencia else 'cobro'}"
             + (
-                f". El cobro fue {dinero(falta)} más"
+                f". El {cobro} fue {dinero(falta)} más"
                 if falta > 0
-                else f". El cobro fue {dinero(-falta)} menos"
+                else f". El {cobro} fue {dinero(-falta)} menos"
                 if falta < 0
                 else ". El valor es igual"
             ),
@@ -227,7 +238,7 @@ def investigar(
         pista(
             "anulada",
             f"La venta anulada {a['numero']} de {a['cliente'] or 'sin cliente'} era por "
-            f"{dinero(a['valor'])}, {_dif(a['cuando'], c.cuando)} del cobro",
+            f"{dinero(a['valor'])}, {_dif(a['cuando'], c.cuando)} del {cobro}",
             "Puede que se anulara y no se volviera a hacer",
         )
     for h in hermanos[:2]:
@@ -255,7 +266,7 @@ def investigar(
         )
 
     # ── Pidieron datáfono por WhatsApp ese día (solo si todavía no se sabe quién es)
-    if not persona:
+    if not persona and not transferencia:
         vistos: set[str] = set()
         for m in sorted(mensajes, key=lambda m: abs(m.cuando - c.cuando)):
             if len(vistos) == 3 or not timedelta(hours=-30) <= m.cuando - c.cuando <= timedelta(
@@ -273,14 +284,14 @@ def investigar(
 
     # ── Conclusión
     mejor = huerfanas[0] if huerfanas else None
-    igual = next((v for v in suyas if 0 <= (c.monto - v.v.monto) / v.v.monto <= RECARGO), None)
+    igual = next((v for v in suyas if 0 <= (c.monto - v.v.monto) / v.v.monto <= recargo), None)
     falta, confianza = c.monto, "baja"
     # Pagó en dos partes: la suma de sus cobros sí da una venta
     partes = [
         (v, h)
         for h in hermanos
         for v in ventas
-        if cuadra(v.v.monto, c.monto + h.monto)
+        if cuadra(v.v.monto, c.monto + h.monto, recargo)
         and (es_de(persona, v) or abs(v.v.cuando - c.cuando) <= timedelta(hours=3))
     ]
     otros: list[str] = []
@@ -296,7 +307,7 @@ def investigar(
         tipo, falta, confianza = "venta", 0, "alta"
         texto = f"Es la venta {igual.numero} de {igual.cliente}"
         mejor = igual
-    elif mejor and c.monto > mejor.v.monto * (1 + RECARGO) and c.monto <= mejor.v.monto * 2.5:
+    elif mejor and c.monto > mejor.v.monto * (1 + recargo) and c.monto <= mejor.v.monto * 2.5:
         falta = c.monto - mejor.v.monto
         minutos = abs((mejor.v.cuando - c.cuando).total_seconds()) / 60
         confianza = (
@@ -307,7 +318,7 @@ def investigar(
             f"A la venta {mejor.numero} de {mejor.cliente or 'sin cliente'} le "
             f"{'faltó' if confianza == 'alta' else 'pudo faltar'} facturar {dinero(falta)}"
         )
-    elif mejor and 0 <= (c.monto - mejor.v.monto) / mejor.v.monto <= RECARGO:
+    elif mejor and 0 <= (c.monto - mejor.v.monto) / mejor.v.monto <= recargo:
         tipo, falta, confianza = "venta", 0, "media"
         texto = f"Parece la venta {mejor.numero} de {mejor.cliente or 'sin cliente'}"
     elif procesado:
@@ -334,7 +345,7 @@ def investigar(
         texto = "No hay una venta cercana por ese valor: puede ser producto sin facturar"
         mejor = None
 
-    prods = productos_para(falta, habituales, catalogo) if falta >= 1000 else []
+    prods = productos_para(falta, habituales, catalogo, recargo=recargo) if falta >= 1000 else []
     return {
         "tipo": tipo,
         "conclusion": texto,
@@ -469,7 +480,7 @@ async def pistas_de(db, huerfanos: list[dict], todos: list[dict], ventas: list[V
     res = {}
     for r in huerfanos:
         c: Cobro = r["cobro"]
-        nombre = titular(r["titular"])
+        nombre = r["titular"] if r.get("transferencia") else titular(r["titular"])
         persona = None
         otros = duenos.get(r["tarjeta"] or "", [])
         unicos = {f.customer_id for f, _ in otros}
@@ -478,7 +489,7 @@ async def pistas_de(db, huerfanos: list[dict], todos: list[dict], ventas: list[V
                 r["cliente_id"],
                 r["cliente"],
                 tel(r["tel"]),
-                "Es el cliente que hizo el pago en línea",
+                r.get("por") or "Es el cliente que hizo el pago en línea",
             )
         elif len(unicos) == 1:
             f, cuando = otros[0]
@@ -495,12 +506,10 @@ async def pistas_de(db, huerfanos: list[dict], todos: list[dict], ventas: list[V
             if len(iguales) == 1:
                 x = iguales[0]
                 persona = Persona(
-                    str(x.id), x.full_name, tel(x.phone), "El titular se llama como este cliente"
+                    str(x.id), x.full_name, tel(x.phone), "Quien pagó se llama como este cliente"
                 )
             elif not iguales:
-                persona = Persona(
-                    None, nombre, "", "Titular de la tarjeta; no está en tus clientes"
-                )
+                persona = Persona(None, nombre, "", "Es quien pagó; no está en tus clientes")
         suyos = [
             {
                 "numero": f.order_number,
@@ -550,5 +559,6 @@ async def pistas_de(db, huerfanos: list[dict], todos: list[dict], ventas: list[V
             list(habituales.values()),
             catalogo_en(c.cuando),
             bool(r["procesado"]),
+            bool(r.get("transferencia")),
         )
     return res
