@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from slugify import slugify
 from sqlalchemy import func, or_, select, update
 
-from app.deps import DBSession, marcar_costos, require_permission
+from app.deps import DBSession, es_equipo, marcar_costos, require_permission
 from app.models.catalog import Brand, Category, Product, ProductBarcode, ProductReview
 from app.models.crm import Customer
 from app.models.inventory import Stock
@@ -175,6 +175,8 @@ async def list_products(
     per_page: int = Query(24, ge=1, le=100),
 ):
     conds = [Product.deleted_at.is_(None)]
+    if not es_equipo.get():  # el público solo ve lo publicado, y no filtra por proveedor
+        is_published, supplier_id, without_supplier, without_barcode = True, None, False, False
     if brand_id:
         conds.append(Product.brand_id == brand_id)
     if category_id:
@@ -630,10 +632,14 @@ async def mas_vendidos(db: DBSession):
     return {"grupos": d["grupos"]}
 
 
+def _no_visible(p: Product | None) -> bool:
+    return p is None or p.deleted_at is not None or not (p.is_published or es_equipo.get())
+
+
 @router.get("/{product_id}", response_model=ProductOut)
 async def get_product(product_id: uuid.UUID, db: DBSession):
     p = (await db.execute(select(Product).where(Product.id == product_id))).scalar_one_or_none()
-    if p is None or p.deleted_at is not None:
+    if _no_visible(p):
         raise HTTPException(status_code=404, detail="Producto no encontrado")
     p_out = ProductOut.model_validate(p)
     stock_rows = (
@@ -922,7 +928,7 @@ async def get_product_redirect_target(slug: str, db: DBSession):
 @router.get("/by-slug/{slug}", response_model=ProductOut)
 async def get_product_by_slug(slug: str, db: DBSession):
     p = (await db.execute(select(Product).where(Product.slug == slug))).scalar_one_or_none()
-    if p is None or p.deleted_at is not None:
+    if _no_visible(p):
         raise HTTPException(status_code=404, detail="Producto no encontrado")
     p_out = ProductOut.model_validate(p)
     stock_total = (
@@ -982,7 +988,7 @@ async def presentaciones(product_id: uuid.UUID, db: DBSession):
             select(Product).where(Product.id == product_id, Product.deleted_at.is_(None))
         )
     ).scalar_one_or_none()
-    if not product:
+    if _no_visible(product):
         raise HTTPException(status_code=404, detail="Producto no encontrado")
     categoria = (
         (

@@ -8,7 +8,7 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 
-from app.deps import sin_costo
+from app.deps import sin_costo, solo_equipo
 
 
 class BrandOut(BaseModel):
@@ -125,6 +125,10 @@ class ProductOut(ProductBase):
     @field_serializer("cost", "margin_pct")
     def _ocultar_costo(self, v):
         return sin_costo(v)
+
+    @field_serializer("supplier_id", "supplier_name")
+    def _ocultar_proveedor(self, v):
+        return solo_equipo(v)
 
     @model_validator(mode="after")
     def _sync_image_url(self) -> ProductOut:

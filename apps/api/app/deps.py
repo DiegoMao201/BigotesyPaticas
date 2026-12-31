@@ -93,6 +93,8 @@ def interno_o_permiso(*permissions: str):
 # (catalog:write). El público de la tienda y el colaborador de caja no.
 # 14-dic-2026: /v1/products, sin sesión, le mostraba a cualquiera el costo de cada producto.
 ver_costos: ContextVar[bool] = ContextVar("ver_costos", default=False)
+# Productos sin publicar y proveedor: solo con sesión del equipo (30-dic-2026 los veía cualquiera).
+es_equipo: ContextVar[bool] = ContextVar("es_equipo", default=False)
 
 
 async def marcar_costos(token: Annotated[str | None, Depends(oauth2_scheme)]) -> None:
@@ -101,6 +103,7 @@ async def marcar_costos(token: Annotated[str | None, Depends(oauth2_scheme)]) ->
     Es async a propósito: así corre en la misma tarea que serializa la respuesta.
     """
     ver_costos.set(False)
+    es_equipo.set(False)
     if not token:
         return
     try:
@@ -112,13 +115,19 @@ async def marcar_costos(token: Annotated[str | None, Depends(oauth2_scheme)]) ->
         return
     async with AsyncSessionLocal() as db:
         user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
-        if user is not None and user.is_active and user.has_permission("catalog:write"):
-            ver_costos.set(True)
+        if user is not None and user.is_active and user.deleted_at is None:
+            es_equipo.set(True)
+            ver_costos.set(user.has_permission("catalog:write"))
 
 
 def sin_costo(valor):
     """Para field_serializer: el valor si quien pregunta puede ver costos, si no None."""
     return valor if ver_costos.get() else None
+
+
+def solo_equipo(valor):
+    """Para field_serializer: el valor si quien pregunta es del equipo, si no None."""
+    return valor if es_equipo.get() else None
 
 
 async def require_superadmin(user: CurrentUser) -> User:
