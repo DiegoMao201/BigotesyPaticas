@@ -76,7 +76,7 @@ export interface MeResponse {
   terms_accepted_at: string | null;
   data_consent_at: string | null;
   referral_code: string | null;
-  notification_prefs: { sos?: boolean; promos?: boolean; appointments?: boolean };
+  notification_prefs: { sos?: boolean; promos?: boolean; appointments?: boolean; favoritos?: boolean };
   sos_radius_km: number;
 }
 
@@ -535,6 +535,7 @@ export const portalLocation = {
     sos?: boolean;
     promos?: boolean;
     appointments?: boolean;
+    favoritos?: boolean;
     sos_radius_km?: number;
   }) =>
     request<{ ok: boolean; notification_prefs: Record<string, boolean>; sos_radius_km: number }>(
@@ -867,6 +868,17 @@ export const loyalty = {
   reclamar: (product_id: string, entrega: 'tienda' | 'pedido') =>
     request<MiPremio>('/loyalty/premios/reclamar', { method: 'POST', body: JSON.stringify({ product_id, entrega }) }),
   cancelarPremio: (id: string) => request<MiPremio>(`/loyalty/premios/${id}/cancelar`, { method: 'POST' }),
+};
+
+// ── Favoritos ─────────────────────────────────────────────────────────
+
+/** Trae los campos del catálogo (ver `toShop`) más el precio del día en que se guardó. */
+export interface FavoritoApi { id: string; name: string; price: string; precio_guardado: string }
+
+export const favoritos = {
+  lista: () => request<FavoritoApi[]>('/favoritos'),
+  guardar: (product_ids: string[]) => request<{ guardados: string[] }>('/favoritos', { method: 'POST', body: JSON.stringify({ product_ids }) }),
+  quitar: (id: string) => request<void>(`/favoritos/${id}`, { method: 'DELETE' }),
 };
 
 // ── Productos públicos (para el catálogo de pedidos) ──────────────────

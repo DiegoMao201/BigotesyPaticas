@@ -8,7 +8,7 @@ import { toast } from 'sonner';
 import { Phone, CreditCard, ArrowRight, Loader2 } from 'lucide-react';
 import { auth, pets, referral as referralApi, type LoginResponse } from '@/lib/api';
 import { useAuthStore } from '@/lib/auth-store';
-import { cn } from '@/lib/utils';
+import { cn, rutaInterna } from '@/lib/utils';
 import Image from 'next/image';
 import Link from 'next/link';
 import { Logo } from '@/components/brand/Logo';
@@ -42,8 +42,7 @@ function LoginPageInner() {
   const searchParams    = useSearchParams();
   const refCode   = searchParams.get('ref') ?? null;
   // solo rutas internas: evita redirigir a otro sitio con ?next=https://...
-  const nextRaw   = searchParams.get('next') ?? '';
-  const destino   = nextRaw.startsWith('/') && !nextRaw.startsWith('//') ? nextRaw : '/dashboard';
+  const destino   = rutaInterna(searchParams.get('next'));
   const videoRef  = useRef<HTMLVideoElement>(null);
 
   const [step,      setStep]      = useState<Step>('login');

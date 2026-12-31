@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -11,6 +11,8 @@ import { formatCOP, getSpeciesEmoji } from '@/lib/utils';
 import Link from 'next/link';
 import { esServicioConCita, type ShopProduct } from './types';
 import { promesaEntrega } from './entrega';
+import { FavoritoBoton } from './FavoritoBoton';
+import { volarFoto } from './vuelo';
 
 interface Pet { id: string; name: string; species: string }
 
@@ -26,6 +28,9 @@ export function ProductSheet({
   const [qty, setQty] = useState(1);
   const [petId, setPetId] = useState('');
   const [notes, setNotes] = useState('');
+  const hoja = useRef<HTMLDivElement>(null);
+  const foto = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => (product?.id ? volarFoto(hoja.current, foto.current) : undefined), [product?.id]);
 
   useEffect(() => { setQty(1); setPetId(pets.length === 1 ? pets[0].id : ''); setNotes(''); }, [product?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -65,6 +70,7 @@ export function ProductSheet({
             onClick={onClose}
           />
           <motion.div
+            ref={hoja}
             role="dialog"
             aria-label={product.name}
             className="fixed inset-x-0 bottom-0 z-[61] mx-auto max-w-[430px] max-h-[92dvh] overflow-y-auto rounded-t-[1.75rem] bg-white pb-[max(1rem,env(safe-area-inset-bottom))]"
@@ -79,8 +85,9 @@ export function ProductSheet({
             <button onClick={onClose} className="absolute right-3 top-3 z-20 flex h-9 w-9 items-center justify-center rounded-full bg-gray-100 text-gray-600" aria-label="Cerrar">
               <X className="h-4 w-4" />
             </button>
+            <FavoritoBoton p={product} className="absolute left-2 top-2 z-20" />
 
-            <div className="relative mx-auto aspect-square w-[78%] max-w-[300px]">
+            <div ref={foto} className="relative mx-auto aspect-square w-[78%] max-w-[300px]">
               {product.image_url ? (
                 <Image src={product.image_url} alt={product.name} fill sizes="300px" className="object-contain" priority />
               ) : (

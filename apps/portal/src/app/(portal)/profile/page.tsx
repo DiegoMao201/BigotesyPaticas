@@ -8,7 +8,7 @@ import { useRouter } from 'next/navigation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import Link from 'next/link';
-import { Gift, LogOut, MessageCircle, Star, ChevronRight, LifeBuoy, ShoppingBag, CalendarClock, Instagram, Facebook, Music2, Youtube } from 'lucide-react';
+import { Gift, Heart, LogOut, MessageCircle, Star, ChevronRight, LifeBuoy, ShoppingBag, CalendarClock, Instagram, Facebook, Music2, Youtube } from 'lucide-react';
 import { auth, portalLocation } from '@/lib/api';
 import { useAuthStore } from '@/lib/auth-store';
 import { PageHeader } from '@/components/ui/page-header';
@@ -18,11 +18,12 @@ import { HuellaPerfil } from '@/components/auth/Huella';
 import { Legal } from '@/components/portal/Legal';
 import { CorreoFila } from '@/components/auth/CorreoSeguro';
 import { AvisosCelular } from '@/components/portal/Avisos';
-import { cn } from '@/lib/utils';
+import { Interruptor } from '@/components/ui/interruptor';
 
 const PREF_ITEMS = [
   { key: 'sos' as const, icon: LifeBuoy, label: 'Alertas de SOS', desc: 'Mascotas perdidas cerca de ti' },
   { key: 'promos' as const, icon: ShoppingBag, label: 'Promociones', desc: 'Ofertas y descuentos' },
+  { key: 'favoritos' as const, icon: Heart, label: 'Mis favoritos', desc: 'Cuando uno vuelve o baja de precio' },
   { key: 'appointments' as const, icon: CalendarClock, label: 'Recordatorios de citas', desc: 'Vacunas, baños, consultas' },
 ];
 
@@ -33,7 +34,7 @@ export default function ProfilePage() {
   const [loggingOut, setLoggingOut] = useState(false);
 
   const { mutate: togglePref, isPending: savingPref } = useMutation({
-    mutationFn: (data: { sos?: boolean; promos?: boolean; appointments?: boolean }) =>
+    mutationFn: (data: Parameters<typeof portalLocation.updatePreferences>[0]) =>
       portalLocation.updatePreferences(data),
     onSuccess: (res) => {
       if (customer) setCustomer({ ...customer, notification_prefs: res.notification_prefs });
@@ -117,7 +118,8 @@ export default function ProfilePage() {
         <div className="card flex flex-col divide-y divide-border">
           <AvisosCelular />
           {PREF_ITEMS.map(({ key, icon: Icon, label, desc }) => {
-            const enabled = prefs[key] !== false; // default true si no está definido
+            // Favoritos se prende a pedido del cliente; los demás vienen prendidos.
+            const enabled = key === 'favoritos' ? prefs[key] === true : prefs[key] !== false;
             return (
               <div key={key} className="flex items-center gap-3 py-3">
                 <div className="h-9 w-9 rounded-xl bg-primary-50 flex items-center justify-center shrink-0">
@@ -127,23 +129,7 @@ export default function ProfilePage() {
                   <p className="text-sm font-semibold text-foreground">{label}</p>
                   <p className="text-xs text-muted">{desc}</p>
                 </div>
-                <button
-                  role="switch"
-                  aria-checked={enabled}
-                  disabled={savingPref}
-                  onClick={() => togglePref({ [key]: !enabled })}
-                  className={cn(
-                    'relative h-6 w-11 rounded-full transition-colors shrink-0 disabled:opacity-60',
-                    enabled ? 'bg-primary-700' : 'bg-gray-200'
-                  )}
-                >
-                  <span
-                    className={cn(
-                      'absolute left-0 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform',
-                      enabled ? 'translate-x-[22px]' : 'translate-x-0.5'
-                    )}
-                  />
-                </button>
+                <Interruptor etiqueta={label} activo={enabled} disabled={savingPref} onChange={(v) => togglePref({ [key]: v })} />
               </div>
             );
           })}
@@ -152,6 +138,11 @@ export default function ProfilePage() {
 
       <Link href="/premios" className="card flex items-center justify-between py-3.5">
         <span className="flex items-center gap-2.5 text-sm font-medium"><Gift className="h-4 w-4 text-primary-700" /> Mis puntos y premios</span>
+        <ChevronRight className="h-4 w-4 text-muted" />
+      </Link>
+
+      <Link href="/favoritos" className="card flex items-center justify-between py-3.5">
+        <span className="flex items-center gap-2.5 text-sm font-medium"><Heart className="h-4 w-4 text-primary-700" /> Mis favoritos</span>
         <ChevronRight className="h-4 w-4 text-muted" />
       </Link>
 

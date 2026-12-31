@@ -10,18 +10,23 @@ type Tab = (typeof TABS)[number];
 
 export function ProductTabs({ product }: { product: Product }) {
   const [active, setActive] = useState<Tab>('Descripción');
+  // El fundido es solo al cambiar: la descripción inicial se ve de una vez (Google y LCP).
+  const [cambio, setCambio] = useState(false);
   const attrs = (product.attributes ?? {}) as Record<string, unknown>;
   const ai = product.enriched_content;
 
   return (
     <div className="min-w-0 w-full">
       {/* Tab headers */}
-      <div className="flex gap-0 border-b border-border overflow-x-auto scrollbar-none">
+      <div role="tablist" aria-label="Información del producto" className="flex gap-0 border-b border-border overflow-x-auto scrollbar-none">
         {TABS.map((tab) => (
           <button
             key={tab}
-            onClick={() => setActive(tab)}
-            className={`px-3.5 md:px-5 py-3.5 text-sm font-semibold whitespace-nowrap transition-all border-b-2 -mb-px ${
+            type="button"
+            role="tab"
+            aria-selected={active === tab}
+            onClick={() => { setActive(tab); setCambio(true); }}
+            className={`px-3.5 md:px-5 py-3.5 text-sm font-semibold whitespace-nowrap transition-colors border-b-2 -mb-px ${
               active === tab
                 ? 'border-brand-600 text-brand-600'
                 : 'border-transparent text-muted-foreground hover:text-foreground hover:border-border'
@@ -33,7 +38,7 @@ export function ProductTabs({ product }: { product: Product }) {
       </div>
 
       {/* Tab content */}
-      <div className="py-8">
+      <div key={active} role="tabpanel" className={`py-8 ${cambio ? 'animate-in fade-in duration-200 motion-reduce:animate-none' : ''}`}>
 
         {/* ── Descripción ── */}
         {active === 'Descripción' && (
@@ -204,7 +209,15 @@ export function ProductTabs({ product }: { product: Product }) {
         )}
 
         {/* ── Reseñas ── */}
-        {active === 'Reseñas' && (
+        {active === 'Reseñas' && product.rating_count > 0 && (
+          <div className="text-center py-10">
+            <p className="font-display text-4xl font-extrabold text-amber-600">{Number(product.rating_avg ?? 0).toFixed(1)}</p>
+            <a href="#resenas" className="mt-2 inline-block py-2 text-sm font-semibold text-brand-600 underline underline-offset-2">
+              Leer {product.rating_count === 1 ? 'la reseña' : `las ${product.rating_count} reseñas`} de clientes
+            </a>
+          </div>
+        )}
+        {active === 'Reseñas' && !product.rating_count && (
           <div className="text-center py-10">
             <div className="text-5xl mb-4">⭐</div>
             <h3 className="font-display font-bold text-xl mb-2">Sin reseñas aún</h3>

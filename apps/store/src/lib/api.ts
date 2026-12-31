@@ -339,6 +339,14 @@ export const storeApi = {
       return { items: [], total: 0, page: 1, page_size: 40, facets: {} };
     }
   },
+  /** Los favoritos, con precio y existencias de hoy. Lanza si falla: vacío significa "retirados". */
+  porIds: async (ids: string[]): Promise<Product[]> => {
+    const qs = new URLSearchParams({ page_size: '100' });
+    ids.forEach((id) => qs.append('ids', id));
+    const res = await fetch(`${API_BASE}/v1/products/catalog?${qs.toString()}`);
+    if (!res.ok) throw new Error(`API ${res.status}`);
+    return ((await res.json()) as { items: Product[] }).items;
+  },
   bySlug: async (slug: string): Promise<Product | null> => {
     return getOrNull<Product>(`/v1/products/by-slug/${slug}`);
   },

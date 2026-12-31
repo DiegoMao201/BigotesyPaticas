@@ -57,3 +57,7 @@ export function whatsappA(telefono: string, message: string): string {
 export function whatsappLink(message: string): string {
   return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
 }
+
+/** A dónde volver después de entrar: solo rutas de este portal. `//x` y `/\\x` son otro sitio
+ *  para el navegador, así que no pasan. */
+export const rutaInterna = (next: string | null) => (next && /^\/(?![/\\])/.test(next) ? next : '/dashboard');

@@ -43,6 +43,7 @@ const PANTALLA_PERMISO: Record<string, string> = {
   '/premios': 'sales:write',
   '/customers': 'customers:read',
   '/products': 'catalog:read',
+  '/favoritos': 'catalog:read',
   '/inventory': 'inventory:read',
 };
 
@@ -85,6 +86,7 @@ const NAV_GROUPS = [
     label: 'Catálogo',
     items: [
       { href: '/products', label: 'Productos', icon: Package },
+      { href: '/favoritos', label: 'Favoritos', icon: Heart },
       { href: '/reviews', label: 'Reseñas', icon: Star, highlight: true },
       { href: '/inventory', label: 'Inventario', icon: Boxes },
     ],

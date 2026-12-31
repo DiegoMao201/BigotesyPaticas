@@ -23,6 +23,7 @@ class NotificationPrefsIn(BaseModel):
     sos: bool | None = None
     promos: bool | None = None
     appointments: bool | None = None
+    favoritos: bool | None = None  # apagado hasta que el cliente lo prende
     sos_radius_km: int | None = Field(default=None, ge=1, le=50)
 
 
@@ -55,6 +56,8 @@ async def update_notification_prefs(
         prefs["promos"] = payload.promos
     if payload.appointments is not None:
         prefs["appointments"] = payload.appointments
+    if payload.favoritos is not None:
+        prefs["favoritos"] = payload.favoritos
     customer.notification_prefs = prefs
     if payload.sos_radius_km is not None:
         customer.sos_radius_km = payload.sos_radius_km

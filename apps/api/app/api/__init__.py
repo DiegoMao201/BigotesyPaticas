@@ -25,6 +25,7 @@ from app.api.v1 import (
     content,
     customers,
     don_bigotes,
+    favoritos,
     finance,
     finance_export,
     health,
@@ -157,6 +158,8 @@ api_router.include_router(payment_links.router, prefix="/v1")
 # Pago libre: el cliente arma su propio cobro, sin pedido detrás (abonos, saldos).
 api_router.include_router(payment_links.publico, prefix="/v1")
 api_router.include_router(portal_loyalty.router, prefix="/v1")
+api_router.include_router(favoritos.router, prefix="/v1")
+api_router.include_router(favoritos.admin_router, prefix="/v1")
 api_router.include_router(admin_premios.router, prefix="/v1")
 api_router.include_router(admin_premios.publico, prefix="/v1")
 api_router.include_router(portal_monitor.router, prefix="/v1")

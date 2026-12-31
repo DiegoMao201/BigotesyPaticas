@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { ArrowRight, ArrowLeft, Loader2, CheckCircle } from 'lucide-react';
 import { useAuthStore } from '@/lib/auth-store';
 import { auth } from '@/lib/api';
-import { cn } from '@/lib/utils';
+import { cn, rutaInterna } from '@/lib/utils';
 import { Logo } from '@/components/brand/Logo';
 import { useMetaPixelEvent } from '@/hooks/useMetaPixelEvent';
 
@@ -72,8 +72,7 @@ export default function RegistroPage() {
       const me = await auth.me();
       setCustomer(me);
       track('CompleteRegistration', { content_name: 'portal_signup', status: true });
-      const nx = new URLSearchParams(window.location.search).get('next') ?? '';
-      router.replace(nx.startsWith('/') && !nx.startsWith('//') ? nx : '/dashboard');
+      router.replace(rutaInterna(new URLSearchParams(window.location.search).get('next')));
     } catch (err: any) {
       toast.error(err.message ?? 'Error al registrarse');
     } finally {

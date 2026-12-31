@@ -1,3 +1,4 @@
+import { FavoritoBoton } from '@/components/catalog/FavoritoBoton';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -139,6 +140,10 @@ export default async function HomePage() {
                       Sin stock
                     </div>
                   )}
+                  <FavoritoBoton
+                    producto={{ id: p.id, slug: p.slug, name: p.name, price: Number(p.price) || 0, image: p.primary_image_url }}
+                    className="absolute right-2 top-2"
+                  />
                   <div className="absolute inset-x-3 bottom-3 hidden md:flex translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-300 items-center justify-center rounded-full bg-[#0d4a45]/90 py-2 backdrop-blur-sm">
                     <span className="text-white font-semibold text-sm">Ver producto</span>
                   </div>

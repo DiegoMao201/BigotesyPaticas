@@ -3330,3 +3330,15 @@ export const premios = {
   excluir: (id: string, product_id: string, excluido: boolean) =>
     api(`/v1/admin/premios/niveles/${id}/excluir`, { method: 'POST', body: JSON.stringify({ product_id, excluido }) }),
 };
+
+// ── Favoritos de los clientes ─────────────────────────────────────────
+export interface ProductoFavorito {
+  id: string; nombre: string; sku: string; slug: string; imagen: string | null; precio: number;
+  stock: number; publicado: boolean; clientes: number; ultimo: string; vendidos_90d: number;
+}
+export interface QuienGuardo { id: string; nombre: string; telefono: string | null; guardado: string; con_avisos: boolean }
+
+export const favoritos = {
+  ranking: () => api<{ guardados: number; clientes: number; con_avisos: number; productos: ProductoFavorito[] }>('/v1/admin/favoritos'),
+  quienes: (id: string) => api<QuienGuardo[]>(`/v1/admin/favoritos/${id}/clientes`),
+};

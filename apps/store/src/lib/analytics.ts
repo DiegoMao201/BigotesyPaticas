@@ -85,6 +85,14 @@ export function trackAddToCart(product: {
   });
 }
 
+export function trackAddToWishlist(product: { id: string; name: string; price: number }) {
+  trackEvent('add_to_wishlist', {
+    currency: 'COP',
+    value: product.price,
+    items: [{ item_id: product.id, item_name: product.name, price: product.price, quantity: 1 }],
+  });
+}
+
 export function trackSearch(query: string) {
   trackEvent('search', { search_term: query });
 }

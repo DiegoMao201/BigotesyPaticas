@@ -6,7 +6,7 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: '*',
         allow: '/',
-        disallow: ['/admin', '/api/v1', '/cuenta', '/checkout', '/carrito', '/buscar'],
+        disallow: ['/admin', '/api/v1', '/cuenta', '/checkout', '/carrito', '/buscar', '/favoritos'],
       },
       // 18-sep-2026: estaba BLOQUEADO GPTBot y por eso ChatGPT no conocía la tienda.
       // Diego lo comprobó: preguntó por una tienda de mascotas con domicilio en

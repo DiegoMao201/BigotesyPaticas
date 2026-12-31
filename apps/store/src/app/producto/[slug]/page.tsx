@@ -6,6 +6,7 @@ import { storeApi } from '@/lib/api';
 import { formatCurrency } from '@/lib/utils';
 import { AddToCart } from './add-to-cart';
 import { ProductTabs } from './ProductTabs';
+import { FavoritoBoton } from '@/components/catalog/FavoritoBoton';
 import { StickyCTAMobile } from './StickyCTAMobile';
 import { TrackView } from './TrackView';
 import { ProductSchema, BreadcrumbSchema, FAQPageSchema } from '@/components/seo/JsonLd';
@@ -407,6 +408,11 @@ export default async function ProductPage({ params }: Props) {
               brand={product.brand?.name}
             />
 
+            <FavoritoBoton
+              conTexto
+              producto={{ id: product.id, slug: product.slug, name: product.name, price: Number(product.price) || 0, image: product.primary_image_url }}
+            />
+
             {/* Add to cart */}
             {product.in_stock ? (
               <AddToCart
@@ -522,7 +528,7 @@ export default async function ProductPage({ params }: Props) {
         )}
 
         {/* ── Reseñas ── */}
-        <div className="mt-14 border-t border-border pt-2">
+        <div id="resenas" className="mt-14 scroll-mt-20 border-t border-border pt-2">
           <ProductReviews
             productId={product.id}
             initialRatingAvg={product.rating_avg ?? null}

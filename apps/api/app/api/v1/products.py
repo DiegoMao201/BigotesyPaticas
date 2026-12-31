@@ -374,6 +374,7 @@ async def catalog_products(
     ),
     page: int = Query(1, ge=1),
     page_size: int = Query(40, ge=1, le=100),
+    ids: list[uuid.UUID] | None = Query(None, max_length=100),
 ):
     """Advanced catalog endpoint with facet filtering and counts."""
     from sqlalchemy import text as sql_text
@@ -382,6 +383,9 @@ async def catalog_products(
         Product.is_published == True,
         Product.deleted_at.is_(None),
     )
+
+    if ids:  # los favoritos de la web: precio y existencias de hoy
+        stmt = stmt.where(Product.id.in_(ids))
 
     if category_slug:
         cat = (

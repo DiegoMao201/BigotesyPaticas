@@ -2,13 +2,13 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Heart, Home, Package, Calendar, User } from 'lucide-react';
+import { Home, Package, PawPrint, Calendar, User } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 
 const NAV_ITEMS = [
   { href: '/dashboard', icon: Home, label: 'Inicio' },
-  { href: '/pets', icon: Heart, label: 'Mascotas' },
+  { href: '/pets', icon: PawPrint, label: 'Mascotas' },
   { href: '/orders', icon: Package, label: 'Pedidos' },
   { href: '/appointments', icon: Calendar, label: 'Citas' },
   { href: '/profile', icon: User, label: 'Perfil' },

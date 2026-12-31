@@ -34,7 +34,7 @@ export default function PoliticaPrivacidadPage() {
   return (
     <div className="container-tight py-16 max-w-3xl">
       <h1 className="text-3xl font-display font-bold mb-2">Política de Tratamiento de Datos Personales</h1>
-      <p className="text-muted-foreground text-sm mb-8">Versión 5 · vigente desde el 29 de diciembre de 2026 · aplica a bigotesypaticas.com, mi.bigotesypaticas.com y la app Bigotes y Paticas</p>
+      <p className="text-muted-foreground text-sm mb-8">Versión 6 · vigente desde el 31 de diciembre de 2026 · aplica a bigotesypaticas.com, mi.bigotesypaticas.com y la app Bigotes y Paticas</p>
 
       <div className="prose prose-sm max-w-none space-y-6 text-gray-700 leading-relaxed">
         <section>
@@ -54,6 +54,7 @@ export default function PoliticaPrivacidadPage() {
             <li><strong>Cédula, nombre, teléfono, correo y dirección:</strong> identificarte, entregar tus pedidos, facturar y atenderte.</li>
             <li><strong>Datos de tus mascotas</strong> (nombre, especie, raza, fotos, vacunas e historial): carnet digital, recordatorios y citas de peluquería.</li>
             <li><strong>Pedidos, pagos, puntos y reseñas:</strong> procesar compras, el programa de puntos y mejorar el servicio.</li>
+            <li><strong>Favoritos:</strong> los productos que guardas con el corazón. En la web quedan solo en tu navegador; si los guardas en tu cuenta, los usamos para mostrártelos, para saber qué productos traer y, solo si lo activas, para avisarte cuando uno vuelve o baja de precio. Se borran al eliminar tu cuenta.</li>
             <li><strong>Ubicación general, solo si la autorizas:</strong> avisarte de mascotas perdidas cerca de ti. Se pide con la app abierta, nunca en segundo plano. Guardamos solo una ubicación redondeada (a cerca de 1 km), nunca la exacta, y nunca se muestra a otros clientes. Puedes quitar el permiso cuando quieras desde tu celular.</li>
             <li><strong>Ubicación de una publicación:</strong> cuando reportas una mascota perdida, un animal encontrado, das uno en adopción o avisas que viste una mascota perdida, la ubicación que envías con ese reporte (por ejemplo, dónde se vio por última vez) se guarda exacta y se muestra en esa publicación, para que la comunidad sepa dónde buscar. No se usa para nada más.</li>
             <li><strong>Cuenta de Google</strong> (nombre, correo e identificador), si eliges entrar con Google: iniciar sesión.</li>

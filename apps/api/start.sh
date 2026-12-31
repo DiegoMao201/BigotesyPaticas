@@ -18,6 +18,8 @@ while true; do
   python3 scripts/pagos_correo.py >> /tmp/pagos_correo.log 2>&1
   # Ventas por cobrar × avisos del banco y comprobantes de WhatsApp
   python3 scripts/cruce_pagos.py >> /tmp/cruce_pagos.log 2>&1
+  # Favoritos que volvieron o bajaron de precio → aviso a quien lo pidió
+  python3 scripts/avisar_favoritos.py >> /tmp/avisar_favoritos.log 2>&1
   sleep 300
 done &
 

@@ -33,7 +33,8 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   useEffect(() => setGuardado(useAuthStore.getState().customer), []);
   const pathname = usePathname();
   const enTienda = pathname === '/orders/new';
-  const enPremios = pathname === '/premios'; // otra rejilla: los flotantes tapaban los premios
+  // Otras rejillas: los flotantes tapaban los productos.
+  const enRejilla = pathname === '/premios' || pathname === '/favoritos';
   // Inicio y tienda traen su cabecera con buscador, carrito y campana.
   const conCabecera = enTienda || pathname === '/dashboard';
 
@@ -74,7 +75,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
     if (sinSesion) {
       clear();
       if (invitado) return;
-      router.replace(`/login?next=${encodeURIComponent(pathname || '/dashboard')}`);
+      router.replace(`/login?next=${encodeURIComponent(pathname ? pathname + window.location.search : '/dashboard')}`);
     }
   }, [data, sinSesion, invitado, setCustomer, clear, router, pathname]);
 
@@ -118,10 +119,10 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
       {/* En la tienda manda la barra del carrito: tres botones flotantes encima de la
           rejilla tapaban precios y el "+" (8-nov-2026). WhatsApp sigue en el detalle
           y en "no encontramos eso". */}
-      {!conCabecera && <CartButton />}
+      {!conCabecera && pathname !== '/favoritos' && <CartButton />}
       <BottomNav />
-      {!enTienda && !enPremios && <SOSButton />}
-      {!enTienda && !enPremios && <DonBigotes />}
+      {!enTienda && !enRejilla && <SOSButton />}
+      {!enTienda && !enRejilla && <DonBigotes />}
 
       {/* Modal de términos — solo primera vez */}
       <TermsModal />

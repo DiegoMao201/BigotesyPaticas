@@ -6,6 +6,8 @@ import { Minus, Plus } from 'lucide-react';
 import { usePortalCart } from '@/lib/cart-store';
 import { formatCOP } from '@/lib/utils';
 import { esServicioConCita, type ShopProduct } from './types';
+import { FavoritoBoton } from './FavoritoBoton';
+import { anotarSalida } from './vuelo';
 
 /**
  * Tarjeta de producto del portal (8-nov-2026). Lo que hacen las apps grandes de
@@ -36,7 +38,7 @@ export function ProductCard({ p, onOpen }: { p: ShopProduct; onOpen: (p: ShopPro
     <div className="group relative flex h-full flex-col rounded-[1.35rem] bg-white shadow-[0_1px_2px_rgba(16,24,40,.04),0_4px_16px_rgba(16,24,40,.06)] overflow-hidden">
       <button
         type="button"
-        onClick={() => onOpen(p)}
+        onClick={(e) => { anotarSalida(e.currentTarget); onOpen(p); }}
         className="relative aspect-square w-full bg-white active:scale-[0.98] transition-transform duration-150"
         aria-label={`Ver ${p.name}`}
       >
@@ -62,6 +64,7 @@ export function ProductCard({ p, onOpen }: { p: ShopProduct; onOpen: (p: ShopPro
           </span>
         )}
       </button>
+      <FavoritoBoton p={p} className="absolute right-0 top-0" />
 
       <div className="flex flex-1 flex-col gap-1 px-3 pb-3 pt-1">
         {/* La línea de marca existe siempre (vacía si no hay): así nombre y precio quedan

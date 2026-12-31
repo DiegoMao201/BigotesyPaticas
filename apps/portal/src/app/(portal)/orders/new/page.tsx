@@ -12,9 +12,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Bath, ChevronDown, RotateCcw, X } from 'lucide-react';
+import { ArrowLeft, Bath, ChevronDown, Heart, RotateCcw, X } from 'lucide-react';
 import { orders, pets as petsApi } from '@/lib/api';
 import { useAuthStore } from '@/lib/auth-store';
+import { useMisFavoritos } from '@/lib/favoritos';
 import { ProductCard, ProductCardSkeleton } from '@/components/shop/ProductCard';
 import { ProductSheet } from '@/components/shop/ProductSheet';
 import { CartBar } from '@/components/shop/CartBar';
@@ -44,6 +45,7 @@ export default function TiendaPage() {
   const [verMarcas, setVerMarcas] = useState(false);
   const especieElegida = useRef(false);
   const customer = useAuthStore((s) => s.customer);
+  const { data: favoritos = [] } = useMisFavoritos();
 
   const { data: misPets = [] } = useQuery({ queryKey: ['portal-pets'], queryFn: petsApi.list, enabled: !!customer });
   const { data: top = [] } = useQuery({ queryKey: ['top-products'], queryFn: () => orders.topProducts(8), staleTime: 5 * 60 * 1000, enabled: !!customer });
@@ -201,6 +203,18 @@ export default function TiendaPage() {
                     <span className="flex h-16 items-center text-primary-700"><Bath className="h-9 w-9" strokeWidth={1.75} /></span>
                     <span className="flex min-h-[2.4em] items-center text-center text-[12.5px] font-semibold leading-tight text-primary-900">Baño y peluquería</span>
                   </Link>
+                </div>
+              </section>
+            )}
+
+            {favoritos.length > 0 && (
+              <section className="mt-5">
+                <div className="mb-1 flex items-center justify-between px-4">
+                  <h2 className="flex items-center gap-1.5 font-display text-[17px] font-bold"><Heart className="h-4 w-4 text-primary-700" /> Tus favoritos</h2>
+                  <Link href="/favoritos" className="py-2 text-sm font-semibold text-primary-700">Ver todos</Link>
+                </div>
+                <div className="flex gap-3 overflow-x-auto px-4 pb-2 scrollbar-hide">
+                  {favoritos.slice(0, 10).map((p) => <div key={p.id} className="w-[150px] shrink-0"><ProductCard p={p} onOpen={setAbierto} /></div>)}
                 </div>
               </section>
             )}

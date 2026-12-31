@@ -5,13 +5,14 @@
 // la ficha; en escritorio conserva el tamaño compacto de antes.
 import Link from 'next/link';
 import Image from 'next/image';
-import { Heart, MessageCircle, Plus } from 'lucide-react';
+import { MessageCircle, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatCurrency } from '@/lib/utils';
 import type { Product } from '@/lib/api';
 import { getOutOfStockWhatsAppUrl } from '@/lib/whatsapp-messages';
 import { useCart } from '@/lib/cart-store';
 import { trackAddToCart } from '@/lib/analytics';
+import { FavoritoBoton } from './FavoritoBoton';
 
 export function ProductTile({ p }: { p: Product }) {
   const add = useCart((st) => st.add);
@@ -71,17 +72,10 @@ export function ProductTile({ p }: { p: Product }) {
           </div>
         )}
 
-        {/* Favorito (hover desktop / siempre móvil) */}
-        <button
-          onClick={(e) => e.preventDefault()}
-          aria-label="Guardar"
-          className="absolute bottom-2 right-2 w-9 h-9 md:w-7 md:h-7 rounded-full bg-white
-                     shadow-md flex items-center justify-center
-                     opacity-100 sm:opacity-0 sm:group-hover:opacity-100
-                     transition-opacity duration-150"
-        >
-          <Heart className="w-4 h-4 md:w-3.5 md:h-3.5 text-gray-500" />
-        </button>
+        <FavoritoBoton
+          producto={{ id: p.id, slug: p.slug, name: p.name, price: Number(p.price) || 0, image: p.primary_image_url }}
+          className="absolute bottom-1.5 right-1.5"
+        />
       </div>
 
       {/* Info compacta */}
@@ -141,11 +135,11 @@ export function ProductTile({ p }: { p: Product }) {
                 slug: p.slug,
               }), '_blank', 'noopener,noreferrer');
             }}
-            className="mt-1.5 flex items-center justify-center gap-1.5 w-full h-10 md:h-8 rounded-xl
+            className="mt-1.5 flex items-center justify-center gap-1.5 w-full h-10 md:h-8 px-2 rounded-xl
                        bg-green-500 hover:bg-green-600 text-white text-xs md:text-[10px] font-bold
                        transition-colors"
           >
-            <MessageCircle className="w-4 h-4 md:w-3 md:h-3" />
+            <MessageCircle className="w-4 h-4 shrink-0 md:w-3 md:h-3" />
             Lo consigo por WhatsApp
           </button>
         )}

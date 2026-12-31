@@ -4,8 +4,9 @@ import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { ShoppingBag, Search, Menu, User, X, ChevronRight, MessageCircle, Dog, Cat, Bone, Sparkles, LayoutGrid, Heart, BookOpen, Newspaper, Store, MapPin, Scissors, LifeBuoy, Gift } from 'lucide-react';
+import { ShoppingBag, Search, Menu, User, X, ChevronRight, MessageCircle, Dog, Cat, Bone, Sparkles, LayoutGrid, Heart, BookOpen, Newspaper, Store, MapPin, Scissors, LifeBuoy, Gift, PawPrint } from 'lucide-react';
 import { useCart } from '@/lib/cart-store';
+import { useFavoritos } from '@/lib/favoritos-store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
@@ -21,9 +22,10 @@ const MENU_MOVIL = [
   { href: '/categorias/accesorios', label: 'Accesorios', Icono: Sparkles },
   { href: '/categorias/todos', label: 'Todo el catálogo', Icono: LayoutGrid },
   { href: '/peluqueria', label: 'Peluquería', Icono: Scissors },
+  { href: '/favoritos', label: 'Tus favoritos', Icono: Heart },
   { href: '/premios', label: 'Puntos y premios', Icono: Gift },
   { href: '/mascotas-perdidas', label: 'SOS mascotas perdidas', Icono: LifeBuoy },
-  { href: '/adopcion', label: 'Adopción', Icono: Heart },
+  { href: '/adopcion', label: 'Adopción', Icono: PawPrint },
   { href: '/blog', label: 'Blog', Icono: BookOpen },
   { href: '/noticias', label: 'Noticias', Icono: Newspaper },
   { href: '/nosotros', label: 'Nosotros', Icono: Store },
@@ -45,6 +47,7 @@ export function Header() {
   }, [menuOpen]);
   const mounted = useMounted();
   const count = useCart((s) => s.count());
+  const favoritos = useFavoritos((s) => s.items.length);
   const router = useRouter();
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -124,6 +127,15 @@ export function Header() {
           <Link href="/cuenta" aria-label="Cuenta" className={ICONO}>
             <User className="h-5 w-5" />
           </Link>
+          {/* En celular angosto no cabe un quinto icono: está en el menú. */}
+          <Link href="/favoritos" aria-label="Tus favoritos" className={cn(ICONO, 'hidden sm:inline-flex')}>
+            <Heart className="h-5 w-5" />
+            {mounted && favoritos > 0 && (
+              <span className="absolute top-0 right-0 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#e05252] px-1 text-[10px] font-semibold text-white shadow-sm">
+                {favoritos}
+              </span>
+            )}
+          </Link>
           <Link href="/carrito" aria-label="Carrito" className={ICONO}>
             <ShoppingBag className="h-5 w-5" />
             {mounted && count > 0 && (
@@ -169,7 +181,7 @@ export function Header() {
                   )}
                 >
                   <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-teal-50 text-teal-700"><l.Icono className="h-4 w-4" /></span>
-                  <span className="flex-1">{l.label}</span>
+                  <span className="flex-1">{l.label}{l.href === '/favoritos' && favoritos > 0 && ` (${favoritos})`}</span>
                   <ChevronRight className="h-4 w-4 text-gray-300" />
                 </Link>
               ))}
