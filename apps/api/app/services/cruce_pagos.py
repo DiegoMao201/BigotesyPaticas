@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from difflib import SequenceMatcher
+from functools import lru_cache
 from itertools import combinations
 
 from sqlalchemy import select, text
@@ -72,6 +73,7 @@ def _palabras(nombre: str | None) -> list[str]:
     return [p for p in re.findall(r"[a-z]+", s) if len(p) > 2 and p not in _VACIAS]
 
 
+@lru_cache(maxsize=50_000)
 def parecido(a: str | None, b: str | None) -> int:
     """Cuántas palabras del nombre coinciden (Nathalia = Natalia; MARYLUZ = Mary Luz)."""
     pa, pb = _palabras(a), _palabras(b)

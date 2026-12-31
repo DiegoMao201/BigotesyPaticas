@@ -216,7 +216,13 @@ def proponer(m: Mov, ventas: list[Libre]) -> dict | None:
             or not -ANTES <= m.cuando - v.cuando <= timedelta(days=5)
         ):
             continue
-        suyo, igual = de_la_persona(v, m.quien), m.monto == v.saldo
+        igual = m.monto == v.saldo
+        # comparar nombres es lo caro: solo si el valor deja alguna opción
+        if not igual and not (
+            lejos <= timedelta(days=1) and v.saldo * 0.2 <= m.monto <= v.saldo * 3
+        ):
+            continue
+        suyo = de_la_persona(v, m.quien)
         dice = f"dice {v.metodo}" if v.metodo else "está por cobrar"
         falta = 0
         if igual and (suyo or lejos <= CERCA):
@@ -258,12 +264,12 @@ async def libres(db, dias: int = DIAS) -> list[Libre]:
         await db.execute(
             text("""
         SELECT o.id, o.order_number, o.customer_id, c.full_name, c.phone,
-               o.metadata->'cruces_descartados' AS no,
-               (SELECT array_agg(w.nombre_perfil) FROM wa.conversaciones w
-                 WHERE w.canal = 'whatsapp' AND w.nombre_perfil IS NOT NULL
-                   AND length(regexp_replace(coalesce(c.phone, ''), '\\D', '', 'g')) >= 10
-                   AND right(w.telefono, 10) = right(regexp_replace(c.phone, '\\D', '', 'g'), 10)) AS perfiles
+               o.metadata->'cruces_descartados' AS no, w.perfiles
         FROM sales.orders o LEFT JOIN crm.customers c ON c.id = o.customer_id
+        LEFT JOIN (SELECT right(telefono, 10) AS tel, array_agg(nombre_perfil) AS perfiles
+                     FROM wa.conversaciones
+                    WHERE canal = 'whatsapp' AND nombre_perfil IS NOT NULL GROUP BY 1) w
+               ON length(w.tel) = 10 AND w.tel = right(regexp_replace(c.phone, '\\D', '', 'g'), 10)
         WHERE o.id = ANY(:ids)"""),
             {"ids": list(base)},
         )
