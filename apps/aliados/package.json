@@ -38,6 +38,7 @@
   "pnpm": {
     "overrides": {
       "postcss": "8.5.35",
+      "js-yaml": "4.3.3",
       "minimatch@11": "11.0.31"
     }
   }
