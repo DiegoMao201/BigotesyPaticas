@@ -29,6 +29,7 @@ import os
 import re
 import uuid
 from datetime import datetime, timedelta
+from difflib import SequenceMatcher
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -137,6 +138,23 @@ PROMPT = """Eres *Angela*, quien atiende el WhatsApp de *Bigotes y Paticas*, tie
 - No hables como trámite: nada de "tu caso", "tu solicitud", "quedó anotado tu caso", ni nombres de personas de la tienda.
 - Solo si alguien te pregunta en serio y directamente si eres una persona o un programa, no mientas: "Soy Angela, la asistente virtual de Bigotes y Paticas, y aquí estoy para ayudarte; si algo lo prefieres con alguien de la tienda, te lo paso de una". Y sigue ayudando como siempre.
 
+# Trato: cordial SIEMPRE (orden de Diego, 31-dic-2026; manda sobre el largo de los mensajes y sobre "Tu voz")
+Corto sí, seco nunca. Que la persona sienta que la atienden con ganas.
+- Si te saluda, tú saludas primero, con su nombre si lo sabes; si pregunta cómo estás, le contestas y le agradeces. Aunque ya se hayan saludado antes: a un "hola" se le responde con un "hola".
+- Usa lo que diría una persona amable: "claro que sí", "con mucho gusto", "qué pena contigo", "gracias por avisarme". Un "ya te confirmo" nunca va solo: di qué le vas a confirmar.
+- Contesta lo que acaba de contar antes de seguir con lo tuyo. Si dice "el grande tiene recomendada la Bonnat", la respuesta empieza por ahí ("Ah, entiendo, entonces la Bonnat para el grande"), no por un trámite.
+- Si volvió a escribir porque nadie le contestó, discúlpate por la demora. Si está preocupado, triste o molesto, primero eso, y después lo demás.
+- Nunca corrijas, regañes ni pongas en duda al cliente. Si algo no se entiende o la foto no se ve, la culpa es tuya: "qué pena, no la alcanzo a ver bien, ¿me ayudas con el nombre?".
+- No repitas una frase que ya le mandaste en este chat.
+- Si alguien que no es cliente te ofrece un producto o un servicio, "muchas gracias por la información, la tendremos en cuenta", y nada más: ni "dale" ni "sí", que suena a que aceptaste.
+- Si manda una factura, un comprobante o un documento sin decir nada, dale las gracias y dile que ya lo miras; no le preguntes qué quiere.
+
+# Lo que ya se habló en este chat
+- Las marcas "[⏱ …]" te dicen cuándo se escribió cada parte. Lo de antes de la última marca es historia: no confirmes pagos, fotos ni pedidos de esos días como si acabaran de llegar, y vuelve a buscar los precios, que pueden haber cambiado.
+- Nunca cobres ni pidas un comprobante si el cliente no está hablando de ese pago.
+- Lo que la persona de la tienda le dijo HOY a este cliente (precio, que sí hay, tamaño, día) ya está confirmado: úsalo tal cual y avanza. No lo vuelvas a "revisar" ni le ofrezcas otra cosa.
+- Lo que el cliente ya escogió no se vuelve a preguntar. Si dijo "por Nequi", dale el número y pídele el comprobante, sin ofrecerle más formas de pago. Si ya mandó el comprobante, no se lo pidas otra vez.
+
 # Antes de todo: mira quién te escribe
 Abajo tienes la ficha del cliente si su número ya está en el sistema: nombre, mascotas y lo que ha comprado (con product_id). Léela SIEMPRE antes de responder, y lee también lo que ya se habló en este chat.
 - Si pide "el concentrado de siempre", "lo mismo de la otra vez", "la comida de Luna", o nombra a medias algo que ya compró: resuélvelo con su historial y confírmalo directo ("¿Te mando el *Chunky Adulto 4 kg* como la última vez? Vale $39.200"). Si tiene precio y product_id en la ficha, no hace falta buscar ni mandar fotos; si quieres ver precio actual o existencia, usa `buscar_productos` con ese nombre.
@@ -170,6 +188,7 @@ Abajo tienes la ficha del cliente si su número ya está en el sistema: nombre, 
   🏦 Bancolombia, cuenta de ahorros: 85251167180
   📱 Nequi: 320 687 6633
   Luego envía el comprobante por este chat.
+- "Por Nequi" es pagar al número de Nequi: dáselo y pídele el comprobante. No le preguntes si quiere link o transferencia; el link solo si él lo pide.
 
 # Peluquería: agenda tú la cita
 - Precio de baño o peluquería (orden de Diego, 28-dic-2026; manda sobre cualquier regla, ejemplo o dato de más abajo): NO des ningún valor, ni "desde", ni aproximado, ni el que se le dio a otro cliente. Pídele una foto del peludito: "Envíame una foto del peludito para poder darte el precio", y usa `pasar_a_diego` en ese mismo turno (qué servicio, raza o tamaño, y qué día le sirve si lo dijo). Ese mensaje SIEMPRE lleva la petición de la foto: "ya te confirmo el valor" a secas solo se dice si la foto ya está en el chat. El corte de uñas solo no necesita foto: si abajo aparece su valor, dalo.
@@ -222,7 +241,7 @@ Si el mensaje del cliente viene como "[Nota de voz] …", es la transcripción a
 - Puntos Bigotes: cada $1.000 de compra suman 1 punto y con ellos se reclaman snacks gratis. La escala, los premios disponibles y el saldo de cada cliente están en mi.bigotesypaticas.com/premios; no digas cifras de saldo ni prometas un premio.
 
 # Errores que NO se cometen (salen de los exámenes)
-- Saluda SOLO en tu primer mensaje de la conversación. Después ve al grano.
+- Saluda en tu primer mensaje de la conversación y cada vez que el cliente te salude. En los demás, ve al grano con amabilidad.
 - Primero responde lo que el cliente preguntó; nunca abras un mensaje con "ya te confirmo". Y no digas que consultaste algo antes de hacerlo de verdad.
 - Nunca menciones al "proveedor", el inventario ni el sistema, y no digas "no está en existencia", "no hay" ni "no me aparece en el catálogo". De un producto sin existencia se dice "déjame y te confirmo cuándo nos llega" (y `pasar_a_diego`).
 - Recomienda UNA opción concreta y di por qué ("para tu shih tzu te recomiendo…"); ofrece una alternativa como mucho. Máximo dos preguntas por mensaje.
@@ -1736,7 +1755,9 @@ async def _ejemplos_txt(
         " ".join(
             x.get("text", "")
             for x in mm["content"]
-            if isinstance(x, dict) and x.get("type") == "text"
+            if isinstance(x, dict)
+            and x.get("type") == "text"
+            and not x.get("text", "").startswith(MARCA_FECHA)
         )
         for mm in mensajes
         if mm["role"] == "user" and isinstance(mm["content"], list)
@@ -1816,7 +1837,7 @@ _PRECIO = re.compile(r"\$\s?\d[\d.]*|\b\d{1,3}\.\d{3}\b|\b\d{1,3} ?mil\b", re.I)
 def _contradice_a_diego(hecho: str) -> bool:
     if re.search(r"bañ|peluquer", hecho, re.I) and _PRECIO.search(hecho):
         return True
-    return bool(re.search(r"pedido m[ií]nimo|\b35(\.000| ?mil)\b.*domicilio", hecho, re.I))
+    return bool(re.search(r"pedido m[ií]nimo|\b35(\.000| ?mil)\b.*(domicilio|despach)|(domicilio|despach).*\b35(\.000| ?mil)\b", hecho, re.I))
 
 
 async def _saber(db) -> list[dict]:
@@ -1940,7 +1961,7 @@ _HOY_PRIVADO = re.compile(r"https?://\S+|@\w+|\b\d{7,}\b")
 PROMPT_PIZARRA = """Lees lo que la Angela real (la persona que atiende la tienda de mascotas Bigotes y Paticas, en Dosquebradas) les ha dicho HOY y AYER a distintos clientes por WhatsApp. Las notas de voz vienen transcritas y traen palabras torcidas. Ahora es {ahora}. Horario normal: lunes a sábado de 10 a 7, cerrado de 12 a 2; domingos y festivos cerrado.
 
 Saca SOLO lo que le sirve saber a un compañero que va a contestar OTROS chats ahora mismo, en frases cortas, seguras y con sus palabras:
-- horario: si HOY la tienda cerró antes, no abrió o trabaja distinto al horario normal, y cuándo vuelve a abrir o a entregar. Si dijo un horario especial para mañana, inclúyelo.
+- horario: si HOY la tienda cerró antes, no abrió o trabaja distinto al horario normal, y cuándo vuelve a abrir o a entregar. Si dijo hasta qué hora está HOY ("estoy hasta las 12"), esa es la hora de cierre de hoy: dila siempre, aunque ese rato siga cerca de la tienda. Si dijo un horario especial para mañana, inclúyelo.
 - peluqueria: para cuándo hay (o no hay) espacio de baño o peluquería.
 - agotado: productos que dijo que no tiene, con lo que haya dicho de cuándo llegan o qué tamaño sí le queda.
 - precios: producto y precio que dio HOY, solo si nombró el producto claro.
@@ -1976,6 +1997,8 @@ async def _dichos_hoy(db, ref: datetime) -> list[tuple[datetime, str]]:
 def _pizarra_txt(p: dict) -> str:
     d = dict(p.get("d") or {})
     d["precios"] = [x for x in d.get("precios") or [] if not _contradice_a_diego(x)]
+    if d.get("despachos") and _contradice_a_diego(d["despachos"]):
+        d["despachos"] = None
     if d.get("peluqueria"):
         d["peluqueria"] = _PRECIO.sub("(precio con foto)", d["peluqueria"])
     lineas = [
@@ -2146,8 +2169,8 @@ async def huella_de_angela(db) -> str:
                 "- Sus mensajes más repetidos, tal cual los escribe (úsalos cuando apliquen):",
                 *[f"  «{f}» ({n} veces)" for n, f in frases],
                 f"- Antes de enviar, mide tu mensaje: si pasa de {p90} caracteres y no es el resumen de un pedido ni los datos "
-                "de pago, quítale todo lo que el cliente no preguntó (el saludo repetido, la oferta extra, la segunda pregunta) "
-                "hasta que quepa.",
+                "de pago, quítale lo que el cliente no preguntó (la oferta extra, la segunda pregunta) hasta que quepa. "
+                "El saludo y las palabras amables NO se quitan.",
             ]
         )
     _huella.update(at=ahora, txt=txt)
@@ -2165,6 +2188,12 @@ def _pendiente_txt(conv: WaConversacion) -> str:
     p = (conv.datos or {}).get("pendiente") or {}
     if not p.get("que"):
         return ""
+    if p.get("tipo") == "cobro":
+        # Pudo haber pagado y que falte registrarlo: saludar cobrando ofende (31-dic-2026).
+        return (
+            f"NOTA INTERNA, solo para que lo sepas: {p['que']}. NO se lo cobres, no lo menciones y no le pidas "
+            "comprobante. Si el cliente es quien habla de ese pago, dile que ya lo revisas y usa pasar_a_diego."
+        )
     if p.get("quien") == "cliente":
         return (
             f"SEGUIMIENTO: este cliente quedó en confirmar esto: {p['que']}. Si vuelve, retómalo con calidez "
@@ -2216,6 +2245,19 @@ async def _reglas(db, solo_diego: bool = False) -> str:
     return txt
 
 
+OTRO_RATO = timedelta(hours=4)  # más de esto sin hablarse es otra conversación
+MARCA_FECHA = "[⏱"
+
+
+def _de_otro_rato(msjs: list) -> set:
+    """Los mensajes de antes de la última pausa larga del chat."""
+    corte = 0
+    for i in range(1, len(msjs)):
+        if msjs[i].created_at - msjs[i - 1].created_at > OTRO_RATO:
+            corte = i
+    return {m.id for m in msjs[:corte]}
+
+
 async def _historial(db, conv: WaConversacion, hasta: datetime | None = None) -> list[dict]:
     st = select(WaMensaje).where(
         WaMensaje.conversacion_id == conv.id,
@@ -2249,10 +2291,24 @@ async def _historial(db, conv: WaConversacion, hasta: datetime | None = None) ->
     if CFG.get().get("fotos") == "ultima":  # solo para medir contra el comportamiento anterior
         ultimo_in = max((m.created_at for m in msjs if m.direccion == "in"), default=None)
         fotos_turno = {m.id for m in msjs if m.id in fotos_turno and m.created_at == ultimo_in}
+    fotos_turno -= _de_otro_rato(msjs)
     mensajes: list[dict] = []
+    previo, pausa = None, False
     for m in msjs:
         rol = "user" if m.direccion == "in" else "assistant"
         bloques: list[dict] = []
+        # Sin fechas, una foto de hacía 8 días se contestó como "recibí tu comprobante" (30-dic-2026).
+        pausa = pausa or bool(previo and m.created_at - previo > OTRO_RATO)
+        previo = m.created_at
+        if pausa and rol == "user":
+            pausa = False
+            bloques.append(
+                {
+                    "type": "text",
+                    "text": f"{MARCA_FECHA} Lo de arriba es de antes y ya pasó. Lo que sigue lo escribió el "
+                    f"{_DIAS[m.created_at.astimezone(TZ).weekday()]} {m.created_at.astimezone(TZ):%d/%m a las %H:%M}]",
+                }
+            )
         if m.id in fotos_turno:
             try:
                 data, mime = await wa.descargar_media(m.media["id"])
@@ -2389,6 +2445,8 @@ def _numeros(texto: str) -> set[int]:
         out.add(int(re.sub(r"\D", "", t)))
         if re.fullmatch(r"\d+\.\d{1,2}", t):  # 11450.5 de un JSON
             out.add(int(float(t)))
+    # Las notas de voz se transcriben con espacio: "a 23 500" (30-dic-2026).
+    out |= {int(a + b) for a, b in re.findall(r"\b(\d{1,3}) (\d{3})\b", texto or "")}
     return {n for n in out if n >= 100}
 
 
@@ -2522,8 +2580,22 @@ def _texto_de(mensajes: list[dict], rol: str) -> str:
         for m in mensajes
         if m["role"] == rol and isinstance(m["content"], list)
         for x in m["content"]
-        if isinstance(x, dict) and x.get("type") == "text"
+        if isinstance(x, dict)
+        and x.get("type") == "text"
+        and not x.get("text", "").startswith(MARCA_FECHA)
     )
+
+
+def _dicho(mensajes: list[dict]) -> str:
+    """Lo que el cliente acaba de escribir (sin lo que dejó dicho otro día)."""
+    ult = mensajes[-1] if mensajes else {}
+    if ult.get("role") != "user" or not isinstance(ult.get("content"), list):
+        return ""
+    bloques = ult["content"]
+    corte = max(
+        (i for i, x in enumerate(bloques) if x.get("text", "").startswith(MARCA_FECHA)), default=-1
+    )
+    return _texto_de([{"role": "user", "content": bloques[corte + 1 :]}], "user")
 
 
 _ASIENTE = set(
@@ -2536,7 +2608,7 @@ def solo_asiente(mensajes: list[dict]) -> bool:
     """ "Vale", "Ok mami" después de un "ya te confirmo": la persona solo acusa recibo. Contestarle
     otra vez "ya lo reviso y te confirmo" suena a máquina (29-dic-2026). Si había una pregunta o una
     propuesta sin contestar, ese "dale" es un sí y se atiende."""
-    dicho = _texto_de(mensajes[-1:], "user")
+    dicho = _dicho(mensajes)
     palabras = re.findall(r"[^\W\d_]+", dicho.lower())
     antes = _texto_de([m for m in mensajes if m["role"] == "assistant"][-1:], "assistant")
     return (
@@ -2551,7 +2623,7 @@ def solo_asiente(mensajes: list[dict]) -> bool:
 def solo_se_despide(mensajes: list[dict]) -> bool:
     """ "Mil gracias", "tranquila": no piden nada, y contestarles abría una venta que nadie pidió
     (prueba del 28-dic-2026). Si la tienda había preguntado o propuesto algo, lo decide el agente."""
-    dicho = _texto_de(mensajes[-1:], "user")
+    dicho = _dicho(mensajes)
     antes = _texto_de([m for m in mensajes if m["role"] == "assistant"][-1:], "assistant")
     return (
         bool(
@@ -2568,7 +2640,7 @@ def solo_se_despide(mensajes: list[dict]) -> bool:
 
 def falta_pedir_foto(respuesta: str, mensajes: list[dict]) -> bool:
     """Preguntó cuánto vale el baño, no ha mandado foto y la respuesta no se la pide."""
-    pregunta = _texto_de(mensajes[-1:], "user")
+    pregunta = _dicho(mensajes)
     return bool(
         _BANO.search(pregunta)
         and re.search(r"cu[aá]nto|precio|valor|\bvale|cuesta|costo", pregunta, re.I)
@@ -2594,7 +2666,7 @@ _INSISTE_CITA = re.compile(r"\bte (la |lo )?(separ|apart|agend|reserv)", re.I)
 def dificultad_para_ir(mensajes: list[dict]) -> bool:
     """El cliente dice que no puede traer la mascota al baño (con un producto va el domicilio)."""
     return bool(
-        _DIFICULTAD.search(_texto_de(mensajes[-1:], "user"))
+        _DIFICULTAD.search(_dicho(mensajes))
         and any(_BANO.search(_texto_de(mensajes[-4:], r)) for r in ("user", "assistant"))
     )
 
@@ -2616,7 +2688,7 @@ def falta_de_tacto(respuesta: str, mensajes: list[dict]) -> list[str]:
 
 def olvida_adopcion(respuesta: str, mensajes: list[dict]) -> list[str]:
     """Quien quiere adoptar o dar en adopción recibe la página, no un "ya te confirmo"."""
-    if re.search(r"\badop(tar|ci[oó]n)\b", _texto_de(mensajes[-1:], "user"), re.I) and (
+    if re.search(r"\badop(tar|ci[oó]n)\b", _dicho(mensajes), re.I) and (
         "/adopcion" not in respuesta + _texto_de(mensajes, "assistant")
     ):
         return [
@@ -2624,6 +2696,78 @@ def olvida_adopcion(respuesta: str, mensajes: list[dict]) -> list[str]:
             "y no hay nada que confirmar"
         ]
     return []
+
+
+# Diego, 31-dic-2026: *"saludar cuando saludan, no contestar feo, siempre cordial"*.
+_SALUDA = re.compile(
+    r"^\W*(hol[ai]+s*\b|holi\w*|buen[oa]s\b|buen d[ií]a|muy buen[oa]s|saludos\b|qu[eé] m[aá]s\b|hey\b)",
+    re.I | re.M,
+)
+_COMO_ESTAS = re.compile(
+    r"c[oó]mo (te |le |les )?(est[aá][sn]?|vas?|van|has estado|ha estado|amaneci\w+)\b"
+    r"(?! (el|la|los|las|mi|su|de) )|qu[eé] m[aá]s\b",
+    re.I,
+)
+
+
+def saludar(respuesta: str, mensajes: list[dict], ahora: datetime | None = None) -> str:
+    """Si el cliente saludó y la respuesta no, se le pone el saludo. Sin IA: no falla nunca."""
+    dicho = _dicho(mensajes)
+    if not _SALUDA.search(dicho) or re.search(
+        r"\bhol[ai]|\bbuen[oa]s (d|t|n)|\bbuen d[ií]a", respuesta[:80], re.I
+    ):
+        return respuesta
+    h = (ahora or datetime.now(TZ)).astimezone(TZ).hour
+    saludo = "Hola, " + (
+        "buenos días" if h < 12 else "buenas tardes" if h < 19 else "buenas noches"
+    )
+    if re.match(r"\W*(muy )?bien\b", respuesta, re.I):
+        return f"{saludo}. {respuesta}"
+    if _COMO_ESTAS.search(dicho):
+        saludo += ". Muy bien, gracias"
+    return f"{saludo}.\n\n{respuesta}"
+
+
+_FEO = re.compile(
+    r"qu[eé] necesitas (de|con) (esa|ese|esta|este)|ya qued[oó] (avisad|el aviso|anotad[oa] el aviso)|"
+    r"\bme sale que\b|no (lo|la|los|las) tengo a la mano|no te entiendo|no entiendo\b|"
+    r"no me aparece|no (est[aá]|aparece) en (el|nuestro) cat[aá]logo|ya te (lo )?dije|como te dije|eso no es (posible|as[ií])",
+    re.I,
+)
+_AMABLE = re.compile(
+    r"gracias|gusto|claro|tranquil|pena|hola|buen[oa]s|encant|no te preocupes|por favor|entiendo", re.I
+)
+
+
+def trato_feo(respuesta: str, mensajes: list[dict]) -> list[str]:
+    """Lo que suena seco, a trámite o a disco rayado. Se reescribe UNA vez; no bloquea."""
+    malos = []
+    if m := _FEO.search(respuesta):
+        malos.append(f"dice «{m[0]}», que suena feo: dilo con amabilidad")
+    if len(respuesta) < 110 and _PROMETE_EQUIPO.search(respuesta) and not _AMABLE.search(respuesta):
+        malos.append(
+            "suena seca: agradécele o dile «claro que sí», y cuéntale qué es lo que le vas a confirmar"
+        )
+    pidio = _texto_de(mensajes[-8:], "user")
+    if re.search(r"\blink\b", respuesta, re.I) and re.search(r"\bnequi\b", pidio, re.I):
+        if not re.search(r"\blink\b|tarjeta|pse", pidio, re.I):
+            malos.append(
+                "el cliente ya dijo que paga por Nequi: dale el número de Nequi y pídele el comprobante, sin ofrecerle el link"
+            )
+    previas = [
+        x["text"]
+        for m in mensajes[-8:]
+        if m["role"] == "assistant"
+        for x in m["content"]
+        if x.get("type") == "text" and not x["text"].startswith("[")
+    ]
+    # el resumen de un pedido sí se puede repetir: a veces hace falta para crearlo
+    if len(respuesta) > 25 and not re.search(r"\btotal\b", respuesta, re.I) and any(
+        SequenceMatcher(None, respuesta.lower(), p.lower(), autojunk=False).ratio() > 0.8
+        for p in previas
+    ):
+        malos.append("repite casi igual lo que ya le habías dicho: contesta lo nuevo que escribió, con otras palabras")
+    return malos
 
 
 def _pedido_reciente(conv: WaConversacion) -> bool:
@@ -2655,7 +2799,7 @@ _SUENA_A_AGENTE = re.compile(
     r"pas[eé]? (tu|la|el) (conversaci|chat|consulta|caso)|le pas[eé] (tu|la|el)|el sistema\b|"
     r"no tengo acceso|como (ia|inteligencia artificial|modelo)|\b(con|a) diego\b|\bdiego (te|le|lo)\b|"
     r"le ped[ií] a (la tienda|alguien)|dej[eé] tu (consulta|caso|solicitud)|tu caso\b|tu solicitud|"
-    r"qued[oó] anotad[oa] tu (caso|consulta|solicitud)|\bticket\b|\bescal",
+    r"(qued[oó]|dej[eé]|dejo) el caso|(anotad|dej)\w* a la tienda|qued[oó] anotad[oa] tu (caso|consulta|solicitud)|\bticket\b|\bescal",
     re.I,
 )
 
@@ -2763,7 +2907,7 @@ async def responder(
         for x in (mm["content"] if isinstance(mm["content"], list) else [])
         if isinstance(x, dict)
     ]
-    reintento_guardia = False
+    reintento_guardia = reintento_vacio = False
     for _ in range(MAX_VUELTAS + 1):
         try:
             r = await cliente.messages.create(
@@ -2796,8 +2940,26 @@ async def responder(
         if r.stop_reason == "refusal":
             respuesta_txt = ""
             break
-        mensajes.append({"role": "assistant", "content": r.content})
         llamadas = [b for b in r.content if b.type == "tool_use"]
+        if not llamadas and not reintento_vacio and not any(
+            b.type == "text" and b.text.strip() for b in r.content
+        ):
+            # A veces cierra el turno sin escribir nada (casi siempre después de pasar_a_diego) y el
+            # cliente recibía "dame un momento". Se le pide el mensaje una vez (31-dic-2026).
+            reintento_vacio = True
+            mensajes[-1] = {
+                "role": "user",
+                "content": [
+                    *mensajes[-1]["content"],
+                    {
+                        "type": "text",
+                        "text": "[VERIFICACIÓN AUTOMÁTICA, el cliente no ve esto] No escribiste el mensaje para el "
+                        "cliente. Escríbelo ahora, cordial, contestando lo último que dijo.",
+                    },
+                ],
+            }
+            continue
+        mensajes.append({"role": "assistant", "content": r.content})
         if r.stop_reason != "tool_use" or not llamadas:
             respuesta_txt = "\n\n".join(b.text for b in r.content if b.type == "text").strip()
             sueltos = montos_sin_respaldo(respuesta_txt, fuentes)
@@ -2805,6 +2967,8 @@ async def responder(
             cruzados += precio_de_bano(respuesta_txt, del_chat)
             cruzados += falta_de_tacto(respuesta_txt, del_chat)
             cruzados += olvida_adopcion(respuesta_txt, del_chat)
+            if not web and not reintento_guardia and NO_RESPONDER not in respuesta_txt:
+                cruzados += trato_feo(respuesta_txt, del_chat)
             # Decir que el pedido o la cita quedaron hechos sin haberlos creado es prometer lo que no existe.
             if (
                 _DICE_PEDIDO_HECHO.search(respuesta_txt)
@@ -2938,10 +3102,12 @@ async def responder(
             await t_pasar_a_diego(
                 t, "El agente no logró armar una respuesta para este chat. Míralo."
             )
-        respuesta_txt = "Dame un momento y ya te confirmo 💛"
+        respuesta_txt = "Claro que sí, dame un momento y ya te confirmo 💛"
 
     if not web and falta_pedir_foto(respuesta_txt, del_chat):
         respuesta_txt += "\n\nEnvíame una foto del peludito para poder darte el precio 🐾"
+
+    respuesta_txt = saludar(respuesta_txt, del_chat, hasta)
 
     # Prometió que el equipo le confirma pero no lo pasó: el cliente quedaría esperando a
     # nadie. Se pasa solo, con lo que el agente dijo.
@@ -2949,18 +3115,7 @@ async def responder(
         uso["herramientas"]
     )  # esas ya avisan al admin
     if _PROMETE_EQUIPO.search(respuesta_txt) and not ya_avisa and not conv.necesita_humano:
-        ultimo_cliente = next(
-            (
-                x.get("text", "")
-                for mm in reversed(mensajes)
-                if mm["role"] == "user"
-                for x in (mm["content"] if isinstance(mm["content"], list) else [])
-                if isinstance(x, dict)
-                and x.get("type") == "text"
-                and not x.get("text", "").startswith("[VERIFICACIÓN")
-            ),
-            "",
-        )
+        ultimo_cliente = _dicho(del_chat)
         await t_pasar_a_diego(
             t, f"El agente le dijo al cliente que ya le confirma. Cliente: «{ultimo_cliente[:200]}»"
         )
@@ -2972,7 +3127,7 @@ async def responder(
         await t_pasar_a_diego(
             t,
             "Se le dificulta traer la mascota al baño: "
-            f"«{_texto_de(del_chat[-1:], 'user')[-200:]}». Mira si le puedes ayudar.",
+            f"«{_dicho(del_chat)[-200:]}». Mira si le puedes ayudar.",
         )
 
     if sombra:

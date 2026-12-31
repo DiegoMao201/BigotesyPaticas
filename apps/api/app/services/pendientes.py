@@ -1216,9 +1216,13 @@ async def bucle() -> None:
                     except Exception:
                         log.exception("SOMBRA · comparar")
                     try:  # lo que Angela le corrigió al agente: se aprende sí o sí
-                        from app.services.correcciones import aprender_correcciones
+                        from app.services.correcciones import (
+                            aprender_correcciones,
+                            revision_diaria,
+                        )
 
                         await aprender_correcciones()
+                        await revision_diaria()  # una vez al día: relee sus propias respuestas
                     except Exception:
                         log.exception("CORRECCIONES · falló")
                     try:
