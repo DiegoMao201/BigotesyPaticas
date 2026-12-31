@@ -9,6 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api, type CobroBold } from '@/lib/api';
 import { cn, formatCurrency } from '@/lib/utils';
+import { BASE, NO, SI, TEXTO } from './tipos';
 
 export interface VentaLibre {
   id: string;
@@ -32,6 +33,9 @@ export type Conciliacion =
   | {
       estado: 'posible' | 'sin_venta';
       propuesta: {
+        ventas: string[];
+        confianza: 'alta' | 'media' | 'baja';
+        fecha: string;
         venta_id: string;
         order_number: string;
         cliente: string | null;
@@ -46,19 +50,14 @@ export type Conciliacion =
 type Investigacion = NonNullable<CobroBold['investigacion']>;
 interface Asignar { ventas: string[]; falta_facturar?: boolean; parcial?: boolean }
 
-export const porRevisar = (c: Conciliacion | null) =>
-  !!c && ['posible', 'sin_venta', 'incompleta'].includes(c.estado);
-
-const BASE = '/v1/finance/movimientos-correo';
-const BOTON = 'rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-50';
-const SI = cn(BOTON, 'bg-[#187f77] text-white hover:bg-[#126059]');
-const NO = cn(BOTON, 'border border-gray-200 bg-white text-gray-700 hover:bg-gray-50');
-const TEXTO = 'py-1 text-xs text-gray-500 underline hover:text-gray-800 disabled:opacity-50';
+export const asignarVenta = (id: number, b: Asignar) =>
+  api<{ ventas: string[]; falta: number }>(`${BASE}/${id}/asignar`, { method: 'POST', body: JSON.stringify(b) });
 
 const cuando = (f: string) =>
   new Date(f).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
-export function Conciliar({ id, monto, quien, c }: { id: number; monto: number; quien: string | null; c: Conciliacion }) {
+/** `varios`: esa persona tiene más pagos sin venta, así que lo normal es decidirlos juntos */
+export function Conciliar({ id, monto, quien, c, varios, generico }: { id: number; monto: number; quien: string | null; c: Conciliacion; varios?: boolean; generico?: boolean }) {
   const qc = useQueryClient();
   const [abierto, setAbierto] = useState<'' | 'buscar' | 'no'>('');
   const listo = (msg: string) => {
@@ -69,8 +68,7 @@ export function Conciliar({ id, monto, quien, c }: { id: number; monto: number; 
   };
   const onError = (e: Error) => toast.error(e.message);
   const asignar = useMutation({
-    mutationFn: (b: Asignar) =>
-      api<{ ventas: string[]; falta: number }>(`${BASE}/${id}/asignar`, { method: 'POST', body: JSON.stringify(b) }),
+    mutationFn: (b: Asignar) => asignarVenta(id, b),
     onSuccess: (r) => listo(`Pago anotado en ${r.ventas.join(', ')}${r.falta ? `. Falta facturar ${formatCurrency(r.falta)}` : ''}`),
     onError,
   });
@@ -89,7 +87,7 @@ export function Conciliar({ id, monto, quien, c }: { id: number; monto: number; 
 
   if (c.estado === 'no_venta')
     return (
-      <p className="ml-11 mt-1 text-xs text-gray-500">
+      <p className="mt-1 text-xs text-gray-600">
         No es una venta: {c.nota}{' '}
         <button className={TEXTO} disabled={ocupado} onClick={() => noEs.mutate({ nota: '' })}
           hidden={!c.mia}>Volver a revisar</button>
@@ -99,7 +97,7 @@ export function Conciliar({ id, monto, quien, c }: { id: number; monto: number; 
   const firme = c.estado === 'con_venta' || c.estado === 'incompleta';
   const p = c.estado === 'posible' || c.estado === 'sin_venta' ? c.propuesta : null;
   return (
-    <div className="ml-11 mt-1 space-y-2 text-sm text-gray-800">
+    <div className="mt-1 space-y-2 text-sm text-gray-800">
       {firme && (
         <div>
           <p className="font-medium text-emerald-700 break-words">
@@ -130,20 +128,24 @@ export function Conciliar({ id, monto, quien, c }: { id: number; monto: number; 
         <div className="rounded-xl bg-amber-50 px-3 py-2 text-amber-900">
           {p ? (
             <>
-              <p className="font-medium">¿Es la venta {p.order_number} de {p.cliente ?? 'sin cliente'} por {formatCurrency(p.valor)}?</p>
-              <p className="text-xs">{p.motivo}</p>
+              <p className="font-medium">
+                {p.ventas.length > 1 ? '¿Son las ventas' : '¿Es la venta'} {p.order_number} de {p.cliente ?? 'sin cliente'} por {formatCurrency(p.valor)}?
+              </p>
+              <p className="text-xs">
+                {{ alta: 'Muy seguro', media: 'Probable', baja: 'Dudoso' }[p.confianza]} · {p.motivo} · venta del {cuando(p.fecha)}
+              </p>
             </>
           ) : (
             <p>No encontré su venta. Puede faltar facturarla, o no ser una venta.</p>
           )}
           <div className="mt-2 flex flex-wrap gap-2">
             {p?.confirmar && (
-              <button className={SI} disabled={ocupado} onClick={() => asignar.mutate({ ventas: [p.venta_id], falta_facturar: p.falta > 0 })}>
-                {p.falta > 0 ? `Sí, faltó facturar ${formatCurrency(p.falta)}` : 'Sí, es esa venta'}
+              <button className={SI} disabled={ocupado} onClick={() => asignar.mutate({ ventas: p.ventas, falta_facturar: p.falta > 0 })}>
+                {p.falta > 0 ? `Sí, faltó facturar ${formatCurrency(p.falta)}` : p.ventas.length > 1 ? 'Sí, son esas' : 'Sí, es esa venta'}
               </button>
             )}
             {p?.parte && (
-              <button className={SI} disabled={ocupado} onClick={() => asignar.mutate({ ventas: [p.venta_id], parcial: true })}>
+              <button className={SI} disabled={ocupado} onClick={() => asignar.mutate({ ventas: p.ventas, parcial: true })}>
                 Sí, pagó una parte por transferencia
               </button>
             )}
@@ -154,7 +156,7 @@ export function Conciliar({ id, monto, quien, c }: { id: number; monto: number; 
           </div>
         </div>
       )}
-      {abierto === 'no' && <NoEsVenta quien={quien} ocupado={ocupado} onGuardar={(nota, siempre) => noEs.mutate({ nota, siempre })} />}
+      {abierto === 'no' && <NoEsVenta quien={generico ? null : quien} varios={varios} ocupado={ocupado} onGuardar={(nota, siempre) => noEs.mutate({ nota, siempre })} />}
       {abierto === 'buscar' && (
         <>
           {!firme && <Pistas id={id} />}
@@ -165,9 +167,9 @@ export function Conciliar({ id, monto, quien, c }: { id: number; monto: number; 
   );
 }
 
-function NoEsVenta({ quien, ocupado, onGuardar }: { quien: string | null; ocupado: boolean; onGuardar: (nota: string, siempre: boolean) => void }) {
+function NoEsVenta({ quien, varios, ocupado, onGuardar }: { quien: string | null; varios?: boolean; ocupado: boolean; onGuardar: (nota: string, siempre: boolean) => void }) {
   const [nota, setNota] = useState('');
-  const [siempre, setSiempre] = useState(false);
+  const [siempre, setSiempre] = useState(!!varios);
   return (
     <form className="space-y-2 rounded-xl border border-gray-200 p-3"
       onSubmit={(e) => { e.preventDefault(); if (nota.trim()) onGuardar(nota.trim(), siempre); }}>

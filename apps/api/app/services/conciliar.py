@@ -207,7 +207,7 @@ def pesos(n: int) -> str:
 
 def proponer(m: Mov, ventas: list[Libre]) -> dict | None:
     """La venta que más se le parece a un pago que no se pudo amarrar solo, y por qué."""
-    mejores = []
+    mejores, suyas, seguidas = [], [], 0
     for v in ventas:
         lejos = abs(m.cuando - v.cuando)
         if (
@@ -217,20 +217,21 @@ def proponer(m: Mov, ventas: list[Libre]) -> dict | None:
         ):
             continue
         igual = m.monto == v.saldo
+        seguidas += igual and lejos <= SEGUIDO
         # comparar nombres es lo caro: solo si el valor deja alguna opción
-        if not igual and not (
-            lejos <= timedelta(days=1) and v.saldo * 0.2 <= m.monto <= v.saldo * 3
-        ):
+        if not igual and lejos > timedelta(days=3):
             continue
         suyo = de_la_persona(v, m.quien)
+        if suyo and v.saldo < m.monto:
+            suyas.append(v)
         dice = f"dice {v.metodo}" if v.metodo else "está por cobrar"
         falta = 0
         if igual and (suyo or lejos <= CERCA):
             nivel, motivo = (0 if suyo else 1), f"El valor es igual y {dice}"
-        elif suyo and v.saldo < m.monto <= v.saldo * 3 and lejos <= timedelta(days=1):
+        elif suyo and v.saldo < m.monto <= v.saldo * 3:
             falta = m.monto - v.saldo
             nivel, motivo = 2, f"Pagó {pesos(falta)} más: pudo faltar facturar algo"
-        elif suyo and v.saldo * 0.2 <= m.monto < v.saldo and lejos <= timedelta(days=1):
+        elif suyo and v.saldo * 0.2 <= m.monto < v.saldo:
             nivel, motivo = 3, f"Pagó {pesos(v.saldo - m.monto)} menos que la venta"
         elif igual and lejos <= timedelta(days=2) and v.metodo in (*TRANSFERENCIA, None):
             nivel, motivo = 4, f"El valor es igual, pero el nombre no coincide y {dice}"
@@ -239,17 +240,36 @@ def proponer(m: Mov, ventas: list[Libre]) -> dict | None:
         mejores.append((nivel, lejos, str(v.id), v, motivo, falta))
     if not mejores:
         return None
-    _, _, _, v, motivo, falta = min(mejores, key=lambda x: x[:3])
+    nivel, lejos, _, v, motivo, falta = min(mejores, key=lambda x: x[:3])
+    juntas = [v]
+    if nivel > 1:  # ninguna vale lo mismo: ¿y varias de esa persona sumadas?
+        suman = [
+            g
+            for n in (2, 3, 4)
+            for g in combinations(sorted(suyas, key=lambda x: abs(m.cuando - x.cuando))[:8], n)
+            if sum(x.saldo for x in g) == m.monto
+        ]
+        if len(suman) == 1:
+            juntas, nivel, falta = list(suman[0]), 0, 0
+            v, motivo = juntas[0], f"Suma exacta de {len(juntas)} ventas de esa persona"
+    total = sum(x.saldo for x in juntas)
     return {
+        "ventas": [str(x.id) for x in juntas],
+        "confianza": "alta"
+        if nivel == 0 or (nivel == 1 and lejos <= SEGUIDO and seguidas == 1)
+        else "baja"
+        if nivel == 4 or lejos > timedelta(days=1)
+        else "media",
+        "fecha": v.cuando.isoformat(timespec="minutes"),
         "venta_id": str(v.id),
-        "order_number": v.numero,
+        "order_number": ", ".join(x.numero for x in juntas),
         "cliente": v.nombres[0] if v.nombres else None,
-        "valor": v.saldo,
+        "valor": total,
         "motivo": motivo,
         "falta": falta,
         # se puede confirmar con un toque: el pago alcanza para la venta
-        "confirmar": m.monto >= v.saldo * 0.98,
-        "parte": m.monto < v.saldo * 0.98 and v.metodo is not None,
+        "confirmar": m.monto >= total * 0.98,
+        "parte": m.monto < total * 0.98 and v.metodo is not None,
     }
 
 

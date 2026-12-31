@@ -34,10 +34,12 @@ async def contar_a_google(db) -> None:
 
 async def main() -> None:
     from app.db import AsyncSessionLocal
+    from app.services.clasificar import propagar
     from app.services.cruce_pagos import pasada
 
     async with AsyncSessionLocal() as db:
         r = await pasada(db)
+        await propagar(db)
         await db.commit()
         await contar_a_google(db)
     if (

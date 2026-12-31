@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections import Counter
 from datetime import date, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -15,7 +16,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 
 from app.deps import CurrentUser, DBSession, require_superadmin
+from app.models.finance import Expense
 from app.models.sales import Order
+from app.services import clasificar as cl
 from app.services import conciliar as co
 from app.services import cruce_bold as cb
 from app.services.cruce_pagos import Mov, _palabras
@@ -45,7 +48,7 @@ def _venta(v: co.Libre) -> dict:
     }
 
 
-async def _conciliacion(db, filas, libres: list[co.Libre]) -> dict[int, dict]:
+async def _conciliacion(db, filas, libres: list[co.Libre], ya: dict) -> dict[int, dict]:
     """La venta de cada entrada: con_venta | incompleta | no_venta | posible | sin_venta.
     Lo de Bold no va aquí: se concilia en Pagos con tarjeta."""
     entran = [
@@ -55,13 +58,12 @@ async def _conciliacion(db, filas, libres: list[co.Libre]) -> dict[int, dict]:
     ]
     if not entran:
         return {}
-    ya = await co.amarradas(db)
     siempre = {
         tuple(_palabras(x)): nota
         for x, nota in (
             await db.execute(
                 text("""SELECT contraparte, sin_venta FROM finance.movimientos_correo
-                        WHERE sin_venta_siempre AND sin_venta IS NOT NULL""")
+                        WHERE sin_venta_siempre AND sin_venta IS NOT NULL AND direccion = 'entra'""")
             )
         ).all()
         if _palabras(x)
@@ -100,6 +102,67 @@ async def _conciliacion(db, filas, libres: list[co.Libre]) -> dict[int, dict]:
         else:
             p = co.proponer(m, libres)
             res[m.id] = {"estado": "posible" if p else "sin_venta", "propuesta": p}
+    # Dos pagos detrás de la misma venta: solo uno puede ser, así que ninguno es "muy seguro"
+    propuestas = [p for c in res.values() if (p := c.get("propuesta"))]
+    veces = Counter(v for p in propuestas for v in p["ventas"])
+    for p in propuestas:
+        if p["confianza"] == "alta" and any(veces[v] > 1 for v in p["ventas"]):
+            p["confianza"] = "media"
+    return res
+
+
+async def _bandejas(db, filas, conc: dict[int, dict], ya: dict) -> dict[int, dict]:
+    """En qué pestaña va cada aviso (`grupo`) y, si falta decidir, qué se pregunta (`tipo`)."""
+    entran = [f for f in filas if f["id"] in conc]
+    dudosos = {
+        f["contraparte"]
+        for f in entran
+        if conc[f["id"]]["estado"] == "sin_venta" and f["contraparte"]
+    }
+    gente = await cl.personas(db, dudosos, ya)
+    salen = await cl.clasificar_salidas(db) if any(f["direccion"] == "sale" for f in filas) else {}
+    bold = {}
+    if any(f["fuente"] == "Bold" and f["direccion"] == "entra" for f in filas):
+        bold = {
+            k: ", ".join(v.order_number for v in vs)
+            for k, vs in (await cb.amarrados(db)).items()
+            if all(v.b["estado"] == "cruzado" for v in vs)
+        } | {
+            f.bold_payment_id: f.order_number
+            for f in (
+                await db.execute(
+                    text("""SELECT p.bold_payment_id, o.order_number FROM portal.portal_orders p
+                            JOIN sales.orders o ON o.id = p.sales_order_id
+                            WHERE p.bold_payment_id IS NOT NULL""")
+                )
+            ).all()
+        }
+    res = {}
+    for f in filas:
+        i, d = f["id"], f["direccion"]
+        if f["duplicado_de"] is not None or d == "interno":
+            res[i] = {
+                "grupo": "internas",
+                "salida": {"grupo": "internas", "clase": "interna", "mia": True}
+                if f["clase"] == "interna"
+                else None,
+            }
+        elif d == "revisar":
+            res[i] = {"grupo": "decidir", "tipo": "sentido"}
+        elif d == "sale":
+            s = salen.get(i) or {"grupo": "decidir", "tipo": "salida"}
+            res[i] = {"grupo": s["grupo"], "tipo": s.get("tipo"), "salida": s}
+        elif i not in conc:
+            res[i] = {"grupo": "tarjeta", "venta_bold": bold.get(f["referencia"])}
+        elif conc[i]["estado"] in ("con_venta", "no_venta"):
+            res[i] = {"grupo": "ventas" if conc[i]["estado"] == "con_venta" else "no_ventas"}
+        else:
+            p = gente.get(f["contraparte"])
+            res[i] = {
+                "grupo": "decidir",
+                "tipo": cl.tipo_de_duda(conc[i], p),
+                "persona": p and vars(p),
+            }
     return res
 
 
@@ -141,7 +204,7 @@ async def listar(
             await db.execute(
                 text(f"""
         SELECT id, cuenta, fuente, direccion, monto, fecha, contraparte, descripcion, referencia,
-               asunto, duplicado_de, sin_venta
+               asunto, duplicado_de, sin_venta, clase
         FROM finance.movimientos_correo WHERE {w} ORDER BY fecha DESC LIMIT 3000"""),
                 p,
             )
@@ -192,7 +255,9 @@ async def listar(
     ]
     ultimo = (await db.execute(text("SELECT max(creado) FROM finance.movimientos_correo"))).scalar()
     libres = await co.libres(db, cb.DIAS_LISTA)
-    conc = await _conciliacion(db, filas, libres)
+    ya = await co.amarradas(db)
+    conc = await _conciliacion(db, filas, libres, ya)
+    clase = await _bandejas(db, filas, conc, ya)
     # El revés: la venta dice Transferencia y ningún banco avisó
     inicio = (
         await db.execute(text("SELECT min(fecha) FROM finance.movimientos_correo"))
@@ -209,7 +274,13 @@ async def listar(
 
     return {
         "items": [
-            {**dict(f), "monto": float(f["monto"]), "conciliacion": conc.get(f["id"])}
+            {
+                **dict(f),
+                "monto": float(f["monto"]),
+                "conciliacion": conc.get(f["id"]),
+                "generico": cl.generico(f["contraparte"]),
+                **clase[f["id"]],
+            }
             for f in filas
         ],
         "conciliacion": {
@@ -218,6 +289,12 @@ async def listar(
             "no_venta": suma("no_venta"),
         },
         "ventas_sin_aviso": sin_aviso,
+        "proveedores": [
+            n
+            for (n,) in (
+                await db.execute(text("SELECT name FROM purchasing.suppliers ORDER BY 1"))
+            ).all()
+        ],
         "dias": [
             {
                 **dict(d),
@@ -415,7 +492,12 @@ async def no_es_venta(mid: int, body: NoEsVentaIn, db: DBSession, user: CurrentU
         await db.execute(
             text("""UPDATE finance.movimientos_correo SET sin_venta = :n, sin_venta_por = :p,
                     sin_venta_siempre = :s WHERE id = :i"""),
-            {"n": nota, "p": user.email[:150], "s": body.siempre, "i": mid},
+            {
+                "n": nota,
+                "p": user.email[:150],
+                "s": body.siempre and not cl.generico(m.quien),
+                "i": mid,
+            },
         )
     else:  # también la regla de esa persona, si la había
         quienes = {
@@ -423,7 +505,8 @@ async def no_es_venta(mid: int, body: NoEsVentaIn, db: DBSession, user: CurrentU
             for (x,) in (
                 await db.execute(
                     text(
-                        "SELECT contraparte FROM finance.movimientos_correo WHERE sin_venta_siempre"
+                        "SELECT contraparte FROM finance.movimientos_correo "
+                        "WHERE sin_venta_siempre AND direccion = 'entra'"
                     )
                 )
             ).all()
@@ -432,8 +515,82 @@ async def no_es_venta(mid: int, body: NoEsVentaIn, db: DBSession, user: CurrentU
         await db.execute(
             text("""UPDATE finance.movimientos_correo SET sin_venta = NULL, sin_venta_por = NULL,
                     sin_venta_siempre = false
-                    WHERE id = :i OR (sin_venta_siempre AND contraparte = ANY(:q))"""),
+                    WHERE id = :i OR (sin_venta_siempre AND direccion = 'entra'
+                                      AND contraparte = ANY(:q))"""),
             {"i": mid, "q": list(quienes)},
         )
+    await db.commit()
+    return {"ok": True}
+
+
+class SalidaIn(BaseModel):
+    #: proveedor | gasto | deuda | personal | interna. Vacía = vuelve a "por decidir"
+    clase: str = Field("", max_length=20)
+    #: El proveedor, la categoría del gasto o qué fue
+    nota: str = Field("", max_length=300)
+    #: Todo lo que se le pague a esta cuenta o persona es lo mismo
+    siempre: bool = False
+    #: Con clase gasto: anotarlo también en Finanzas → Gastos
+    registrar: bool = False
+
+
+@router.post("/{mid}/salida")
+async def clasificar_salida(mid: int, body: SalidaIn, db: DBSession, user: CurrentUser) -> dict:
+    """Qué fue un pago que salió del banco. Solo clasifica: ninguna compra ni venta cambia."""
+    if body.clase and body.clase not in cl.CLASES:
+        raise HTTPException(400, "Esa clase no existe")
+    nota, siempre = body.nota.strip(), body.siempre
+    if body.clase in ("proveedor", "gasto") and not nota:
+        raise HTTPException(400, "Falta decir cuál proveedor o qué clase de gasto")
+    await db.execute(_CANDADO)
+    m = (
+        await db.execute(
+            text("""SELECT id, monto, fecha, fuente, contraparte, clase, direccion
+                    FROM finance.movimientos_correo
+                    WHERE id = :i AND (direccion = 'sale' OR clase = 'interna') AND NOT oculto
+                      AND duplicado_de IS NULL FOR UPDATE"""),
+            {"i": mid},
+        )
+    ).one_or_none()
+    if m is None:
+        raise HTTPException(404, "No encontré ese pago")
+    siempre = siempre and not cl.generico(m.contraparte)
+    propio = f"movcorreo:{mid}"  # único en la tabla: el mismo pago no se registra dos veces
+    ya = (await db.execute(select(Expense).where(Expense.legacy_id == propio))).scalar_one_or_none()
+    if ya and not (body.clase == "gasto" and body.registrar):
+        await db.delete(ya)
+    # Cambiar de opinión borra también la regla de esa cuenta; "siempre" pone la nueva
+    if not body.clase or siempre:
+        await db.execute(
+            text("""UPDATE finance.movimientos_correo
+                    SET direccion = CASE WHEN direccion = 'interno' THEN 'sale' ELSE direccion END,
+                        clase = NULL, sin_venta = NULL, sin_venta_por = NULL, sin_venta_siempre = false
+                    WHERE contraparte = :q AND clase IS NOT NULL
+                      AND (sin_venta_siempre OR clase = 'interna')"""),
+            {"q": m.contraparte},
+        )
+    await db.execute(
+        text("""UPDATE finance.movimientos_correo
+                SET clase = :c, sin_venta = :n, sin_venta_por = :p, sin_venta_siempre = :s,
+                    direccion = :d WHERE id = :i"""),
+        {
+            "c": body.clase or None,
+            "n": nota or None,
+            "p": user.email[:150] if body.clase else None,
+            "s": bool(body.clase and siempre),
+            "d": "interno" if body.clase == "interna" else "sale",
+            "i": mid,
+        },
+    )
+    if body.clase == "interna" and siempre:
+        await cl.propagar(db)
+    if body.clase == "gasto" and body.registrar:
+        g = ya or Expense(legacy_id=propio, created_by=user.email)
+        g.fecha, g.monto = m.fecha.date(), m.monto
+        g.categoria, g.tipo = nota[:60], "Operativo"
+        g.descripcion = m.contraparte
+        g.metodo_pago, g.banco_origen = "Transferencia", m.fuente
+        g.es_fijo = nota.lower() in ("arriendo", "nómina", "servicios")
+        db.add(g)
     await db.commit()
     return {"ok": True}

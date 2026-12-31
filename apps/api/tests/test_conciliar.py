@@ -95,3 +95,18 @@ def test_propuestas():
     p = proponer(mov(1, 9000, min=5), [venta(18000, metodo="Efectivo")])
     assert not p["confirmar"] and p["parte"]
     assert proponer(mov(1, 50000, "PEDRO EJEMPLO", min=5), [venta(70000)]) is None
+
+
+def test_varias_ventas_que_suman_se_proponen_juntas():
+    vs = [venta(35000, metodo="Efectivo"), venta(145000, min=1700), venta(9000, min=30)]
+    p = proponer(mov(1, 180000, min=5), vs)
+    assert set(p["ventas"]) == {str(vs[0].id), str(vs[1].id)}
+    assert p["confirmar"] and p["confianza"] == "alta" and p["falta"] == 0
+
+
+def test_dos_ventas_iguales_al_tiempo_no_son_muy_seguras():
+    v = venta(50000, "Sara Muestra", metodo="Efectivo")
+    pago = mov(1, 50000, "PEDRO EJEMPLO", min=10)
+    assert proponer(pago, [v])["confianza"] == "alta"
+    otra = venta(50000, "Luz Ejemplar", min=15, metodo="Efectivo")
+    assert proponer(pago, [v, otra])["confianza"] == "media"
