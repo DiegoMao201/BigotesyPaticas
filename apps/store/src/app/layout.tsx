@@ -26,6 +26,10 @@ const jakarta = Plus_Jakarta_Sans({
 // que no compita con la imagen principal (24-oct-2026)
 const mono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mono', display: 'swap', preload: false });
 
+// Tope para toda la web: sin esto las páginas fijas (/nosotros, /peluqueria, /contacto…) salían con
+// un año de caché y Cloudflare seguía mostrando la versión vieja días después de publicar.
+export const revalidate = 3600;
+
 export const metadata: Metadata = {
   metadataBase: new URL('https://bigotesypaticas.com'),
   title: {
