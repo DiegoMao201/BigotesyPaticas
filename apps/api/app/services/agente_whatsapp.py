@@ -29,8 +29,8 @@ import os
 import re
 import uuid
 from datetime import datetime, timedelta
-from difflib import SequenceMatcher
 from decimal import Decimal
+from difflib import SequenceMatcher
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select, text, update
@@ -935,7 +935,9 @@ def resumen_aceptado(previos) -> str | None:
         (
             x.texto
             for x in previos
-            if x.direccion == "out" and re.search(r"\btotal\b", x.texto or "", re.I) and montos(x.texto)
+            if x.direccion == "out"
+            and re.search(r"\btotal\b", x.texto or "", re.I)
+            and montos(x.texto)
         ),
         None,
     )
@@ -1837,7 +1839,13 @@ _PRECIO = re.compile(r"\$\s?\d[\d.]*|\b\d{1,3}\.\d{3}\b|\b\d{1,3} ?mil\b", re.I)
 def _contradice_a_diego(hecho: str) -> bool:
     if re.search(r"bañ|peluquer", hecho, re.I) and _PRECIO.search(hecho):
         return True
-    return bool(re.search(r"pedido m[ií]nimo|\b35(\.000| ?mil)\b.*(domicilio|despach)|(domicilio|despach).*\b35(\.000| ?mil)\b", hecho, re.I))
+    return bool(
+        re.search(
+            r"pedido m[ií]nimo|\b35(\.000| ?mil)\b.*(domicilio|despach)|(domicilio|despach).*\b35(\.000| ?mil)\b",
+            hecho,
+            re.I,
+        )
+    )
 
 
 async def _saber(db) -> list[dict]:
@@ -2615,8 +2623,14 @@ def solo_asiente(mensajes: list[dict]) -> bool:
         0 < len(palabras) <= 6
         and set(palabras) <= _ASIENTE
         and "?" not in dicho
-        and bool(re.search(r"te (lo |los |la |las )?(confirmo|escribo|aviso)|confirmarte", antes, re.I))
-        and not re.search(r"\?|\btotal\b|me confirm|confirmas|conf[ií]rma|si quieres|te separo|te aparto", antes, re.I)
+        and bool(
+            re.search(r"te (lo |los |la |las )?(confirmo|escribo|aviso)|confirmarte", antes, re.I)
+        )
+        and not re.search(
+            r"\?|\btotal\b|me confirm|confirmas|conf[ií]rma|si quieres|te separo|te aparto",
+            antes,
+            re.I,
+        )
     )
 
 
@@ -2735,7 +2749,8 @@ _FEO = re.compile(
     re.I,
 )
 _AMABLE = re.compile(
-    r"gracias|gusto|claro|tranquil|pena|hola|buen[oa]s|encant|no te preocupes|por favor|entiendo", re.I
+    r"gracias|gusto|claro|tranquil|pena|hola|buen[oa]s|encant|no te preocupes|por favor|entiendo",
+    re.I,
 )
 
 
@@ -2749,11 +2764,14 @@ def trato_feo(respuesta: str, mensajes: list[dict]) -> list[str]:
             "suena seca: agradécele o dile «claro que sí», y cuéntale qué es lo que le vas a confirmar"
         )
     pidio = _texto_de(mensajes[-8:], "user")
-    if re.search(r"\blink\b", respuesta, re.I) and re.search(r"\bnequi\b", pidio, re.I):
-        if not re.search(r"\blink\b|tarjeta|pse", pidio, re.I):
-            malos.append(
-                "el cliente ya dijo que paga por Nequi: dale el número de Nequi y pídele el comprobante, sin ofrecerle el link"
-            )
+    if (
+        re.search(r"\blink\b", respuesta, re.I)
+        and re.search(r"\bnequi\b", pidio, re.I)
+        and not re.search(r"\blink\b|tarjeta|pse", pidio, re.I)
+    ):
+        malos.append(
+            "el cliente ya dijo que paga por Nequi: dale el número de Nequi y pídele el comprobante, sin ofrecerle el link"
+        )
     previas = [
         x["text"]
         for m in mensajes[-8:]
@@ -2762,11 +2780,17 @@ def trato_feo(respuesta: str, mensajes: list[dict]) -> list[str]:
         if x.get("type") == "text" and not x["text"].startswith("[")
     ]
     # el resumen de un pedido sí se puede repetir: a veces hace falta para crearlo
-    if len(respuesta) > 25 and not re.search(r"\btotal\b", respuesta, re.I) and any(
-        SequenceMatcher(None, respuesta.lower(), p.lower(), autojunk=False).ratio() > 0.8
-        for p in previas
+    if (
+        len(respuesta) > 25
+        and not re.search(r"\btotal\b", respuesta, re.I)
+        and any(
+            SequenceMatcher(None, respuesta.lower(), p.lower(), autojunk=False).ratio() > 0.8
+            for p in previas
+        )
     ):
-        malos.append("repite casi igual lo que ya le habías dicho: contesta lo nuevo que escribió, con otras palabras")
+        malos.append(
+            "repite casi igual lo que ya le habías dicho: contesta lo nuevo que escribió, con otras palabras"
+        )
     return malos
 
 
@@ -2941,8 +2965,10 @@ async def responder(
             respuesta_txt = ""
             break
         llamadas = [b for b in r.content if b.type == "tool_use"]
-        if not llamadas and not reintento_vacio and not any(
-            b.type == "text" and b.text.strip() for b in r.content
+        if (
+            not llamadas
+            and not reintento_vacio
+            and not any(b.type == "text" and b.text.strip() for b in r.content)
         ):
             # A veces cierra el turno sin escribir nada (casi siempre después de pasar_a_diego) y el
             # cliente recibía "dame un momento". Se le pide el mensaje una vez (31-dic-2026).

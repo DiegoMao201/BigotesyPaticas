@@ -26,10 +26,11 @@ import uuid
 from datetime import datetime, timedelta
 from difflib import SequenceMatcher
 
+from sqlalchemy import select, text
+
 from app.db import AsyncSessionLocal
 from app.models.whatsapp import WaConversacion, WaMensaje, WaRegla
 from app.services import uso_ia
-from sqlalchemy import select, text
 
 log = logging.getLogger(__name__)
 
@@ -191,7 +192,8 @@ async def revisar_chat(conv_id: uuid.UUID, en_admin: uuid.UUID | None = None) ->
                         select(WaMensaje)
                         .where(
                             WaMensaje.conversacion_id == conv_id,
-                            WaMensaje.created_at > datetime.now().astimezone() - timedelta(hours=HORAS),
+                            WaMensaje.created_at
+                            > datetime.now().astimezone() - timedelta(hours=HORAS),
                             WaMensaje.tipo != "reaction",
                         )
                         .order_by(WaMensaje.created_at.desc())
@@ -494,7 +496,12 @@ async def revision_diaria(ahora: datetime | None = None) -> dict | None:
                         }
                     )
                     leccion = str(f.get("leccion") or "").strip()[:500]
-                    if leccion in ya or len(leccion) < 20 or len(lecciones) >= MAX_AL_DIA or freno(leccion, ""):
+                    if (
+                        leccion in ya
+                        or len(leccion) < 20
+                        or len(lecciones) >= MAX_AL_DIA
+                        or freno(leccion, "")
+                    ):
                         continue
                     if not (await ag.validar_regla(db, leccion))[0]:
                         continue
