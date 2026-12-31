@@ -45,3 +45,12 @@ export function useTemporada(): Temporada {
   useEffect(() => setTemporada(temporadaDe(new Date())), []);
   return temporada;
 }
+
+/**
+ * Año Nuevo: el saludo de portada ("¡Feliz Año 2027!"), hasta el 15 de enero de 2027
+ * inclusive, hora de Bogotá. Diego lo pidió el 31-dic-2026. Se apaga solo.
+ */
+export function esAnioNuevo(fecha: Date): boolean {
+  const dia = fecha.toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+  return dia >= '2026-12-31' && dia <= '2027-01-15';
+}

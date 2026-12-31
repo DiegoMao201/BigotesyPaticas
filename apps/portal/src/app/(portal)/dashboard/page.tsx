@@ -14,6 +14,7 @@ import { LoadingSpinner } from '@/components/ui/loading-spinner';
 
 import { SmartCards } from '@/components/portal/SmartCards';
 import { Logo } from '@/components/brand/Logo';
+import { BannerAnioNuevo } from '@/components/brand/BannerAnioNuevo';
 import { CabeceraTienda } from '@/components/shop/CabeceraTienda';
 import { especieUnica } from '@/components/shop/vendidos';
 import { ServiceStatusBanner } from '@/components/portal/ServiceStatusBanner';
@@ -121,6 +122,8 @@ export default function DashboardPage() {
         </Link>
         </div>
       </motion.div>
+
+      <BannerAnioNuevo />
 
       {/* ── Selector de mascotas ───────────────────────────────────────── */}
       {petsData && petsData.length > 0 && (

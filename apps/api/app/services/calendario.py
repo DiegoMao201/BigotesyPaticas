@@ -68,6 +68,10 @@ def festivos(y: int) -> dict[date, str]:
     return dict(sorted(out.items()))
 
 
+# Días que se abre pero se cierra antes: fecha → hora de cierre (Bogotá).
+CIERRE_TEMPRANO = {date(2026, 12, 31): 13}
+
+
 async def cerrados_por_diego(db) -> dict[date, str]:
     """Los días que Diego marcó cerrados en el admin: [{"fecha": "2026-12-24", "motivo": "…"}]."""
     fila = (
