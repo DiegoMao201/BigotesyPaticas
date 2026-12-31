@@ -262,6 +262,7 @@ async def login(
         bloqueo_cedula,
         frenar_ip,
         paso_seguro,
+        reabrir_revisor,
         sumar_fallo,
         telefono_no_coincide,
     )
@@ -279,6 +280,8 @@ async def login(
 
     is_new = False
 
+    if customer:
+        reabrir_revisor(customer)
     if customer and (customer.extra or {}).get("eliminacion"):
         raise HTTPException(
             status_code=403,

@@ -36,6 +36,7 @@ import secrets
 import time
 import uuid
 from collections import defaultdict, deque
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
@@ -55,6 +56,22 @@ REVISORES = {
     d.strip() for d in os.getenv("PORTAL_REVISOR_DOCS", "1000000001").split(",") if d.strip()
 }
 _CORREO = re.compile(r"^[^@\s]+@[^@\s]+\.[a-z]{2,}$", re.I)
+
+
+def reabrir_revisor(c: Customer) -> None:
+    """Apple y Google prueban "Eliminar mi cuenta" con la cuenta de revisión. Se cierra igual
+    que cualquiera, pero a los 15 minutos vuelve a servir: si no, el siguiente revisor no
+    podría entrar y rechazarían la app. Solo aplica a las cédulas de prueba."""
+    if c.document_id not in REVISORES:
+        return
+    extra = copy.deepcopy(c.extra or {})
+    extra.pop("acceso_fallos", None)
+    cierre = (extra.get("eliminacion") or {}).get("solicitada_en")
+    if cierre and datetime.now(UTC) - datetime.fromisoformat(cierre) >= timedelta(minutes=15):
+        for k in ("eliminacion", "apple_sub", "google_sub"):
+            extra.pop(k, None)
+    if extra != (c.extra or {}):
+        c.extra = extra
 
 
 # ── topes ──────────────────────────────────────────────────────────────
