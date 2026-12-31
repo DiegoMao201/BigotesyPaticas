@@ -118,10 +118,10 @@ export default async function HomePage() {
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 md:gap-6">
             {/* Destacados = lo que hay para llevar hoy; lo agotado no se exhibe (27-dic-2026) */}
             {destacados.map((p) => (
+              <div key={p.id} className="group relative h-full transition-transform duration-300 hover:-translate-y-2">
               <Link
-                key={p.id}
                 href={`/producto/${p.slug}`}
-                className="group rounded-3xl overflow-hidden border border-border bg-card transition-all hover:shadow-warm hover:-translate-y-2 duration-300"
+                className="block h-full rounded-3xl overflow-hidden border border-border bg-card transition-shadow duration-300 group-hover:shadow-warm"
               >
                 <div className="aspect-square bg-white flex items-center justify-center overflow-hidden relative p-3">
                   {p.primary_image_url ? (
@@ -140,10 +140,6 @@ export default async function HomePage() {
                       Sin stock
                     </div>
                   )}
-                  <FavoritoBoton
-                    producto={{ id: p.id, slug: p.slug, name: p.name, price: Number(p.price) || 0, image: p.primary_image_url }}
-                    className="absolute right-2 top-2"
-                  />
                   <div className="absolute inset-x-3 bottom-3 hidden md:flex translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-300 items-center justify-center rounded-full bg-[#0d4a45]/90 py-2 backdrop-blur-sm">
                     <span className="text-white font-semibold text-sm">Ver producto</span>
                   </div>
@@ -162,6 +158,11 @@ export default async function HomePage() {
                   </div>
                 </div>
               </Link>
+                <FavoritoBoton
+                  producto={{ id: p.id, slug: p.slug, name: p.name, price: Number(p.price) || 0, image: p.primary_image_url }}
+                  className="absolute right-2 top-2"
+                />
+              </div>
             ))}
           </div>
         </section>

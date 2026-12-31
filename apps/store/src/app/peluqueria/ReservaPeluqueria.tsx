@@ -5,7 +5,7 @@
  * en un cliente… no poner esa camisa de fuerza de que se logueen". Usa la misma
  * disponibilidad y el mismo flujo de citas del portal (API /v1/public/grooming).
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckCircle2, Loader2, ShieldCheck, MapPin, AlarmClock, MessageCircle, Store } from 'lucide-react';
 import { trackEvent, huellaGoogle, recordarGclid } from '@/lib/analytics';
 import { BUSINESS_INFO } from '@/lib/business-info';
@@ -37,8 +37,10 @@ function horaLlegada(t: string) {
 const DIRECCION = `${BUSINESS_INFO.address.streetAddress}, ${BUSINESS_INFO.address.addressLocality}`;
 
 export function ReservaPeluqueria() {
-  // 14 días hábiles hacia adelante (domingo cerrado)
-  const dias = useMemo(() => {
+  // 14 días hábiles hacia adelante (domingo cerrado). Se calculan ya en el navegador: la página
+  // queda guardada en caché y traía los días de cuando se generó, no los de hoy.
+  const [dias, setDias] = useState<Date[]>([]);
+  useEffect(() => {
     const out: Date[] = [];
     const d = new Date();
     d.setHours(0, 0, 0, 0);
@@ -46,7 +48,7 @@ export function ReservaPeluqueria() {
       if (d.getDay() !== 0) out.push(new Date(d));
       d.setDate(d.getDate() + 1);
     }
-    return out;
+    setDias(out);
   }, []);
 
   const [dia, setDia] = useState<string>('');
@@ -201,7 +203,7 @@ export function ReservaPeluqueria() {
       {/* 2. Día */}
       <div>
         <p className="text-sm font-bold text-[#0d4a45] mb-2">2. Elige el día</p>
-        <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+        <div className="-mx-1 flex min-h-[86px] gap-2 overflow-x-auto px-1 pb-1">
           {dias.map((d) => {
             const iso = isoLocal(d);
             const activo = dia === iso;

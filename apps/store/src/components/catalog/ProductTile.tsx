@@ -22,11 +22,12 @@ export function ProductTile({ p }: { p: Product }) {
       : null;
 
   return (
+    <div className="group relative h-full">
     <Link
       href={`/producto/${p.slug}`}
-      className="group block relative bg-white rounded-2xl overflow-hidden
-                 border border-gray-100 hover:border-[#187f77]/40
-                 hover:shadow-lg hover:shadow-black/5
+      className="block h-full relative bg-white rounded-2xl overflow-hidden
+                 border border-gray-100 group-hover:border-[#187f77]/40
+                 group-hover:shadow-lg group-hover:shadow-black/5
                  transition-all duration-200"
     >
       {/* Imagen */}
@@ -71,11 +72,6 @@ export function ProductTile({ p }: { p: Product }) {
             </span>
           </div>
         )}
-
-        <FavoritoBoton
-          producto={{ id: p.id, slug: p.slug, name: p.name, price: Number(p.price) || 0, image: p.primary_image_url }}
-          className="absolute bottom-1.5 right-1.5"
-        />
       </div>
 
       {/* Info compacta */}
@@ -144,5 +140,14 @@ export function ProductTile({ p }: { p: Product }) {
           </button>
         )}
       </div>
-    </Link>  );
+    </Link>
+      {/* Fuera del enlace: si tocan antes de que la página despierte, no abre la ficha. */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 aspect-square">
+        <FavoritoBoton
+          producto={{ id: p.id, slug: p.slug, name: p.name, price: Number(p.price) || 0, image: p.primary_image_url }}
+          className="pointer-events-auto absolute bottom-1.5 right-1.5"
+        />
+      </div>
+    </div>
+  );
 }

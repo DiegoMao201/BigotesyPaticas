@@ -16,10 +16,7 @@ export function FavoritoBoton({ producto, conTexto = false, className }: { produ
   const guardar = useFavoritos((s) => s.guardar);
   const quitar = useFavoritos((s) => s.quitar);
 
-  function alternar(e: React.MouseEvent) {
-    // En las tarjetas vive dentro del enlace a la ficha.
-    e.preventDefault();
-    e.stopPropagation();
+  function alternar() {
     if (guardado) {
       quitar(producto.id);
       toast('Quitado de tus favoritos', { duration: 4000, action: { label: 'Deshacer', onClick: () => guardar(producto) } });
