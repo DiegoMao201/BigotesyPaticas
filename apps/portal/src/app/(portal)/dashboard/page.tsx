@@ -13,7 +13,6 @@ import { formatCOP, formatRelativeDate, getSpeciesEmoji } from '@/lib/utils';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 
 import { LoDeSiempre } from '@/components/portal/LoDeSiempre';
-import { PreguntaDonBigotes } from '@/components/portal/PreguntaDonBigotes';
 import { MarcasPremium } from '@/components/shop/MarcasPremium';
 import { SmartCards } from '@/components/portal/SmartCards';
 import { Logo } from '@/components/brand/Logo';
@@ -189,9 +188,8 @@ export default function DashboardPage() {
         </motion.div>
       )}
 
-      {/* ── Lo primero es pedir, después preguntar (1-ene-2027) ────────── */}
+      {/* ── Lo primero es pedir (1-ene-2027) ────────── */}
       <LoDeSiempre />
-      <PreguntaDonBigotes pet={activePet} />
 
       {/* ── Sin mascotas → CTA ────────────────────────────────────────── */}
       {petsData?.length === 0 && (

@@ -1,4 +1,4 @@
-/** Las categorías de la tienda, con su nombre para la gente y su dibujo (1-ene-2027). */
+/** Las categorías de la tienda, con su nombre para la gente y su foto (1-ene-2027). */
 export const NOMBRE_CATEGORIA: Record<string, string> = {
   'alimento-seco': 'Concentrado',
   'alimento-humedo': 'Comida húmeda',
@@ -12,10 +12,10 @@ export const NOMBRE_CATEGORIA: Record<string, string> = {
   'otras-mascotas': 'Otras mascotas',
 };
 
-/** Dibujos propios: una foto de producto hacía creer que la categoría era esa marca. */
+/** Fotos de estudio propias: una foto de producto hacía creer que la categoría era esa marca. */
 export function dibujo(slug: string, petType?: string | null) {
   const quien = slug !== 'otras-mascotas' && (petType === 'dog' || petType === 'cat') ? petType : 'both';
-  return `/categorias-dibujos/${slug}-${quien}.webp`;
+  return `/categorias-dibujos/${slug}-${quien}.webp?v=2`;
 }
 
 export const paraEspecie = (petType?: string | null) =>

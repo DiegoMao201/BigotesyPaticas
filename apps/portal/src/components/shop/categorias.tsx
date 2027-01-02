@@ -19,10 +19,10 @@ const ORDEN = Object.keys(NOMBRE_CATEGORIA);
 
 export interface Categoria { slug: string; count: number }
 
-/** El dibujo propio de cada categoría: con perrito, con gatica o con los dos. */
+/** La foto propia de cada categoría (estudio, ~/Aplicaciones IA/dibujo/categorias2): con perrito, con gatica o con los dos. */
 export function dibujo(slug: string, petType: string | null) {
   const quien = slug !== 'otras-mascotas' && (petType === 'dog' || petType === 'cat') ? petType : 'both';
-  return `/tienda/categorias/${slug}-${quien}.webp`;
+  return `/tienda/categorias/${slug}-${quien}.webp?v=2`;
 }
 
 /** Solo las que conocemos, siempre en el mismo orden. */
@@ -48,7 +48,7 @@ export const FICHA = 'flex w-full flex-col overflow-hidden rounded-2xl bg-white 
 export function CaraCategoria({ src, nombre }: { src: string; nombre: string }) {
   return (
     <>
-      {/* 1-ene-2027 (Diego): dibujo y no foto de producto, que hacía creer que la categoría era esa marca. */}
+      {/* 1-ene-2027 (Diego): foto propia y no de producto, que hacía creer que la categoría era esa marca. */}
       <span className="relative block aspect-square w-full bg-gray-100"><Image src={src} alt="" fill sizes="(min-width: 640px) 240px, 33vw" className="object-cover" /></span>
       <span className="flex min-h-[2.9em] items-center justify-center px-1.5 py-1 text-[12.5px] font-semibold leading-tight text-foreground">{nombre}</span>
     </>

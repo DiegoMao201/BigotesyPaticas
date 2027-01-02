@@ -13,7 +13,7 @@ from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, Upload
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from slugify import slugify
-from sqlalchemy import and_, case, false, func, or_, select, update
+from sqlalchemy import and_, case, func, or_, select, update
 
 from app.deps import DBSession, es_equipo, marcar_costos, require_permission
 from app.models.catalog import Brand, Category, Product, ProductBarcode, ProductReview
@@ -159,6 +159,41 @@ def _para_especie(pet_type: str):
     return or_(Product.pet_type == pet_type, Product.pet_type == "both")
 
 
+DIETA = "alimento-medicado"
+#: En el nombre, lo que delata una lata o un sobre: la palabra, las onzas o menos de 400 gramos.
+HUMEDO = (
+    r"(^|[^a-z])(latas?|sobres?|pouch|pat[eé]|mousse|disugual|oz)([^a-z]|$)"
+    r"|(^|[^0-9.,])[1-3]?[0-9]{1,2} ?gr?([^a-z]|$)"
+)
+
+
+def _dieta_tambien_en():
+    """La otra categoría de una dieta veterinaria: concentrado, comida húmeda o snacks.
+
+    1-ene-2027 (Diego): "cuando alguien pique en concentrado debemos mostrar todos los
+    concentrados, no esconderlos bajo dieta veterinaria: eso reduce el portafolio muchísimo".
+    """
+    return case(
+        (Product.name.op("~*")("churu"), "snacks"),
+        (Product.name.op("~*")(HUMEDO), "alimento-humedo"),
+        else_="alimento-seco",
+    )
+
+
+def _en_categoria(slug: str):
+    """Lo de esa categoría más las dietas veterinarias que también son de ahí."""
+    slug = slug.lower()
+
+    def de(s: str):
+        return Product.category_id.in_(
+            select(Category.id).where(func.lower(Category.slug) == s, Category.deleted_at.is_(None))
+        )
+
+    if slug not in ("alimento-seco", "alimento-humedo", "snacks"):
+        return de(slug)
+    return or_(de(slug), and_(de(DIETA), _dieta_tambien_en() == slug))
+
+
 @router.get("", response_model=ProductListResponse)
 async def list_products(
     db: DBSession,
@@ -187,14 +222,7 @@ async def list_products(
     if category_id:
         conds.append(Product.category_id == category_id)
     if category_slug:
-        cat = (
-            await db.execute(
-                select(Category)
-                .where(func.lower(Category.slug) == category_slug.lower())
-                .where(Category.deleted_at.is_(None))
-            )
-        ).scalar_one_or_none()
-        conds.append(Product.category_id == cat.id if cat else false())
+        conds.append(_en_categoria(category_slug))
     if species:
         # 1-ene-2027: por pet_type, como el resto del catálogo. attributes.species faltaba en
         # 121 productos publicados, que no salían ni en Perros ni en Gatos.
@@ -306,7 +334,7 @@ def _por_ventas(stmt):
 async def catalog_categories(db: DBSession, pet_type: str | None = None):
     """Categorías con existencias, cuántos productos tienen y la foto del más vendido."""
     stmt = (
-        select(Category.slug, Product.primary_image_url)
+        select(Category.slug, _dieta_tambien_en(), Product.primary_image_url)
         .select_from(Product)
         .join(Category, Category.id == Product.category_id)
         .where(
@@ -318,10 +346,11 @@ async def catalog_categories(db: DBSession, pet_type: str | None = None):
     if pet_type:
         stmt = stmt.where(_para_especie(pet_type))
     salida: dict[str, dict] = {}
-    for slug, foto in (await db.execute(_por_ventas(stmt))).all():
-        c = salida.setdefault(slug, {"slug": slug, "count": 0, "image_url": None})
-        c["count"] += 1
-        c["image_url"] = c["image_url"] or foto
+    for propia, dieta, foto in (await db.execute(_por_ventas(stmt))).all():
+        for slug in (propia, dieta) if propia == DIETA else (propia,):
+            c = salida.setdefault(slug, {"slug": slug, "count": 0, "image_url": None})
+            c["count"] += 1
+            c["image_url"] = c["image_url"] or foto
     return list(salida.values())
 
 
@@ -371,11 +400,7 @@ async def catalog_brands(
     if pet_type:
         stmt = stmt.where(_para_especie(pet_type))
     if category_slug:
-        stmt = stmt.where(
-            Product.category_id.in_(
-                select(Category.id).where(func.lower(Category.slug) == category_slug.lower())
-            )
-        )
+        stmt = stmt.where(_en_categoria(category_slug))
     if in_stock:
         stmt = stmt.where(Product.id.in_(_CON_EXISTENCIAS))
     marcas: dict[str, dict] = {}
@@ -405,12 +430,12 @@ def contar_facetas(filas, elegidos: dict[str, list[str]]) -> dict:
     """
     salida: dict[str, dict] = {k: {} for k in elegidos}
     nombres: dict[str, str] = {}
-    for categoria, etapa, talla, especie, slug, nombre in filas:
+    for categoria, dieta, etapa, talla, especie, slug, nombre in filas:
         if not slug or slug == "varios":
             slug, nombre = SIN_MARCA
         nombres[slug] = nombre
         valores = {
-            "categories": {categoria.lower()} if categoria else set(),
+            "categories": {categoria, dieta if categoria == DIETA else None} - {None},
             "life_stages": {etapa} - {None, "all"},
             "size_ranges": {talla} - {None, "all"},
             "brands": {slug} - {SERVICIO},
@@ -487,11 +512,7 @@ async def catalog_products(
     base = stmt
     if category_slug:
         # Una categoría que no existe no muestra nada: antes mostraba TODO el catálogo.
-        stmt = stmt.where(
-            Product.category_id.in_(
-                select(Category.id).where(func.lower(Category.slug) == category_slug.lower())
-            )
-        )
+        stmt = stmt.where(_en_categoria(category_slug))
     if elegidos["life_stages"]:
         stmt = stmt.where(Product.life_stage.in_(elegidos["life_stages"]))
     if elegidos["size_ranges"]:
@@ -554,7 +575,8 @@ async def catalog_products(
         filas = (
             await db.execute(
                 base.with_only_columns(
-                    Category.slug,
+                    func.lower(Category.slug),
+                    _dieta_tambien_en(),
                     Product.life_stage,
                     Product.size_range,
                     Product.pet_type,
