@@ -57,7 +57,9 @@ export default async function LandingPage({ params }: Props) {
         .catalogFiltered({ brand: marca, in_stock: true, page_size: 12 })
         .then((r) => ({ items: r.items, total: r.total, page: r.page, per_page: r.page_size }))
     : landing.category_slug
-      ? await storeApi.list({ category_slug: landing.category_slug, per_page: 8 })
+      ? await storeApi
+          .catalogFiltered({ ...({ perros: { pet_type: 'dog' }, gatos: { pet_type: 'cat' }, todos: {} }[landing.category_slug] ?? { category_slug: landing.category_slug }), in_stock: true, sort: 'popular', page_size: 8 })
+          .then((r) => ({ items: r.items, total: r.total, page: r.page, per_page: r.page_size }))
       : { items: [], total: 0, page: 1, per_page: 8 };
 
   const pageUrl = `https://bigotesypaticas.com/landing/${landing.slug}`;

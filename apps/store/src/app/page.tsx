@@ -13,6 +13,8 @@ import { storeApi } from '@/lib/api';
 import { formatCurrency } from '@/lib/utils';
 import { HeroSection } from '@/components/HeroSection';
 import { VitrinaCategorias } from '@/components/home/VitrinaCategorias';
+import { FichasCategoria } from '@/components/catalog/Guia';
+import { dibujo, NOMBRE_CATEGORIA } from '@/lib/categorias';
 import { PortalCTA } from '@/components/PortalCTA';
 import { PremiosInicio } from '@/components/home/PremiosInicio';
 import { CommunityCTA } from '@/components/CommunityCTA';
@@ -25,7 +27,7 @@ import { FollowUsSection } from '@/components/social/SocialLinks';
 // Vitrina de categorías: cada una con su animal, su color y datos reales (conteo,
 // productos y marcas que de verdad hay). Ver components/home/VitrinaCategorias.tsx.
 const CATEGORIES = [
-  { slug: 'perros',       name: 'Perros', bajada: 'Concentrado, antipulgas, snacks y accesorios', animal: '/vitrina/perro.webp',  fondo: 'from-amber-400 via-orange-500 to-orange-600', grande: true,  q: { species: 'perro' }, fotosQ: { species: 'perro', category_slug: 'alimento-seco' } },
+  { slug: 'perros',       name: 'Perros', bajada: 'Concentrado, antipulgas, snacks y accesorios', animal: '/vitrina/perro.webp',  fondo: 'from-amber-400 via-orange-500 to-orange-600', grande: true,  q: { species: 'perro' } },
   { slug: 'gatos',        name: 'Gatos',  bajada: 'Concentrado, arena, sachets y snacks',          animal: '/vitrina/gato.webp',   fondo: 'from-teal-400 via-teal-600 to-teal-800',     grande: true,  q: { species: 'gato' },  fotosQ: { species: 'gato', category_slug: 'alimento-seco' } },
   { slug: 'medicamentos', name: 'Salud',  bajada: 'Antipulgas, desparasitantes y medicamentos veterinarios', animal: '/vitrina/salud.webp', fondo: 'from-sky-400 via-blue-500 to-indigo-600', grande: false, q: { category_slug: 'medicamentos' } },
   { slug: 'snacks',       name: 'Snacks', bajada: 'Premios, sachets y caldos para consentir',     animal: '/vitrina/snacks.webp', fondo: 'from-rose-400 via-pink-500 to-fuchsia-600',  grande: false, altoMovil: 'h-[56%]', q: { category_slug: 'snacks' } },
@@ -61,11 +63,6 @@ export default async function HomePage() {
     storeApi.foundAnimals(),
     ...CATEGORIES.map((c) => storeApi.list({ ...c.q, per_page: 60 })),
   ]);
-  // Perros y gatos se cuentan por especie, pero el abanico muestra concentrado
-  // (si no, salían cajas de antibiótico encabezando "Perros").
-  const fotosEspecie = await Promise.all(
-    CATEGORIES.map((c) => ('fotosQ' in c ? storeApi.list({ ...c.fotosQ, per_page: 24 }) : null)),
-  );
   // "Listos para llevar" solo muestra lo que hay en estante (en número par para
   // que la rejilla de 2 columnas no quede coja); si hubiera menos de 4, se
   // completa con el resto para no dejar la sección vacía.
@@ -76,10 +73,6 @@ export default async function HomePage() {
   const vitrina = CATEGORIES.map((c, i) => ({
     ...c,
     total: porCategoria[i]?.total ?? 0,
-    fotos: ((fotosEspecie[i] ?? porCategoria[i])?.items ?? [])
-      .filter((p) => p.primary_image_url && p.in_stock)
-      .slice(0, 3)
-      .map((p) => ({ src: p.primary_image_url as string, alt: p.name })),
     marcas: Array.from(new Set((porCategoria[i]?.items ?? [])
       .map((p) => p.brand?.name?.trim())
       .filter((m): m is string => !!m && m.toLowerCase() !== 'varios'))).slice(0, 12),
@@ -181,6 +174,11 @@ export default async function HomePage() {
           </div>
         </div>
         <VitrinaCategorias categorias={vitrina.map(({ q: _q, ...c }) => c)} />
+        <h3 className="mb-4 mt-12 font-display text-2xl font-extrabold">¿Qué estás buscando?</h3>
+        <FichasCategoria
+          rejilla
+          fichas={Object.entries(NOMBRE_CATEGORIA).map(([c, nombre]) => ({ clave: c, nombre, imagen: dibujo(c), href: `/categorias/${c === 'higiene-y-cuidado' ? 'higiene' : c}` }))}
+        />
       </section>
 
       {/* PORTAL CTA */}

@@ -1,270 +1,93 @@
 'use client';
 
-import { useState, useMemo, useCallback } from 'react';
-import { useRouter, usePathname, useSearchParams } from 'next/navigation';
-import Link from 'next/link';
+import { useState, useTransition } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { ChevronDown } from 'lucide-react';
+import { toast } from 'sonner';
 import type { Product } from '@/lib/api';
 import { ProductTile } from '@/components/catalog/ProductTile';
-
-export interface FilterChip {
-  label: string;
-  keyword: string;
-  /** Si se define, el chip filtra server-side via ?sub_cat=slug en lugar de client-side */
-  categorySlug?: string;
-}
 
 interface CatalogGridProps {
   initialItems: Product[];
   totalCount: number;
-  /** URLSearchParams string para cargar más páginas, ej: "species=perro&is_published=true" */
+  /** Los MISMOS filtros con que el servidor armó la primera página (1-ene-2027): "cargar más"
+      pedía sin especie ni marca y en Perros iba mezclando productos de gato. */
   apiQuery: string;
-  filterChips?: FilterChip[];
-  slug: string;
-  /** pet_type activo de la página (dog/cat) para filtros de chips client-side */
-  petType?: string;
+  orden: string;
 }
-
-type SortKey = 'relevance' | 'price_asc' | 'price_desc';
 
 const PER_PAGE = 40;
 
-export function CatalogGrid({ initialItems, totalCount, apiQuery, filterChips = [], slug, petType }: CatalogGridProps) {
+export function CatalogGrid({ initialItems, totalCount, apiQuery, orden }: CatalogGridProps) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-
   const [items, setItems] = useState<Product[]>(initialItems);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
-  const [activeFilter, setActiveFilter] = useState('');
-  const [sort, setSort] = useState<SortKey>('relevance');
+  const [cambiando, cambiar] = useTransition();
+  const hayMas = page * PER_PAGE < totalCount;
 
-  // Estado client-side para chips de categoría (fetch instantáneo, sin server re-render)
-  const [activeSubCat, setActiveSubCat] = useState(searchParams.get('sub_cat') ?? '');
-  const [chipItems, setChipItems] = useState<Product[] | null>(null);
-  const [chipTotal, setChipTotal] = useState<number | null>(null);
-  const [chipLoading, setChipLoading] = useState(false);
-
-  const effectiveItems = chipItems ?? items;
-  const effectiveTotal = chipTotal ?? totalCount;
-  const hasMore = effectiveItems.length < effectiveTotal && !chipLoading;
-
-  const loadMore = useCallback(async () => {
+  async function cargarMas() {
     setLoading(true);
     try {
-      const nextPage = page + 1;
-      let query: string;
-      if (activeSubCat) {
-        const qs = new URLSearchParams({ is_published: 'true', page_size: String(PER_PAGE), page: String(nextPage) });
-        qs.set('category_slug', activeSubCat);
-        if (petType) qs.set('pet_type', petType);
-        query = qs.toString();
-      } else {
-        query = `${apiQuery}&per_page=${PER_PAGE}&page=${nextPage}`;
-      }
-      const res = await fetch(`/api/v1/products?${query}`);
-      if (!res.ok) throw new Error('fetch error');
-      const data = await res.json();
-      const newItems: Product[] = data.items ?? [];
-      if (activeSubCat) {
-        setChipItems((prev) => {
-          const existingIds = new Set((prev ?? []).map((p) => p.id));
-          return [...(prev ?? []), ...newItems.filter((p) => !existingIds.has(p.id))];
-        });
-      } else {
-        setItems((prev) => {
-          const existingIds = new Set(prev.map((p) => p.id));
-          return [...prev, ...newItems.filter((p: Product) => !existingIds.has(p.id))];
-        });
-      }
-      setPage(nextPage);
+      const res = await fetch(`/api/v1/products/catalog?${apiQuery}&facets=false&page_size=${PER_PAGE}&page=${page + 1}`);
+      if (!res.ok) throw new Error(String(res.status));
+      const nuevos = ((await res.json()).items ?? []) as Product[];
+      setItems((prev) => {
+        const ya = new Set(prev.map((p) => p.id));
+        return [...prev, ...nuevos.filter((p) => !ya.has(p.id))];
+      });
+      setPage(page + 1);
     } catch {
-      /* silencioso */
+      toast.error('No pudimos cargar más productos. Intenta otra vez.');
     } finally {
       setLoading(false);
     }
-  }, [page, apiQuery, activeSubCat, petType]);
-
-  const displayed = useMemo(() => {
-    let result = [...effectiveItems];
-
-    // Solo filtro client-side para chips SIN categorySlug (keyword puro)
-    if (activeFilter && !activeSubCat) {
-      const kw = activeFilter.toLowerCase();
-      result = result.filter(
-        (p) =>
-          p.name.toLowerCase().includes(kw) ||
-          p.category?.name.toLowerCase().includes(kw) ||
-          p.tags?.some((t) => t.toLowerCase().includes(kw))
-      );
-    }
-
-    if (sort === 'price_asc') result.sort((a, b) => Number(a.price) - Number(b.price));
-    if (sort === 'price_desc') result.sort((a, b) => Number(b.price) - Number(a.price));
-
-    return result;
-  }, [effectiveItems, activeFilter, activeSubCat, sort]);
-
-  const allChips: FilterChip[] = [{ label: 'Todos', keyword: '', categorySlug: '' }, ...filterChips];
-
-  async function handleChipClick(chip: FilterChip) {
-    if (chip.categorySlug !== undefined) {
-      // "Todos" — limpiar estado y volver al URL limpio
-      if (!chip.categorySlug) {
-        setActiveSubCat('');
-        setChipItems(null);
-        setChipTotal(null);
-        setPage(1);
-        // Si la página actual tenía sub_cat en URL (cargó filtrado desde servidor),
-        // navegar para restablecer los items del servidor
-        if (searchParams.get('sub_cat')) {
-          router.push(pathname, { scroll: false });
-        }
-        return;
-      }
-
-      // Chip de categoría: fetch client-side INSTANTÁNEO
-      setActiveSubCat(chip.categorySlug);
-      setChipItems([]);   // mostrar vacío mientras carga
-      setChipTotal(null);
-      setChipLoading(true);
-      setPage(1);
-
-      // Actualizar URL silenciosamente (sin re-render del servidor)
-      const newUrl = `${pathname}?sub_cat=${chip.categorySlug}`;
-      window.history.pushState(null, '', newUrl);
-
-      try {
-        const qs = new URLSearchParams({ is_published: 'true', page_size: String(PER_PAGE) });
-        qs.set('category_slug', chip.categorySlug);
-        if (petType) qs.set('pet_type', petType);
-        const res = await fetch(`/api/v1/products?${qs.toString()}`);
-        if (!res.ok) throw new Error('fetch error');
-        const data = await res.json();
-        setChipItems(data.items ?? []);
-        setChipTotal(data.total ?? 0);
-      } catch {
-        // Fallback a navegación server-side si falla el fetch
-        router.push(newUrl, { scroll: false });
-      } finally {
-        setChipLoading(false);
-      }
-    } else {
-      // Client-side: filtro de texto local (para chips sin categorySlug)
-      setActiveFilter(chip.keyword);
-    }
   }
 
-  function isChipActive(chip: FilterChip): boolean {
-    if (chip.categorySlug !== undefined) {
-      return activeSubCat === chip.categorySlug;
-    }
-    return activeFilter === chip.keyword;
+  function ordenar(v: string) {
+    const qs = new URLSearchParams(searchParams.toString());
+    if (v === 'popular') qs.delete('orden');
+    else qs.set('orden', v);
+    cambiar(() => router.push(`${pathname}${qs.size ? `?${qs}` : ''}`, { scroll: false }));
   }
 
   return (
-    <div>
-      {/* ── Barra sticky de filtros ── */}
-      <div className="sticky top-16 z-30 bg-white/95 backdrop-blur py-2.5 -mx-4 px-4 border-b border-gray-100 mb-4 md:mb-6">
-        <div className="flex gap-2 overflow-x-auto scrollbar-hide items-center">
-          {allChips.map((chip) => (
-            <button
-              key={chip.label}
-              onClick={() => handleChipClick(chip)}
-              className={`flex-shrink-0 px-4 py-2 md:px-3.5 md:py-1.5 rounded-full text-sm md:text-xs font-semibold transition-all ${
-                isChipActive(chip)
-                  ? 'bg-[#187f77] text-white shadow-sm'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-              }`}
-            >
-              {chip.label}
-            </button>
-          ))}
-
-          {/* Sort */}
-          <div className="ml-auto flex-shrink-0 relative">
-            <select
-              value={sort}
-              onChange={(e) => setSort(e.target.value as SortKey)}
-              className="appearance-none pl-3 pr-7 py-2 md:py-1.5 rounded-full text-sm md:text-xs font-semibold
-                         bg-gray-100 text-gray-600 border-0 cursor-pointer focus:outline-none"
-            >
-              <option value="relevance">Relevancia</option>
-              <option value="price_asc">Precio ↑</option>
-              <option value="price_desc">Precio ↓</option>
-            </select>
-            <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3 h-3 text-gray-400 pointer-events-none" />
-          </div>
-        </div>
+    <div aria-busy={cambiando} className={`transition-opacity duration-150 ${cambiando ? 'opacity-50' : ''}`}>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <p className="text-sm font-semibold text-gray-900 tabular-nums">{totalCount} {totalCount === 1 ? 'producto' : 'productos'}</p>
+        <label className="relative shrink-0">
+          <span className="sr-only">Ordenar</span>
+          <select
+            value={orden}
+            onChange={(e) => ordenar(e.target.value)}
+            className="h-10 appearance-none rounded-full border border-gray-200 bg-white pl-4 pr-9 text-base font-semibold text-gray-700 focus:outline-none focus:ring-2 focus:ring-brand-600 md:text-sm"
+          >
+            <option value="popular">Más vendidos</option>
+            <option value="price_asc">Menor precio</option>
+            <option value="price_desc">Mayor precio</option>
+            <option value="newest">Nuevos</option>
+          </select>
+          <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
+        </label>
       </div>
 
-      {/* Contador cuando filtro client-side activo (solo para chips sin categorySlug) */}
-      {activeFilter && !activeSubCat && (
-        <p className="text-xs text-gray-500 mb-4">
-          {displayed.length} resultado{displayed.length !== 1 ? 's' : ''} para &ldquo;
-          {allChips.find((c) => c.keyword === activeFilter)?.label}&rdquo;
-        </p>
-      )}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 xl:grid-cols-5">
+        {items.map((p) => <ProductTile key={p.id} p={p} />)}
+      </div>
 
-      {/* Skeleton de carga para chips de categoría */}
-      {chipLoading && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 mb-4">
-          {Array.from({ length: 12 }).map((_, i) => (
-            <div key={i} className="bg-white rounded-2xl border border-gray-100 overflow-hidden animate-pulse">
-              <div className="aspect-square bg-gray-100" />
-              <div className="p-2.5 space-y-1.5">
-                <div className="h-2 bg-gray-100 rounded w-2/3" />
-                <div className="h-3 bg-gray-100 rounded" />
-                <div className="h-3 bg-gray-100 rounded w-4/5" />
-                <div className="h-4 bg-gray-100 rounded w-1/2 mt-1" />
-              </div>
-            </div>
-          ))}
+      {hayMas && (
+        <div className="mt-10 flex flex-col items-center gap-2">
+          <p className="text-xs text-gray-600">Mostrando {items.length} de {totalCount} productos</p>
+          <button
+            onClick={cargarMas}
+            disabled={loading}
+            className="rounded-full border-2 border-[#187f77]/30 px-8 py-3 text-sm font-semibold text-[#187f77] transition-colors duration-200 hover:border-[#187f77] hover:bg-[#187f77] hover:text-white disabled:opacity-50"
+          >
+            {loading ? 'Cargando…' : 'Cargar más productos'}
+          </button>
         </div>
-      )}
-
-      {!chipLoading && displayed.length > 0 ? (
-        <>
-          {/* ── Grid ── */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4">
-            {displayed.map((p) => (
-              <ProductTile key={p.id} p={p} />
-            ))}
-          </div>
-
-          {/* Cargar más */}
-          {hasMore && !activeFilter && (
-            <div className="flex flex-col items-center mt-10 gap-2">
-              <p className="text-xs text-gray-400">
-                Mostrando {items.length} de {totalCount} productos
-              </p>
-              <button
-                onClick={loadMore}
-                disabled={loading}
-                className="px-8 py-3 rounded-full border-2 border-[#187f77]/30
-                           text-[#187f77] font-semibold text-sm
-                           hover:bg-[#187f77] hover:text-white hover:border-[#187f77]
-                           transition-all duration-200 disabled:opacity-50"
-              >
-                {loading ? 'Cargando...' : 'Cargar más productos →'}
-              </button>
-            </div>
-          )}
-        </>
-      ) : (
-        !chipLoading && (
-          <div className="py-16 text-center text-gray-400">
-            <p className="text-4xl mb-3">🔍</p>
-            <p className="font-semibold text-gray-500">Sin resultados para este filtro</p>
-            <button
-              onClick={() => handleChipClick({ label: 'Todos', keyword: '', categorySlug: '' })}
-              className="mt-3 text-sm text-[#187f77] underline hover:no-underline"
-            >
-              Ver todos los productos
-            </button>
-          </div>
-        )
       )}
     </div>
   );

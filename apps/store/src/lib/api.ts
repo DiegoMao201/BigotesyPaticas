@@ -140,6 +140,8 @@ export interface BlogListResponse {
   per_page: number;
 }
 
+export interface MarcaFicha { slug: string; name: string; count: number; image_url: string | null }
+
 export interface ProductsPage {
   items: Product[];
   total: number;
@@ -337,6 +339,16 @@ export const storeApi = {
       return res.json();
     } catch {
       return { items: [], total: 0, page: 1, page_size: 40, facets: {} };
+    }
+  },
+  /** Las marcas que hay en una categoría y especie, con la foto de su producto más vendido ahí. */
+  marcas: async (params: { category_slug?: string; pet_type?: string }): Promise<MarcaFicha[]> => {
+    const qs = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => !!e[1]));
+    try {
+      const res = await fetch(`${API_BASE}/v1/products/catalog/brands?${qs}`, { next: { revalidate: 300 } });
+      return res.ok ? await res.json() : [];
+    } catch {
+      return [];
     }
   },
   /** Los favoritos, con precio y existencias de hoy. Lanza si falla: vacío significa "retirados". */

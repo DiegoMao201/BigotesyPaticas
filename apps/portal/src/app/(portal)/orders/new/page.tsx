@@ -5,14 +5,17 @@
  * 29-dic-2026 (Diego, mirando Laika): "que sean los más vendidos… que para la gente sea
  * fácil buscar lo que entró a mirar… el buscador, el carrito al lado". Ahora se entra por
  * pasos: buscador y carrito fijos, para quién es (perro o gato), lo más vendido, categorías
- * con foto y marcas. Al elegir categoría o marca la pantalla queda solo con esos productos,
- * y siempre lo más vendido primero.
+ * y marcas. Al elegir categoría o marca la pantalla queda solo con esos productos, y siempre
+ * lo más vendido primero.
+ * 1-ene-2027 (Diego): "mostrar el portafolio por marcas por categoría para perro o gato es
+ * guiar al cliente, no confundirlo". Perro o gato → categoría (con dibujo) → las marcas que de
+ * verdad tienen eso → sus productos. Cada paso queda en el historial: atrás devuelve uno.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Bath, ChevronDown, Heart, RotateCcw, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Heart, RotateCcw, X } from 'lucide-react';
 import { orders, pets as petsApi } from '@/lib/api';
 import { useAuthStore } from '@/lib/auth-store';
 import { useMisFavoritos } from '@/lib/favoritos';
@@ -21,7 +24,8 @@ import { ProductSheet } from '@/components/shop/ProductSheet';
 import { CartBar } from '@/components/shop/CartBar';
 import { BrandSheet, type Marca } from '@/components/shop/BrandSheet';
 import { CabeceraTienda } from '@/components/shop/CabeceraTienda';
-import { FichaCategoria, NOMBRE_CATEGORIA, useCategorias } from '@/components/shop/categorias';
+import { CaraCategoria, dibujo, FICHA, FichaCategoria, NOMBRE_CATEGORIA, ordenarCategorias, useCategorias } from '@/components/shop/categorias';
+import { FichaMarca } from '@/components/shop/FichaMarca';
 import { especieUnica } from '@/components/shop/vendidos';
 import { toShop, type ShopProduct } from '@/components/shop/types';
 
@@ -35,6 +39,14 @@ const PARA = [
   { v: 'dog', l: 'Perros', foto: '/tienda/perro.webp', fondo: 'bg-[#ffd9a0]' },
   { v: 'cat', l: 'Gatos', foto: '/tienda/gato.webp', fondo: 'bg-[#a9e3dc]' },
 ];
+
+const ruta = (cat: string | null, marca: string | null, para: string | null) => {
+  const q = new URLSearchParams();
+  if (cat) q.set('cat', cat);
+  if (marca) q.set('marca', marca);
+  q.set('para', para ?? 'todos');
+  return `/orders/new?${q}`;
+};
 
 export default function TiendaPage() {
   const [cat, setCat] = useState<string | null>(null);
@@ -52,13 +64,17 @@ export default function TiendaPage() {
 
   // Desde el inicio se llega con la categoría elegida (?cat=snacks&para=cat) o la marca (?marca=pro-plan).
   useEffect(() => {
-    const p = new URLSearchParams(window.location.search);
-    const c = p.get('cat');
-    const para = p.get('para');
-    const m = p.get('marca');
-    if (m) setMarca(m);
-    if (c && NOMBRE_CATEGORIA[c]) setCat(c);
-    if (para === 'dog' || para === 'cat') { setPetType(para); especieElegida.current = true; }
+    const leer = () => {
+      const p = new URLSearchParams(window.location.search);
+      const c = p.get('cat');
+      const para = p.get('para');
+      setMarca(p.get('marca'));
+      setCat(c && NOMBRE_CATEGORIA[c] ? c : null);
+      if (para) { setPetType(para === 'dog' || para === 'cat' ? para : null); especieElegida.current = true; }
+    };
+    leer();
+    window.addEventListener('popstate', leer);
+    return () => window.removeEventListener('popstate', leer);
   }, []);
 
   // La mascota decide la vitrina: si todas son perros (o todas gatos), se abre filtrada.
@@ -70,11 +86,13 @@ export default function TiendaPage() {
   function elegirEspecie(v: string | null) {
     especieElegida.current = true;
     setPetType(v);
+    window.history.replaceState(null, '', ruta(cat, marca, v));
   }
   /** Entrar o salir de una categoría o marca es cambiar de pantalla: se empieza arriba. */
   function filtrar(c: string | null, m: string | null) {
     setCat(c);
     setMarca(m);
+    window.history.pushState(null, '', ruta(c, m, petType));
     window.scrollTo({ top: 0 });
   }
 
@@ -94,8 +112,11 @@ export default function TiendaPage() {
   const marcaElegida = marcas.find((m) => m.slug === marca) ?? null;
   // Si al cambiar de mascota o de categoría la marca ya no tiene nada, se suelta sola.
   useEffect(() => {
-    if (marca && marcas.length > 0 && !marcas.some((m) => m.slug === marca)) setMarca(null);
-  }, [marca, marcas]);
+    if (marca && marcas.length > 0 && !marcas.some((m) => m.slug === marca)) {
+      setMarca(null);
+      window.history.replaceState(null, '', ruta(cat, null, petType));
+    }
+  }, [marca, marcas, cat, petType]);
 
   const lista = useInfiniteQuery({
     queryKey: ['tienda', cat, petType, orden, marca],
@@ -105,10 +126,11 @@ export default function TiendaPage() {
       if (cat) qs.set('category_slug', cat);
       if (petType) qs.set('pet_type', petType);
       if (marca) qs.set('brand', marca);
+      qs.set('facets', String(!!marca && !cat && pageParam === 1));
       const r = await fetch(`/api/v1/products/catalog?${qs}`);
       if (!r.ok) throw new Error('catálogo');
-      const d = (await r.json()) as { items: Record<string, unknown>[]; total: number; page: number; page_size: number };
-      return { items: d.items.map(toShop), total: d.total, page: d.page, size: d.page_size };
+      const d = (await r.json()) as { items: Record<string, unknown>[]; total: number; page: number; page_size: number; facets?: { categories?: Record<string, number> } };
+      return { categorias: d.facets?.categories ?? {}, items: d.items.map(toShop), total: d.total, page: d.page, size: d.page_size };
     },
     getNextPageParam: (last) => (last.page * last.size < last.total ? last.page + 1 : undefined),
     staleTime: 2 * 60 * 1000,
@@ -117,6 +139,10 @@ export default function TiendaPage() {
   const productos = useMemo(() => lista.data?.pages.flatMap((p) => p.items) ?? [], [lista.data]);
   const total = lista.data?.pages[0]?.total ?? 0;
   const filtrando = !!cat || !!marca;
+  // Entrando por una marca: para qué la busca. Con una sola categoría no hay nada que escoger.
+  const deLaMarca = marca && !cat
+    ? ordenarCategorias(Object.entries(lista.data?.pages[0]?.categorias ?? {}).map(([slug, count]) => ({ slug, count })))
+    : [];
   // En la portada los diez primeros van en el carrusel y la rejilla sigue desde el once.
   const conCarrusel = !filtrando && orden === 'popular';
   const carrusel = conCarrusel ? productos.slice(0, 10) : [];
@@ -137,14 +163,16 @@ export default function TiendaPage() {
 
   const repetir = top.filter((p) => p.propio && p.image_url && !/baño|peluquer/i.test(p.name));
   const especie = petType === 'dog' ? 'para perros' : petType === 'cat' ? 'para gatos' : '';
-  const titulo = [cat ? NOMBRE_CATEGORIA[cat] : null, marcaElegida?.name].filter(Boolean).join(' · ');
+  const contexto = [cat ? NOMBRE_CATEGORIA[cat] : null, especie].filter(Boolean).join(' ');
+// Con marca elegida, la categoría ya se lee en la fila de marcas de abajo.
+  const titulo = marca ? (marcaElegida?.name ?? '') : cat ? NOMBRE_CATEGORIA[cat] : '';
 
   return (
     <div className="min-h-[100dvh] bg-[#f6f7f5] pb-40">
       <CabeceraTienda petType={petType} onCategoria={(c) => filtrar(c, null)}>
         {filtrando && (
           <div className="mx-auto flex max-w-3xl items-center gap-1 px-2 pb-2.5 text-white">
-            <button type="button" onClick={() => filtrar(null, null)} aria-label="Volver a la tienda" className="flex h-10 w-9 shrink-0 items-center justify-center">
+            <button type="button" onClick={() => filtrar(marca ? cat : null, null)} aria-label={marca && cat ? `Volver a ${NOMBRE_CATEGORIA[cat]}` : 'Volver a la tienda'} className="flex h-10 w-9 shrink-0 items-center justify-center">
               <ArrowLeft className="h-5 w-5" />
             </button>
             <h1 className="min-w-0 flex-1 truncate font-display text-lg font-bold">{titulo}</h1>
@@ -185,6 +213,18 @@ export default function TiendaPage() {
               </div>
             </section>
 
+            {categorias.length > 0 && (
+              <section className="mt-4 px-4">
+                <h2 className="mb-2.5 font-display text-[17px] font-bold">¿Qué estás buscando?</h2>
+                <div className="grid grid-cols-3 gap-2.5">
+                  {categorias.map((c) => <FichaCategoria key={c.slug} c={c} petType={petType} onClick={() => filtrar(c.slug, null)} />)}
+                  <Link href="/appointments/new" className={FICHA}>
+                    <CaraCategoria src={dibujo('bano', petType)} nombre="Baño y peluquería" />
+                  </Link>
+                </div>
+              </section>
+            )}
+
             {conCarrusel && (
               <section className="mt-5">
                 <h2 className="mb-2.5 px-4 font-display text-[17px] font-bold">Los más vendidos {especie}</h2>
@@ -192,19 +232,6 @@ export default function TiendaPage() {
                   {lista.isLoading
                     ? Array.from({ length: 3 }).map((_, i) => <div key={i} className="w-[150px] shrink-0"><ProductCardSkeleton /></div>)
                     : carrusel.map((p) => <div key={p.id} className="w-[150px] shrink-0"><ProductCard p={p} onOpen={setAbierto} /></div>)}
-                </div>
-              </section>
-            )}
-
-            {categorias.length > 0 && (
-              <section className="mt-4 px-4">
-                <h2 className="mb-2.5 font-display text-[17px] font-bold">¿Qué estás buscando?</h2>
-                <div className="grid grid-cols-3 gap-2.5">
-                  {categorias.map((c) => <FichaCategoria key={c.slug} c={c} onClick={() => filtrar(c.slug, null)} />)}
-                  <Link href="/appointments/new" className="flex flex-col items-center gap-1.5 rounded-2xl bg-primary-50 px-2 pb-2.5 pt-3 ring-1 ring-primary-700/15 transition-transform duration-150 active:scale-[0.97]">
-                    <span className="flex h-16 items-center text-primary-700"><Bath className="h-9 w-9" strokeWidth={1.75} /></span>
-                    <span className="flex min-h-[2.4em] items-center text-center text-[12.5px] font-semibold leading-tight text-primary-900">Baño y peluquería</span>
-                  </Link>
                 </div>
               </section>
             )}
@@ -238,23 +265,36 @@ export default function TiendaPage() {
           </>
         )}
 
-        {marcas.length > 0 && (
+        {/* Paso 2: las marcas que de verdad tienen lo que se está mirando. */}
+        {!marca && marcas.length > 1 && (
           <section className="mt-5">
-            <div className="mb-1 flex items-center justify-between px-4">
-              <h2 className="font-display text-[17px] font-bold">¿Qué marca prefieres?</h2>
-              <button type="button" onClick={() => setVerMarcas(true)} className="py-2 text-sm font-semibold text-primary-700">Ver las {marcas.length}</button>
+            <div className="mb-1.5 flex items-center justify-between gap-3 px-4">
+              <h2 className="min-w-0 font-display text-[17px] font-bold leading-tight">{cat ? `Marcas de ${contexto.charAt(0).toLowerCase()}${contexto.slice(1)}` : especie ? `Marcas ${especie}` : '¿Qué marca prefieres?'}</h2>
+              <button type="button" onClick={() => setVerMarcas(true)} className="shrink-0 py-2 text-sm font-semibold text-primary-700">Ver las {marcas.length}</button>
             </div>
-            <div className="flex gap-2 overflow-x-auto px-4 pb-1 scrollbar-hide">
-              {marcaElegida && (
-                <button type="button" onClick={() => setMarca(null)} className="flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-gray-900 px-4 text-sm font-semibold text-white">
-                  {marcaElegida.name}<X className="h-3.5 w-3.5" />
-                </button>
-              )}
-              {marcas.slice(0, 12).filter((m) => m.slug !== marca).map((m) => (
-                <button key={m.slug} type="button" onClick={() => filtrar(cat, m.slug)} className="h-10 shrink-0 rounded-full bg-white px-4 text-sm font-semibold text-gray-700 ring-1 ring-black/5">
-                  {m.name}
-                </button>
+            <div className={cat ? 'grid grid-cols-3 gap-2.5 px-4' : 'flex gap-2.5 overflow-x-auto px-4 pb-2 scrollbar-hide'}>
+              {marcas.slice(0, cat ? 9 : 12).map((m) => (
+                <div key={m.slug} className={cat ? '' : 'w-[108px] shrink-0'}><FichaMarca m={m} onClick={() => filtrar(cat, m.slug)} /></div>
               ))}
+            </div>
+          </section>
+        )}
+        {marca && cat && marcas.length > 1 && (
+          <div className="flex gap-2 overflow-x-auto px-4 pb-1 pt-4 scrollbar-hide" role="group" aria-label={`Marcas de ${contexto}`}>
+            <button type="button" onClick={() => filtrar(cat, null)} className="h-10 shrink-0 rounded-full bg-white px-4 text-sm font-semibold text-gray-700 ring-1 ring-black/5">Todas</button>
+            {[...marcas.filter((m) => m.slug === marca), ...marcas.filter((m) => m.slug !== marca)].map((m) => (
+              <button key={m.slug} type="button" aria-pressed={m.slug === marca} onClick={() => m.slug !== marca && filtrar(cat, m.slug)}
+                className={`h-10 shrink-0 rounded-full px-4 text-sm font-semibold ${m.slug === marca ? 'bg-gray-900 text-white' : 'bg-white text-gray-700 ring-1 ring-black/5'}`}>
+                {m.name}
+              </button>
+            ))}
+          </div>
+        )}
+        {deLaMarca.length > 1 && (
+          <section className="mt-4">
+            <h2 className="mb-2 px-4 font-display text-[17px] font-bold">¿Qué necesitas de {marcaElegida?.name ?? 'esta marca'}?</h2>
+            <div className="flex gap-2.5 overflow-x-auto px-4 pb-2 scrollbar-hide">
+              {deLaMarca.map((c) => <div key={c.slug} className="w-[104px] shrink-0"><FichaCategoria c={c} petType={petType} onClick={() => filtrar(c.slug, marca)} /></div>)}
             </div>
           </section>
         )}
@@ -305,7 +345,7 @@ export default function TiendaPage() {
         pets={misPets.map((p) => ({ id: p.id, name: p.name, species: p.species }))}
         onClose={() => setAbierto(null)}
       />
-      <BrandSheet abierta={verMarcas} marcas={marcas} elegida={marca} onElegir={(m) => filtrar(cat, m)} onClose={() => setVerMarcas(false)} />
+      <BrandSheet abierta={verMarcas} marcas={marcas} elegida={marca} contexto={contexto ? contexto.charAt(0).toUpperCase() + contexto.slice(1) : undefined} onElegir={(m) => filtrar(cat, m)} onClose={() => setVerMarcas(false)} />
       <CartBar />
     </div>
   );

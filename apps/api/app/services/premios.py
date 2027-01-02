@@ -192,7 +192,7 @@ _CATALOGO_SQL = """
     FROM portal.reward_levels l
     LEFT JOIN LATERAL (
         SELECT p.*, s.quantity FROM catalog.products p
-        JOIN catalog.categories c ON c.id = p.category_id AND c.slug = 'snacks'
+        JOIN catalog.categories c ON c.id = p.category_id AND c.slug IN ('snacks', 'alimento-humedo')
         JOIN inventory.stock s ON s.product_id = p.id AND s.location_id = :loc
         WHERE p.deleted_at IS NULL AND p.is_active AND p.is_published AND s.quantity > 0
           AND p.primary_image_url IS NOT NULL AND p.price BETWEEN l.precio_min AND l.precio_max

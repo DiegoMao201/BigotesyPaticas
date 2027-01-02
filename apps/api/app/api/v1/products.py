@@ -13,7 +13,7 @@ from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, Upload
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from slugify import slugify
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import and_, case, false, func, or_, select, update
 
 from app.deps import DBSession, es_equipo, marcar_costos, require_permission
 from app.models.catalog import Brand, Category, Product, ProductBarcode, ProductReview
@@ -154,6 +154,11 @@ async def _upsert_product_supplier(db: DBSession, product: Product, supplier_id)
 
 
 # ----------------------------- Products -------------------------------------
+def _para_especie(pet_type: str):
+    """Lo de esa especie más lo que sirve para las dos."""
+    return or_(Product.pet_type == pet_type, Product.pet_type == "both")
+
+
 @router.get("", response_model=ProductListResponse)
 async def list_products(
     db: DBSession,
@@ -189,15 +194,11 @@ async def list_products(
                 .where(Category.deleted_at.is_(None))
             )
         ).scalar_one_or_none()
-        if cat:
-            conds.append(Product.category_id == cat.id)
+        conds.append(Product.category_id == cat.id if cat else false())
     if species:
-        conds.append(
-            or_(
-                Product.attributes["species"].astext == species,
-                Product.attributes["species"].astext == "mixto",
-            )
-        )
+        # 1-ene-2027: por pet_type, como el resto del catálogo. attributes.species faltaba en
+        # 121 productos publicados, que no salían ni en Perros ni en Gatos.
+        conds.append(_para_especie({"perro": "dog", "gato": "cat"}.get(species, species)))
     if is_published is not None:
         conds.append(Product.is_published == is_published)
     if is_featured is not None:
@@ -294,6 +295,7 @@ def _por_ventas(stmt):
     )
     return stmt.outerjoin(ventas, ventas.c.product_id == Product.id).order_by(
         Product.slug == "bano-y-peluqueria",
+        Product.id.notin_(_CON_EXISTENCIAS),  # lo agotado, al final
         func.coalesce(ventas.c.n, 0).desc(),
         Product.created_at.desc(),
         Product.id,
@@ -314,13 +316,33 @@ async def catalog_categories(db: DBSession, pet_type: str | None = None):
         )
     )
     if pet_type:
-        stmt = stmt.where(or_(Product.pet_type == pet_type, Product.pet_type == "both"))
+        stmt = stmt.where(_para_especie(pet_type))
     salida: dict[str, dict] = {}
     for slug, foto in (await db.execute(_por_ventas(stmt))).all():
         c = salida.setdefault(slug, {"slug": slug, "count": 0, "image_url": None})
         c["count"] += 1
         c["image_url"] = c["image_url"] or foto
     return list(salida.values())
+
+
+#: Lo que no tiene marca registrada también se puede encontrar: si no, quedaba sin puerta.
+SIN_MARCA = ("otras", "Otras marcas")
+#: El baño se ofrece con cita: está en su categoría, pero no es una marca.
+SERVICIO = "bano-y-peluqueria"
+
+
+def _de_marcas(slugs: list[str], conocidas: set[str]):
+    """Filtro por marca real. El texto viejo `brand_normalized` solo responde por enlaces
+    antiguos: si el slug existe como marca, mezclarlo metía productos de otra."""
+    reales = [x for x in slugs if x in conocidas]
+    conds = [Product.brand_id.in_(select(Brand.id).where(Brand.slug.in_(reales)))]
+    if viejos := [x for x in slugs if x not in conocidas and x != SIN_MARCA[0]]:
+        conds.append(Product.brand_normalized.in_(viejos))
+    if SIN_MARCA[0] in slugs:
+        varios = select(Brand.id).where(Brand.slug == "varios")
+        sin_marca = or_(Product.brand_id.is_(None), Product.brand_id.in_(varios))
+        conds.append(and_(sin_marca, Product.slug != SERVICIO))
+    return or_(*conds)
 
 
 @router.get("/catalog/brands")
@@ -337,14 +359,17 @@ async def catalog_brands(
     agotados incluidos: una marca de ahí podía abrir una lista vacía.
     """
     stmt = (
-        select(Brand.slug, Brand.name, func.count(Product.id).label("n"))
-        .join(Product, Product.brand_id == Brand.id)
-        .where(Product.is_published == True, Product.deleted_at.is_(None), Brand.slug != "varios")
-        .group_by(Brand.slug, Brand.name)
-        .order_by(func.count(Product.id).desc(), Brand.name)
+        select(Brand.slug, Brand.name, Product.primary_image_url)
+        .select_from(Product)
+        .outerjoin(Brand, Product.brand_id == Brand.id)
+        .where(
+            Product.is_published == True,
+            Product.deleted_at.is_(None),
+            Product.slug != SERVICIO,
+        )
     )
     if pet_type:
-        stmt = stmt.where(or_(Product.pet_type == pet_type, Product.pet_type == "both"))
+        stmt = stmt.where(_para_especie(pet_type))
     if category_slug:
         stmt = stmt.where(
             Product.category_id.in_(
@@ -353,8 +378,53 @@ async def catalog_brands(
         )
     if in_stock:
         stmt = stmt.where(Product.id.in_(_CON_EXISTENCIAS))
-    rows = (await db.execute(stmt)).all()
-    return [{"slug": r.slug, "name": r.name, "count": r.n} for r in rows]
+    marcas: dict[str, dict] = {}
+    for slug, nombre, foto in (await db.execute(_por_ventas(stmt))).all():
+        if not slug or slug == "varios":
+            slug, nombre = SIN_MARCA
+        m = marcas.setdefault(slug, {"slug": slug, "name": nombre, "count": 0, "image_url": None})
+        m["count"] += 1
+        # La foto es la de su producto más vendido DENTRO del filtro: en Gatos, Royal Canin
+        # muestra un empaque de gato.
+        m["image_url"] = m["image_url"] or foto
+    return sorted(
+        marcas.values(), key=lambda m: (m["slug"] == SIN_MARCA[0], -m["count"], m["name"])
+    )
+
+
+def _lista(valor: str | None) -> list[str]:
+    return [x.strip() for x in (valor or "").split(",") if x.strip()]
+
+
+def contar_facetas(filas, elegidos: dict[str, list[str]]) -> dict:
+    """Cuántos productos deja cada opción, respetando los OTROS filtros puestos.
+
+    1-ene-2027 (Diego): "solo mostrar las marcas que cumplen con esos filtros". Antes se
+    contaba todo el catálogo: en Medicamentos salían marcas de concentrado, y elegirlas
+    dejaba la página vacía. Toda opción que sale aquí lleva al menos a un producto.
+    """
+    salida: dict[str, dict] = {k: {} for k in elegidos}
+    nombres: dict[str, str] = {}
+    for categoria, etapa, talla, especie, slug, nombre in filas:
+        if not slug or slug == "varios":
+            slug, nombre = SIN_MARCA
+        nombres[slug] = nombre
+        valores = {
+            "categories": {categoria.lower()} if categoria else set(),
+            "life_stages": {etapa} - {None, "all"},
+            "size_ranges": {talla} - {None, "all"},
+            "brands": {slug} - {SERVICIO},
+            "pet_types": {"dog", "cat"} if especie == "both" else {especie} - {None},
+        }
+        cumple = {k: not elegidos[k] or bool(valores[k] & set(elegidos[k])) for k in elegidos}
+        for k in elegidos:
+            if all(cumple[o] for o in elegidos if o != k):
+                for v in valores[k]:
+                    salida[k][v] = salida[k].get(v, 0) + 1
+    marcas = sorted(salida["brands"].items(), key=lambda x: (x[0] == SIN_MARCA[0], -x[1], x[0]))
+    salida["brands"] = dict(marcas)
+    salida["brand_names"] = {k: nombres[k] for k in salida["brands"]}
+    return salida
 
 
 @router.get("/catalog")
@@ -375,6 +445,7 @@ async def catalog_products(
     page: int = Query(1, ge=1),
     page_size: int = Query(40, ge=1, le=100),
     ids: list[uuid.UUID] | None = Query(None, max_length=100),
+    facets: bool = True,
 ):
     """Advanced catalog endpoint with facet filtering and counts."""
     from sqlalchemy import text as sql_text
@@ -387,43 +458,13 @@ async def catalog_products(
     if ids:  # los favoritos de la web: precio y existencias de hoy
         stmt = stmt.where(Product.id.in_(ids))
 
-    if category_slug:
-        cat = (
-            await db.execute(
-                select(Category).where(func.lower(Category.slug) == category_slug.lower())
-            )
-        ).scalar_one_or_none()
-        if cat:
-            stmt = stmt.where(Product.category_id == cat.id)
-
-    if life_stage:
-        stages = [s.strip() for s in life_stage.split(",")]
-        stmt = stmt.where(Product.life_stage.in_(stages))
-
-    if size_range:
-        sizes = [s.strip() for s in size_range.split(",")]
-        stmt = stmt.where(Product.size_range.in_(sizes))
-
-    if brand:
-        # 27-dic-2026: el filtro va por la MARCA REAL (catalog.brands.slug). Antes iba por
-        # brand_normalized, un texto suelto que se desincronizó: "Agility" salía dos veces
-        # (agility y agility_gold) y 33 productos de Calabaza decían "sin_marca". Se sigue
-        # aceptando el valor viejo para no romper enlaces ya compartidos o indexados.
-        brands_list = [b.strip() for b in brand.split(",") if b.strip()]
-        stmt = stmt.where(
-            or_(
-                Product.brand_id.in_(select(Brand.id).where(Brand.slug.in_(brands_list))),
-                Product.brand_normalized.in_(brands_list),
-            )
-        )
-
-    if pet_type:
-        stmt = stmt.where(
-            or_(
-                Product.pet_type == pet_type,
-                Product.pet_type == "both",
-            )
-        )
+    elegidos = {
+        "categories": [category_slug.lower()] if category_slug else [],
+        "life_stages": _lista(life_stage),
+        "size_ranges": _lista(size_range),
+        "brands": _lista(brand),
+        "pet_types": [pet_type] if pet_type else [],
+    }
 
     if price_min is not None:
         stmt = stmt.where(Product.price >= price_min)
@@ -442,10 +483,33 @@ async def catalog_products(
             sql_text("health_concerns && ARRAY[:concerns]::text[]").bindparams(concerns=concerns)
         )
 
+    # Hasta aquí, lo común a todas las facetas; cada una se cuenta con los filtros de las demás.
+    base = stmt
+    if category_slug:
+        # Una categoría que no existe no muestra nada: antes mostraba TODO el catálogo.
+        stmt = stmt.where(
+            Product.category_id.in_(
+                select(Category.id).where(func.lower(Category.slug) == category_slug.lower())
+            )
+        )
+    if elegidos["life_stages"]:
+        stmt = stmt.where(Product.life_stage.in_(elegidos["life_stages"]))
+    if elegidos["size_ranges"]:
+        stmt = stmt.where(Product.size_range.in_(elegidos["size_ranges"]))
+    if elegidos["brands"]:
+        conocidas = set(
+            (await db.execute(select(Brand.slug).where(Brand.slug.in_(elegidos["brands"]))))
+            .scalars()
+            .all()
+        )
+        stmt = stmt.where(_de_marcas(elegidos["brands"], conocidas))
+    if pet_type:
+        stmt = stmt.where(_para_especie(pet_type))
+
     if sort == "price_asc":
-        stmt = stmt.order_by(Product.price.asc())
+        stmt = stmt.order_by(Product.price.asc(), Product.id)
     elif sort == "price_desc":
-        stmt = stmt.order_by(Product.price.desc())
+        stmt = stmt.order_by(Product.price.desc(), Product.id)
     elif sort == "name":
         stmt = stmt.order_by(Product.name.asc())
     elif sort == "popular":
@@ -485,61 +549,29 @@ async def catalog_products(
         p_out.description = None
         items.append(p_out)
 
-    facets: dict = {}
-    try:
-        # 30-oct-2026: antes cargaba los 521 productos publicados como objetos ORM
-        # completos (1,3 KB de enriched_content cada uno) para contar cuatro columnas:
-        # 175 ms por llamada. Solo las cuatro columnas.
-        facet_stmt = (
-            select(
-                Product.life_stage,
-                Product.size_range,
-                Product.pet_type,
-                Brand.slug.label("brand_slug"),
-                Brand.name.label("brand_name"),
+    filas = []
+    if facets:
+        filas = (
+            await db.execute(
+                base.with_only_columns(
+                    Category.slug,
+                    Product.life_stage,
+                    Product.size_range,
+                    Product.pet_type,
+                    case((Product.slug == SERVICIO, SERVICIO), else_=Brand.slug),
+                    Brand.name,
+                )
+                .outerjoin(Brand, Brand.id == Product.brand_id)
+                .outerjoin(Category, Category.id == Product.category_id)
             )
-            .outerjoin(Brand, Brand.id == Product.brand_id)
-            .where(
-                Product.is_published == True,
-                Product.deleted_at.is_(None),
-            )
-        )
-        facet_rows = (await db.execute(facet_stmt)).all()
-
-        life_stages: dict = {}
-        size_ranges: dict = {}
-        brands_count: dict = {}
-        brand_names: dict = {}
-        pet_types: dict = {}
-
-        for p in facet_rows:
-            if p.life_stage and p.life_stage != "all":
-                life_stages[p.life_stage] = life_stages.get(p.life_stage, 0) + 1
-            if p.size_range and p.size_range != "all":
-                size_ranges[p.size_range] = size_ranges.get(p.size_range, 0) + 1
-            # "Varios" no es una marca: es el cajón de lo que no tiene marca.
-            if p.brand_slug and p.brand_slug != "varios":
-                brands_count[p.brand_slug] = brands_count.get(p.brand_slug, 0) + 1
-                brand_names[p.brand_slug] = p.brand_name
-            if p.pet_type and p.pet_type != "both":
-                pet_types[p.pet_type] = pet_types.get(p.pet_type, 0) + 1
-
-        facets = {
-            "life_stages": life_stages,
-            "size_ranges": size_ranges,
-            "brands": dict(sorted(brands_count.items(), key=lambda x: (-x[1], x[0]))),
-            "brand_names": brand_names,
-            "pet_types": pet_types,
-        }
-    except Exception:
-        facets = {}
+        ).all()
 
     return {
         "items": items,
         "total": total,
         "page": page,
         "page_size": page_size,
-        "facets": facets,
+        "facets": contar_facetas(filas, elegidos) if facets else {},
     }
 
 
@@ -554,6 +586,8 @@ GRUPOS_RANKING = {
     ("ALIMENTO MEDICADO", "cat"): ("dietas-veterinarias-gato", "Dietas veterinarias para gato"),
     ("SNACKS", "dog"): ("snacks-perro", "Snacks y comida húmeda para perro"),
     ("SNACKS", "cat"): ("snacks-gato", "Snacks y comida húmeda para gato"),
+    ("ALIMENTO HUMEDO", "dog"): ("snacks-perro", "Snacks y comida húmeda para perro"),
+    ("ALIMENTO HUMEDO", "cat"): ("snacks-gato", "Snacks y comida húmeda para gato"),
     ("HIGIENE Y CUIDADO", "cat"): ("arena-higiene-gato", "Arena e higiene para gato"),
     ("HIGIENE Y CUIDADO", "dog"): ("higiene-perro", "Higiene y cuidado para perro"),
 }

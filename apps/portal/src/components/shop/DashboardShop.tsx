@@ -14,8 +14,8 @@ import type { ShopProduct } from './types';
 import { promesaEntrega } from './entrega';
 
 /**
- * La tienda en el inicio (8-nov-2026). Lo más vendido y debajo las categorías con foto
- * para ir directo; lo que la persona ya compra tiene su propio bloque (LoDeSiempre).
+ * La tienda en el inicio (8-nov-2026). Lo más vendido y debajo las categorías con su
+ * dibujo para ir directo; lo que la persona ya compra tiene su propio bloque (LoDeSiempre).
  */
 export function DashboardShop() {
   const router = useRouter();
@@ -54,7 +54,7 @@ export function DashboardShop() {
         <div className="-mx-4 mt-2 flex gap-2.5 overflow-x-auto px-4 pb-2 scrollbar-hide">
           {categorias.map((c) => (
             <div key={c.slug} className="w-[104px] shrink-0">
-              <FichaCategoria c={c} onClick={() => router.push(`/orders/new?cat=${c.slug}${petType ? `&para=${petType}` : ''}`)} />
+              <FichaCategoria c={c} petType={petType} onClick={() => router.push(`/orders/new?cat=${c.slug}${petType ? `&para=${petType}` : ''}`)} />
             </div>
           ))}
         </div>

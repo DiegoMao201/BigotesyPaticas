@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
-import { useCallback, useState } from 'react';
+import { useCallback, useState, useTransition } from 'react';
 import { ChevronDown, ChevronUp, Search, SlidersHorizontal, X } from 'lucide-react';
 
 export interface Facets {
@@ -11,6 +11,7 @@ export interface Facets {
   /** slug → nombre real de la marca (27-dic-2026: el filtro va por catalog.brands) */
   brand_names?: Record<string, string>;
   pet_types?: Record<string, number>;
+  categories?: Record<string, number>;
 }
 
 interface FilterSidebarProps {
@@ -160,6 +161,7 @@ export function FilterSidebar({ facets }: FilterSidebarProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [cambiando, cambiar] = useTransition();
 
   const getParam = useCallback(
     (key: string) => searchParams.getAll(key),
@@ -176,16 +178,17 @@ export function FilterSidebar({ facets }: FilterSidebarProps) {
         params.delete(key);
         existing.filter((v) => v !== value).forEach((v) => params.append(key, v));
       }
-      router.push(`${pathname}?${params.toString()}`, { scroll: false });
-      router.refresh();
+      cambiar(() => router.push(`${pathname}?${params.toString()}`, { scroll: false }));
     },
     [router, pathname, searchParams]
   );
 
   const clearAll = useCallback(() => {
-    router.push(pathname, { scroll: false });
-    router.refresh();
-  }, [router, pathname]);
+    // La categoría no es un filtro del menú: se queda donde la persona iba.
+    const qs = new URLSearchParams();
+    for (const k of ['sub_cat', 'orden']) if (searchParams.get(k)) qs.set(k, searchParams.get(k)!);
+    cambiar(() => router.push(`${pathname}${qs.size ? `?${qs}` : ''}`, { scroll: false }));
+  }, [router, pathname, searchParams]);
 
   const activeFilters = [
     ...getParam('life_stage').map((v) => ({ key: 'life_stage', value: v, label: LIFE_STAGE_LABELS[v] ?? v })),
@@ -195,7 +198,7 @@ export function FilterSidebar({ facets }: FilterSidebarProps) {
   ];
 
   const filterContent = (
-    <div className="space-y-0">
+    <div aria-busy={cambiando} className={`transition-opacity ${cambiando ? 'pointer-events-none opacity-50' : ''}`}>
       {/* Active filter chips */}
       {activeFilters.length > 0 && (
         <div className="mb-4">
@@ -261,22 +264,6 @@ export function FilterSidebar({ facets }: FilterSidebarProps) {
           ))}
         </Section>
       )}
-
-      {/* Tipo de mascota */}
-      {facets.pet_types && Object.keys(facets.pet_types).length > 0 && (
-        <Section title="Tipo de mascota">
-          {Object.entries(facets.pet_types).map(([pt, count]) => (
-            <FilterCheckbox
-              key={pt}
-              label={PET_TYPE_LABELS[pt] ?? pt}
-              count={count}
-              checked={getParam('pet_type').includes(pt)}
-              onChange={(c) => updateParam('pet_type', pt, c)}
-            />
-          ))}
-        </Section>
-      )}
-
     </div>
   );
 

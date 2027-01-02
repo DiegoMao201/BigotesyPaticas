@@ -6,7 +6,7 @@ import { ArrowRight } from 'lucide-react';
  * VITRINA DE CATEGORÍAS (27-dic-2026). Diego vio la versión de empaques en abanico:
  * "muy feo… perro son perros, gatos son gatos… algo más dinámico… eso parece Canva".
  * Ahora cada categoría es un escenario a todo color con su animal recortado que se SALE
- * por arriba de la tarjeta, dos productos reales flotando, el conteo real y una cinta
+ * por arriba de la tarjeta, el conteo real y una cinta
  * con las marcas que de verdad hay en esa categoría.
  * Los animales son ilustraciones fotográficas propias hechas en el Mac con FLUX.2 klein
  * (licencia Apache, uso comercial) y recortadas con rembg: no son fotos de bancos ajenos.
@@ -19,7 +19,6 @@ export type CategoriaVitrina = {
   animal: string;
   fondo: string;
   total: number;
-  fotos: { src: string; alt: string }[];
   marcas: string[];
   grande: boolean;
   /** Alto del animal en celular para tarjetas chicas (el de snacks lleva la galleta arriba y debe quedar bajo el título). */
@@ -81,24 +80,6 @@ export function VitrinaCategorias({ categorias }: { categorias: CategoriaVitrina
               Ver {c.name.toLowerCase()} <ArrowRight className="h-4 w-4" />
             </span>
           </div>
-
-          {/* Productos reales flotando (solo en las grandes) */}
-          {c.grande &&
-            c.fotos.slice(0, 2).map((f, i) => (
-              <div
-                key={f.src}
-                className={`absolute z-10 hidden aspect-square overflow-hidden rounded-2xl bg-white p-1.5 shadow-xl ring-1 ring-black/5 sm:block ${
-                  i === 0 ? 'right-[38%] top-[12%] w-20 -rotate-6 lg:w-28' : 'right-[41%] top-[50%] w-16 rotate-6 lg:w-24'
-                }`}
-              >
-                <div
-                  className="relative h-full w-full animate-flotar motion-reduce:animate-none"
-                  style={{ animationDelay: `${i * -2.2}s` }}
-                >
-                  <Image src={f.src} alt={f.alt} fill sizes="112px" className="object-contain" />
-                </div>
-              </div>
-            ))}
 
           {/* El animal: se sale por arriba de la tarjeta y queda recortado abajo con
               las mismas esquinas redondas (clip-path con el borde de arriba libre). */}

@@ -50,6 +50,9 @@ const nextConfig = {
       },
       // /ofertas no existe — redirige a catálogo general
       { source: '/ofertas', destination: '/categorias/todos', permanent: true },
+      // Nombres de categoría viejos, sin productos: a la que sí los tiene (1-ene-2027)
+      ...Object.entries({ concentrado: 'alimento-seco', arena: 'higiene', arenas: 'higiene', aseo: 'higiene', medicamento: 'medicamentos', snack: 'snacks' })
+        .map(([de, a]) => ({ source: `/categorias/${de}`, destination: `/categorias/${a}`, permanent: true })),
       // /legal/privacidad no existe — la página real es /politica-privacidad
       { source: '/legal/privacidad', destination: '/politica-privacidad', permanent: true },
       // /pet-shop-pereira era contenido casi duplicado de /pereira-dosquebradas-mascotas

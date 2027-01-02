@@ -197,7 +197,7 @@ export function CabeceraTienda({
                   <section>
                     <h2 className="mb-2.5 font-display text-[17px] font-bold">Busca por categoría</h2>
                     <div className="grid grid-cols-3 gap-2.5">
-                      {categorias.map((c) => <FichaCategoria key={c.slug} c={c} onClick={() => categoria(c.slug)} />)}
+                      {categorias.map((c) => <FichaCategoria key={c.slug} c={c} petType={petType ?? null} onClick={() => categoria(c.slug)} />)}
                     </div>
                   </section>
                 </div>

@@ -27,16 +27,11 @@ export default function CartPage() {
   const remove = useCart((s) => s.remove);
   const clear = useCart((s) => s.clear);
 
-  const firstCategorySlug = items[0]?.slug?.split('-')[0] ?? undefined;
-
+  // Lo más vendido con existencias. Antes se pedía una "categoría" sacada del nombre del
+  // primer producto, que nunca existía.
   const { data: suggestedData } = useQuery({
-    queryKey: ['cross-sell', firstCategorySlug],
-    queryFn: () =>
-      storeApi.list({
-        category_slug: firstCategorySlug,
-        per_page: 8,
-      }),
-    enabled: true,
+    queryKey: ['cross-sell'],
+    queryFn: () => storeApi.catalogFiltered({ in_stock: true, sort: 'popular', page_size: 12 }),
   });
 
   const suggested = (suggestedData?.items ?? [])
