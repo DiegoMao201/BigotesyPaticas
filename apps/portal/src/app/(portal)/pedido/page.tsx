@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -60,6 +60,21 @@ export default function PedidoPage() {
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [generalNotes, setGeneralNotes] = useState('');
 
+  // Lo de la última vez ya viene puesto (1-ene-2027): quien repite solo revisa y confirma.
+  // Antes había que escribir la dirección en cada pedido. Si ya la está escribiendo, no se toca.
+  const { data: anteriores, isPending: buscando } = useQuery({ queryKey: ['portal-orders', 1], queryFn: () => orders.list(1) });
+  const [recordada, setRecordada] = useState('');
+  const puesto = useRef(false);
+  useEffect(() => {
+    if (puesto.current || buscando || !me) return;
+    puesto.current = true;
+    const ultimo = anteriores?.find((o) => o.shipping_mode !== 'national' && o.shipping_address);
+    const direccion = [ultimo?.shipping_address, me.address].map((d) => d?.trim() ?? '').find((d) => d.length > 5 && /\d/.test(d)) ?? '';
+    setRecordada(direccion);
+    setShippingAddress((escrita) => escrita || direccion);
+    if (PAYMENT_METHODS.some((m) => m.value === ultimo?.payment_method)) setPaymentMethod(ultimo!.payment_method!);
+  }, [anteriores, buscando, me]);
+
   // Pereira y Dosquebradas: gratis siempre (27-sep-2026). Otra ciudad: transportadora, pagada en línea.
   const [nacional, setNacional] = useState(false);
   const [tarifa, setTarifa] = useState<Tarifa | null>(null);
@@ -68,6 +83,7 @@ export default function PedidoPage() {
   const shipping = nacional ? (tarifa?.precio ?? 0) : 0;
   const total = subtotal + shipping;
 
+  const confirmado = useRef(false);
   const mutation = useMutation({
     mutationFn: (payload: Parameters<typeof orders.createMulti>[0]) =>
       orders.createMulti(payload),
@@ -83,19 +99,23 @@ export default function PedidoPage() {
         window.location.href = pagarEn;
         return;
       }
+      confirmado.current = true;
       clearCart();
       toast.success('¡Pedido confirmado! 🎉');
-      router.push(`/orders/${order.id}`);
+      router.replace(`/orders/${order.id}`);
     },
     onError: (err: Error) => {
       toast.error(err.message ?? 'Error al crear el pedido');
     },
   });
 
-  if (items.length === 0) {
-    router.replace('/orders/new');
-    return null;
-  }
+  // Al confirmar, el carrito se vacía y esta salida le ganaba a la del pedido recién hecho:
+  // la persona terminaba en la tienda sin ver que había quedado (1-ene-2027).
+  const vacio = items.length === 0;
+  useEffect(() => {
+    if (vacio && !confirmado.current) router.replace('/orders/new');
+  }, [vacio, router]);
+  if (vacio) return null;
 
   const correoOk = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(destino.email.trim());
   // Lo que falta se dice en el botón: uno gris sin explicación deja a la gente a medias.
@@ -191,23 +211,18 @@ export default function PedidoPage() {
           {nacional ? (
             <EnvioNacional items={items} tarifa={tarifa} onTarifa={setTarifa} correo={me?.email} onLocal={() => setNacional(false)} />
           ) : (<>
-          {me?.address && (
-            <button
-              type="button"
-              onClick={() => setShippingAddress(me.address ?? '')}
-              className="w-full text-left text-sm bg-teal-50 border border-teal-200 rounded-xl p-3 mb-3 hover:bg-teal-100 transition"
-            >
-              <span className="font-semibold text-teal-700">Usar mi dirección guardada:</span>
-              <br />
-              <span className="text-gray-600">{me.address}</span>
-            </button>
-          )}
+          {recordada && (shippingAddress === recordada ? (
+            <p className="mb-2 flex items-center gap-1.5 text-[13px] text-gray-600"><Check className="h-4 w-4 shrink-0 text-teal-700" /> Es la que tenemos guardada. Cámbiala si va para otro lado.</p>
+          ) : (
+            <button type="button" onClick={() => setShippingAddress(recordada)} className="mb-2 min-h-10 text-left text-[13px] font-semibold text-teal-700 underline underline-offset-4">Volver a {recordada}</button>
+          ))}
           <textarea
             required
             value={shippingAddress}
             onChange={(e) => setShippingAddress(e.target.value)}
+            aria-label="Dirección de entrega"
             placeholder="Ej: Cra 10 # 20-30, Apto 301, Dosquebradas, Risaralda"
-            rows={3}
+            rows={2}
             className="w-full rounded-xl border border-gray-200 p-3 text-base resize-none focus:outline-none focus:ring-2 focus:ring-teal-500"
           />
           </>)}
@@ -284,11 +299,12 @@ export default function PedidoPage() {
           </p>
         </div>
 
-        {/* Botón submit */}
+        {/* Siempre a la vista: quien repite no tiene que bajar hasta el final para confirmar. */}
+        <div className="flotante sticky bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] z-20 short:bottom-14">
         <button
           type="submit"
           disabled={!canSubmit}
-          className="w-full py-4 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white font-bold rounded-2xl transition flex items-center justify-center gap-2"
+          className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#FBB03F] px-5 font-display text-[16px] font-bold text-[#0d4a45] shadow-[0_8px_24px_rgba(13,74,69,.28)] transition-transform duration-150 active:scale-[0.98] disabled:bg-gray-200 disabled:text-gray-600 disabled:shadow-none"
         >
           {mutation.isPending ? (
             <>
@@ -296,9 +312,10 @@ export default function PedidoPage() {
               Confirmando pedido...
             </>
           ) : (
-            falta || <>{nacional ? `Pagar ${formatCOP(total)}` : 'Confirmar pedido'} <Check className="h-5 w-5" /></>
+            falta || <>{metodo === 'bold' ? `Pagar ${formatCOP(total)}` : `Confirmar pedido · ${formatCOP(total)}`} <Check className="h-5 w-5" /></>
           )}
         </button>
+        </div>
       </form>
     </div>
   );

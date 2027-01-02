@@ -355,6 +355,8 @@ def render_invoice_html(*, order, customer_name: str, customer_doc: str) -> str:
         + "Hola%2C%20tengo%20una%20pregunta%20sobre%20mi%20compra"
     )
 
+    qr_app = _qr_data_uri("https://bigotesypaticas.com/app?c=factura")
+
     notes_html = ""
     if order.notes:
         notes_html = f'<div class="notes"><strong>Notas:</strong> {escape(order.notes)}</div>'
@@ -703,9 +705,10 @@ def render_invoice_html(*, order, customer_name: str, customer_doc: str) -> str:
         <img src="{qr}" alt="WhatsApp" />
         <div class="footer-text">
             <p class="thanks">¡Gracias por tu compra!</p>
-            <p>Escanea el código para escribirnos por WhatsApp si tienes alguna pregunta sobre tu pedido.</p>
+            <p>Escanea el código para escribirnos por WhatsApp si tienes alguna pregunta sobre tu pedido. Con el de la derecha abres nuestra app: la próxima vez pides esto mismo en dos toques.</p>
             <p><strong>Samara Plaza Mall, Local 2</strong> · 320 687 6633 · bigotesypaticasdosquebradas@gmail.com · @bigotesypaticas</p>
         </div>
+        <img src="{qr_app}" alt="App de Bigotes y Paticas" />
     </div>
 </body>
 </html>"""

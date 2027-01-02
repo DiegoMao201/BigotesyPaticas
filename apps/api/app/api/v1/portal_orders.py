@@ -60,6 +60,10 @@ class OrderOut(BaseModel):
     images: list[str] = []
     items_count: int | None = None
     total: float | None = None
+    # 1-ene-2027: para que el siguiente pedido ya traiga la dirección y la forma de pago.
+    shipping_address: str | None = None
+    shipping_mode: str | None = None
+    payment_method: str | None = None
 
 
 def _order_out(o: PortalOrder, points: int | None = None) -> OrderOut:
@@ -74,6 +78,9 @@ def _order_out(o: PortalOrder, points: int | None = None) -> OrderOut:
         notes=o.notes,
         created_at=o.created_at.isoformat(),
         points_earned=points or o.points_awarded or None,
+        shipping_address=o.shipping_address,
+        shipping_mode=o.shipping_mode,
+        payment_method=o.payment_method,
     )
 
 

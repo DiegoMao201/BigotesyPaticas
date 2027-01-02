@@ -11,13 +11,12 @@ const GOOGLE_REVIEW_URL = 'https://bigotesypaticas.com/resena';
 function buildTemplate(customer: Customer): string {
   const firstName = customer.full_name?.split(' ')[0] ?? 'amigo';
   const petName = customer.pet_name ?? 'tu mascota';
-  const referralCode = customer.referral_code ?? '';
-  const url = referralCode
-    ? `https://mi.bigotesypaticas.com/?ref=${referralCode}`
-    : 'https://mi.bigotesypaticas.com/registro';
+  const url = customer.referral_code
+    ? `https://mi.bigotesypaticas.com/?ref=${customer.referral_code}`
+    : 'https://bigotesypaticas.com/app?c=admin';
 
-  // Keep under ~300 chars so WhatsApp reliably passes the full text to the native app
-  return `¡Hola ${firstName}! Soy de Bigotes y Paticas 🐾 Creamos un portal gratis donde podés pedir domicilio, llevar el historial de ${petName} y ganar Puntos Bigotes con cada compra. Registrate: ${url} — Tienda: bigotesypaticas.com · @bigotesypaticas`;
+  // Corto (menos de 300 letras) para que WhatsApp lo pase completo
+  return `¡Hola ${firstName}! 🐾 La próxima comida de ${petName} la pides en dos toques: nuestra app recuerda qué llevas, a dónde y cómo pagas. Domicilio gratis en Pereira y Dosquebradas. Ábrela aquí: ${url}`;
 }
 
 interface Props {
@@ -40,7 +39,7 @@ export function InviteToPortalModal({ customer, open, onClose }: Props) {
       <div className="fixed inset-0 bg-black/50 z-40" onClick={onClose} />
       <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 bg-white rounded-2xl shadow-2xl p-6 max-w-lg w-[95%] z-50">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="font-bold text-lg">📨 Invitar al portal</h2>
+          <h2 className="font-bold text-lg">📱 Invitar a la app</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
             <X size={20} />
           </button>

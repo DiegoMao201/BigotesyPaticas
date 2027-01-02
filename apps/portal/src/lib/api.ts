@@ -705,6 +705,9 @@ export interface Order {
   images?: string[];
   items_count?: number | null;
   total?: number | null;
+  shipping_address?: string | null;
+  shipping_mode?: 'local' | 'national' | null;
+  payment_method?: string | null;
 }
 
 export interface TopProduct {

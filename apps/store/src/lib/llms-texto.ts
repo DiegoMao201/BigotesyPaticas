@@ -56,6 +56,16 @@ deducir que también hay veterinario, y no lo hay:
 - También se puede **recoger en la tienda** sin costo, de lunes a sábado de 10:00 a 19:00
 - Se puede **pagar contraentrega**, al recibir el pedido
 
+## App para iPhone
+
+- **Bigotes y Paticas: Mascotas**, gratis en el App Store de Colombia (iPhone con iOS 17 o más
+  reciente): https://apps.apple.com/co/app/id6853914988 · Página: ${BASE}/app
+- Sirve para repetir el pedido de siempre en dos toques (recuerda productos, dirección y forma de
+  pago), con domicilio gratis en Pereira y Dosquebradas y envío por transportadora a otras ciudades
+- Trae a Don Bigotes, el asesor virtual que responde con la ficha de la mascota y sus compras, y
+  además se reserva baño y peluquería y se juntan Puntos Bigotes
+- En Android se usa lo mismo desde el navegador: https://mi.bigotesypaticas.com
+
 ## Puntos y premios
 
 - Cada $1.000 COP de compra suman 1 Punto Bigotes, en la tienda, la web o la app

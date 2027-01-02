@@ -33,8 +33,8 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   useEffect(() => setGuardado(useAuthStore.getState().customer), []);
   const pathname = usePathname();
   const enTienda = pathname === '/orders/new';
-  // Otras rejillas: los flotantes tapaban los productos.
-  const enRejilla = pathname === '/premios' || pathname === '/favoritos';
+  // Otras rejillas, y el pedido con su botón de confirmar: los flotantes los tapaban.
+  const enRejilla = pathname === '/premios' || pathname === '/favoritos' || pathname === '/pedido';
   // Inicio y tienda traen su cabecera con buscador, carrito y campana.
   const conCabecera = enTienda || pathname === '/dashboard';
 

@@ -42,8 +42,8 @@ function buildWhatsAppMsg(order: Order): string {
     `📅 *Fecha:* ${new Date(order.occurred_at).toLocaleDateString('es-CO', { dateStyle: 'medium' })}\n\n` +
     `🛍️ *Productos:*\n${items}\n\n` +
     `💰 *Total:* *$${Number(order.grand_total).toLocaleString('es-CO')}*\n\n` +
-    `📱 *¿Ya conocés nuestro portal?* Llevá el historial de tu mascota, acumulá Puntos Bigotes para reclamar snacks gratis y pedí domicilio:\n` +
-    `👉 https://mi.bigotesypaticas.com/registro\n\n` +
+    `📱 *La próxima la pides en dos toques:* nuestra app recuerda esta compra, a dónde la llevas y cómo pagas.\n` +
+    `👉 https://bigotesypaticas.com/app?c=venta\n\n` +
     `🛒 bigotesypaticas.com · 📸 @bigotesypaticas\n` +
     `📍 Samara Plaza Mall, Local 2 · 320 687 6633\n\n` +
     `¡Gracias por confiar en nosotros! 🐶🐱🐾`

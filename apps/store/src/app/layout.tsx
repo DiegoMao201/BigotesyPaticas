@@ -13,6 +13,7 @@ import { MetaPixel } from '@/components/analytics/MetaPixel';
 import { GoogleReviewPrompt } from '@/components/reviews/GoogleReviewPrompt';
 import { WhatsAppFloat } from '@/components/widgets/WhatsAppFloat';
 import { DonBigotes } from '@/components/widgets/DonBigotes';
+import { APP_STORE_ID } from '@/lib/app-iphone';
 import { PWAInstallBanner } from '@/components/widgets/PWAInstallBanner';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-sans', display: 'swap' });
@@ -87,6 +88,8 @@ export const metadata: Metadata = {
     shortcut: ['/favicon.ico'],
   },
   manifest: '/site.webmanifest',
+  // Safari en iPhone muestra arriba la franja de Apple para bajar (o abrir) la app.
+  itunes: { appId: APP_STORE_ID },
   openGraph: {
     type: 'website',
     locale: 'es_CO',

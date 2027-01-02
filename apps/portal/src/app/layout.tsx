@@ -24,6 +24,8 @@ export const metadata: Metadata = {
   title: { default: 'Mi Portal — Bigotes y Paticas', template: '%s | Bigotes y Paticas' },
   description: 'Gestiona las mascotas, pedidos y citas de Bigotes y Paticas.',
   manifest: '/manifest.json',
+  // Safari en iPhone: franja de Apple para bajar o abrir la app (dentro de la app no sale).
+  itunes: { appId: '6853914988' },
   appleWebApp: {
     capable: true,
     statusBarStyle: 'default',

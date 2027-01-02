@@ -682,3 +682,12 @@
   from { transform: translateY(24%) scale(0.9); }
   to { transform: none; }
 }
+
+/* /app (1-ene-2027): la foto de estudio nace del mismo verde del fondo, sin borde visible. */
+.escena-cielo { background: radial-gradient(90% 60% at 50% 62%, #0d5a4f 0%, #05332f 55%, #021f1e 100%); }
+.escena-alta { -webkit-mask-image: linear-gradient(transparent, #000 34%); mask-image: linear-gradient(transparent, #000 34%); }
+.escena-ancha {
+  -webkit-mask-image: linear-gradient(transparent, #000 30%), linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+  mask-image: linear-gradient(transparent, #000 30%), linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+  -webkit-mask-composite: source-in; mask-composite: intersect;
+}

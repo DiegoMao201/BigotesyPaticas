@@ -71,8 +71,8 @@ const SCENARIOS: Scenario[] = [
       '🛒 *Tienda online:* https://bigotesypaticas.com\n' +
       '  +500 productos: concentrados, accesorios, medicamentos y más\n' +
       '  Envío gratis en pedidos desde $30.000\n\n' +
-      '📱 *Portal de clientes:* https://mi.bigotesypaticas.com\n' +
-      '  Pedí domicilio, acumulá Puntos Bigotes y llevá el carnet de tu mascota\n\n' +
+      '📱 *Nuestra app:* https://bigotesypaticas.com/app?c=whatsapp\n' +
+      '  Pide lo de siempre en dos toques y suma Puntos Bigotes\n\n' +
       '📍 *Tienda física:* Samara Plaza Mall, Local 2 · Dosquebradas\n' +
       '🕐 Lun–Sáb 10am–7pm\n\n' +
       '📸 Instagram: @bigotesypaticas\n' +
@@ -80,20 +80,16 @@ const SCENARIOS: Scenario[] = [
   },
   {
     id: 'portal_invite',
-    label: 'Invitar al portal',
+    label: 'Invitar a la app',
     emoji: '📱',
-    description: 'Para que descarguen el portal como app',
+    description: 'Para que pidan lo de siempre en dos toques',
     message:
-      '¡Hola! 🐾 ¿Ya conocés el *portal de clientes* de Bigotes y Paticas?\n\n' +
-      '👉 https://mi.bigotesypaticas.com\n\n' +
-      '¿Qué podés hacer?\n' +
-      '✓ Pedir domicilio sin llamar\n' +
-      '✓ Ver el historial de productos y salud de tu mascota\n' +
-      '✓ Ganar *Puntos Bigotes* con cada compra y reclamar snacks gratis\n' +
-      '✓ Calificar tus compras y ganar puntos extra\n\n' +
-      '🆓 Es gratis y tardás 30 segundos en registrarte.\n' +
-      'Desde el celular, abrís el link y podés instalarlo como app.\n\n' +
-      '📸 @bigotesypaticas · 🛒 bigotesypaticas.com',
+      '¡Hola! 🐾 La próxima vez que se acabe la comida, la pides en *dos toques*.\n\n' +
+      'La app de *Bigotes y Paticas* recuerda qué le compras a tu mascota, a dónde lo llevas y cómo pagas. Tú solo confirmas.\n\n' +
+      '👉 https://bigotesypaticas.com/app?c=whatsapp\n\n' +
+      'Y si tienes dudas, le preguntas a *Don Bigotes*, nuestro asesor virtual: ya sabe qué come y qué has llevado.\n\n' +
+      '🚚 Domicilio gratis en Pereira y Dosquebradas\n' +
+      '📱 En iPhone se baja del App Store; en Android entras desde el mismo enlace.',
   },
   {
     id: 'como_pedir',
@@ -103,12 +99,12 @@ const SCENARIOS: Scenario[] = [
     message:
       '¡Hola! Te explico cómo pedir en *Bigotes y Paticas* 🐾\n\n' +
       '*Opción 1 — Por la tienda online:*\n' +
-      '1. Entrá a https://bigotesypaticas.com\n' +
-      '2. Buscá el producto y agregalo al carrito\n' +
-      '3. Nos escribís por WhatsApp con tu pedido y dirección\n\n' +
-      '*Opción 2 — Por el portal (recomendado):*\n' +
-      '1. Registrate gratis en https://mi.bigotesypaticas.com\n' +
-      '2. Pedís desde el portal y acumulás Puntos Bigotes\n\n' +
+      '1. Entra a https://bigotesypaticas.com\n' +
+      '2. Busca el producto y agrégalo al carrito\n' +
+      '3. Nos escribes por WhatsApp con tu pedido y dirección\n\n' +
+      '*Opción 2 — Por la app (la más rápida):*\n' +
+      '1. Ábrela aquí: https://bigotesypaticas.com/app?c=whatsapp\n' +
+      '2. Desde el segundo pedido, repites lo de siempre en dos toques\n\n' +
       '🚚 *Envío:* el mismo día en Pereira y Dosquebradas\n' +
       '💰 *Envío gratis* en pedidos desde $30.000\n' +
       '💵 Pago contra entrega (efectivo, tarjeta, Nequi, Daviplata)\n\n' +
@@ -127,7 +123,7 @@ const SCENARIOS: Scenario[] = [
       '🗺️ Ver en Google Maps:\n' +
       'https://www.google.com/maps/search/?api=1&query=Bigotes+y+Paticas+Samara+Plaza+Mall+Dosquebradas\n\n' +
       '🚚 También hacemos *domicilio el mismo día* a Pereira y Dosquebradas.\n' +
-      'Pedí por el portal: https://mi.bigotesypaticas.com\n\n' +
+      'Pide por la app: https://bigotesypaticas.com/app?c=whatsapp\n\n' +
       '💬 320 687 6633 · 📸 @bigotesypaticas',
   },
   {
@@ -143,7 +139,7 @@ const SCENARIOS: Scenario[] = [
       '🍖 Snacks: https://bigotesypaticas.com/categorias/snacks\n\n' +
       '🔍 Buscar todos los productos: https://bigotesypaticas.com/categorias/todos\n\n' +
       '🚚 Envío gratis desde $30.000 · Entrega el mismo día\n' +
-      '📱 Portal de puntos: https://mi.bigotesypaticas.com · 📸 @bigotesypaticas',
+      '📱 La app: https://bigotesypaticas.com/app?c=whatsapp · 📸 @bigotesypaticas',
   },
 ];
 
