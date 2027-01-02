@@ -44,9 +44,11 @@ const ESTADO_ES: Record<string, string> = {
   Delayed: 'Retrasado',
 };
 
+/** Fecha en hora de Bogotá (en UTC ya es mañana desde las 7 p. m.). Nunca sugiere un domingo: la tienda cierra. */
 function hoyMas(dias: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + dias);
+  const d = new Date(Date.now() - 5 * 3600_000);
+  d.setUTCDate(d.getUTCDate() + dias);
+  if (dias > 0 && d.getUTCDay() === 0) d.setUTCDate(d.getUTCDate() + 1);
   return d.toISOString().slice(0, 10);
 }
 
@@ -122,7 +124,7 @@ export function EnvioNacionalPanel({ orderId, order, onNotif, onChanged }: Props
   const cerrado = ['delivered', 'cancelled', 'returned'].includes(order.workflow_status ?? '');
 
   return (
-    <div className="rounded-xl border-2 border-sky-200 bg-sky-50/60 p-3 flex flex-col gap-3 text-sm">
+    <div className="rounded-xl border-2 border-sky-200 bg-sky-50/60 p-3 flex flex-col gap-3 text-sm text-gray-800">
       <div className="flex items-center gap-2">
         <Truck size={16} className="text-sky-700 shrink-0" />
         <p className="font-bold text-sky-900">Envío nacional por transportadora</p>
@@ -304,7 +306,7 @@ export function EnvioNacionalPanel({ orderId, order, onNotif, onChanged }: Props
                 <div>
                   <label className="text-[11px] text-gray-600 flex flex-col gap-0.5">
                     Fecha
-                    <input type="date" value={fecha} min={hoyMas(0)} onChange={(e) => setFecha(e.target.value)} className="rounded border border-gray-200 px-2 py-1 text-xs" />
+                    <input type="date" value={fecha} min={hoyMas(0)} onChange={(e) => setFecha(e.target.value)} className="rounded border border-gray-200 bg-white [color-scheme:light] px-2 py-1 text-xs text-gray-900" />
                   </label>
                 </div>
                 <p className="text-[11px] text-gray-500">El sistema prueba las franjas que acepta la transportadora y le manda al mensajero la dirección y nuestro horario. Ten el paquete cerrado y con la etiqueta pegada. Envia puede cobrar la recogida del saldo.</p>
