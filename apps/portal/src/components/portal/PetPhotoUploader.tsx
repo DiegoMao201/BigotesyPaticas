@@ -32,10 +32,20 @@ export function PetPhotoUploader({
     onSuccess: (updated) => {
       qc.invalidateQueries({ queryKey: ['portal-pets'] });
       qc.setQueryData(['portal-pet', petId], updated);
-      toast.success('✅ Foto actualizada');
+      toast.success('Foto actualizada');
       setPreview(null);
     },
     onError: (err: Error) => toast.error(err.message ?? 'No se pudo subir la foto'),
+  });
+
+  const { mutate: quitar, isPending: quitando } = useMutation({
+    mutationFn: () => pets.update(petId, { photo_url: null }),
+    onSuccess: (updated) => {
+      qc.invalidateQueries({ queryKey: ['portal-pets'] });
+      qc.setQueryData(['portal-pet', petId], updated);
+      toast.success('Foto quitada');
+    },
+    onError: (err: Error) => toast.error(err.message),
   });
 
   function handleFile(file: File | undefined) {
@@ -135,6 +145,12 @@ export function PetPhotoUploader({
           Cámara
         </button>
       </div>
+
+      {currentPhotoUrl && (
+        <button type="button" disabled={isPending || quitando} onClick={() => quitar()} className="-my-1 min-h-11 text-sm font-semibold text-muted disabled:opacity-50">
+          {quitando ? 'Quitando…' : 'Quitar la foto'}
+        </button>
+      )}
 
       {/* Tip card */}
       <div

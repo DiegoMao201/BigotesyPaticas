@@ -51,7 +51,7 @@ export function CarnetBoton({ pet, className, style, children }: { pet: Pet; cla
                   </a>
                 ) : (
                   <>
-                    <ElegirFoto petId={pet.id} onLista={(p) => setFoto(`${p.photo_url}?v=${Date.now()}`)} />
+                    <ElegirFoto petId={pet.id} onLista={(p) => setFoto(p.photo_url)} />
                     <a {...enlace} onClick={() => setAbierta(false)} className="mt-1.5 flex h-12 w-full items-center justify-center gap-1.5 text-sm font-semibold text-gray-600">
                       <Download className="h-4 w-4" /> Descargar sin foto
                     </a>

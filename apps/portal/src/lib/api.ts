@@ -148,6 +148,8 @@ export interface Pet {
   health_records: HealthRecord[];
 }
 
+export type HealthRecordIn = Omit<HealthRecord, 'id' | 'created_at' | 'days_until_due' | 'alert_level'>;
+
 export type PetCreate = {
   name: string;
   species: string;
@@ -169,8 +171,11 @@ export const pets = {
   update: (id: string, data: Partial<PetCreate>) =>
     request<Pet>(`/pets/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   delete: (id: string) => request<{ ok: boolean }>(`/pets/${id}`, { method: 'DELETE' }),
-  addHealthRecord: (petId: string, data: Omit<HealthRecord, 'id' | 'created_at' | 'days_until_due' | 'alert_level'>) =>
+  addHealthRecord: (petId: string, data: HealthRecordIn) =>
     request<HealthRecord>(`/pets/${petId}/health`, { method: 'POST', body: JSON.stringify(data) }),
+  updateHealthRecord: (petId: string, id: string, data: HealthRecordIn) =>
+    request<HealthRecord>(`/pets/${petId}/health/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteHealthRecord: (petId: string, id: string) => request<{ ok: boolean }>(`/pets/${petId}/health/${id}`, { method: 'DELETE' }),
   uploadPhoto: async (petId: string, file: File): Promise<Pet> => {
     const form = new FormData();
     form.append('file', file);

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
@@ -8,14 +9,18 @@ import { toast } from 'sonner';
 import {
   ArrowLeft, Download, Plus, AlertCircle,
   CheckCircle, Clock, ChevronDown, ChevronUp,
-  Syringe, ShieldPlus, Stethoscope, Hospital, ClipboardList, Utensils, type LucideIcon,
+  Pencil, Trash2, Syringe, ShieldPlus, Stethoscope, Hospital, ClipboardList, Utensils, type LucideIcon,
 } from 'lucide-react';
-import { pets, type HealthRecord } from '@/lib/api';
+import { pets, type HealthRecord, type HealthRecordIn } from '@/lib/api';
 import { PET_THEME_COLORS } from '@/lib/pet-store';
 import { getSpeciesEmoji, formatDate, formatRelativeDate, cn } from '@/lib/utils';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { CarnetBoton } from '@/components/portal/CarnetBoton';
 import { PetPhotoUploader } from '@/components/portal/PetPhotoUploader';
+
+const VACIO = () => ({
+  record_type: 'vacuna', name: '', applied_at: new Date().toLocaleDateString('en-CA'), next_due_at: '', vet_name: '', notes: '',
+});
 
 export default function PetDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -28,36 +33,36 @@ export default function PetDetailPage() {
   });
 
   const [showAddHealth, setShowAddHealth] = useState(false);
-  const [healthForm, setHealthForm] = useState({
-    record_type: 'vacuna',
-    name: '',
-    applied_at: new Date().toISOString().split('T')[0],
-    next_due_at: '',
-    vet_name: '',
-    notes: '',
+  const [editando, setEditando] = useState<string | null>(null);
+  const [seguro, setSeguro] = useState(false);
+  const [healthForm, setHealthForm] = useState(VACIO);
+  const cerrar = () => { setShowAddHealth(false); setEditando(null); setSeguro(false); setHealthForm(VACIO()); };
+  const refrescar = () => {
+    qc.invalidateQueries({ queryKey: ['portal-pet', id] });
+    qc.invalidateQueries({ queryKey: ['portal-pets'] });
+  };
+
+  const { mutate: saveRecord, isPending } = useMutation({
+    mutationFn: (f: ReturnType<typeof VACIO>) => {
+      const data: HealthRecordIn = { ...f, next_due_at: f.next_due_at || null, vet_name: f.vet_name || null, notes: f.notes || null };
+      return editando ? pets.updateHealthRecord(id, editando, data) : pets.addHealthRecord(id, data);
+    },
+    onSuccess: () => { refrescar(); toast.success(editando ? 'Registro actualizado' : 'Registro guardado'); cerrar(); },
+    onError: (err: Error) => toast.error(err.message),
+  });
+  const { mutate: borrarRegistro, isPending: borrando } = useMutation({
+    mutationFn: (rid: string) => pets.deleteHealthRecord(id, rid),
+    onSuccess: () => { refrescar(); toast.success('Registro eliminado'); cerrar(); },
+    onError: (err: Error) => toast.error(err.message),
   });
 
-  const { mutate: addRecord, isPending } = useMutation({
-    mutationFn: (data: typeof healthForm) =>
-      pets.addHealthRecord(id, {
-        ...data,
-        next_due_at: data.next_due_at || null,
-        vet_name: data.vet_name || null,
-        notes: data.notes || null,
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['portal-pet', id] });
-      qc.invalidateQueries({ queryKey: ['portal-pets'] });
-      toast.success('Registro guardado');
-      setShowAddHealth(false);
-      setHealthForm({
-        record_type: 'vacuna', name: '',
-        applied_at: new Date().toISOString().split('T')[0],
-        next_due_at: '', vet_name: '', notes: '',
-      });
-    },
-    onError: (err: any) => toast.error(err.message),
-  });
+  function editar(hr: HealthRecord) {
+    setHealthForm({ record_type: hr.record_type, name: hr.name, applied_at: hr.applied_at, next_due_at: hr.next_due_at ?? '', vet_name: hr.vet_name ?? '', notes: hr.notes ?? '' });
+    setEditando(hr.id);
+    setSeguro(false);
+    setShowAddHealth(true);
+    setTimeout(() => document.getElementById('registro-salud')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
+  }
 
   if (isLoading) return <LoadingSpinner />;
   if (!pet) return <p className="p-6 text-muted">Mascota no encontrada.</p>;
@@ -75,10 +80,14 @@ export default function PetDetailPage() {
         <div className="flex items-center justify-between mb-6">
           <button
             onClick={() => router.back()}
-            className="p-2 rounded-xl bg-white/20 text-white"
+            aria-label="Volver"
+            className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/20 text-white"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
+          <Link href={`/pets/${id}/editar`} className="flex h-11 items-center gap-1.5 rounded-xl bg-white/20 px-4 text-sm font-semibold text-white">
+            <Pencil className="h-4 w-4" /> Editar
+          </Link>
         </div>
 
         {/* Avatar centrado + nombre */}
@@ -114,7 +123,7 @@ export default function PetDetailPage() {
               pet.age_years != null
                 ? `${pet.age_years} año${pet.age_years !== 1 ? 's' : ''}${pet.age_months ? ` y ${pet.age_months} mes${pet.age_months !== 1 ? 'es' : ''}` : ''}`
                 : null,
-              pet.weight_kg ? `${pet.weight_kg} kg` : null,
+              pet.weight_kg ? `${String(pet.weight_kg).replace('.', ',')} kg` : null,
             ].filter(Boolean).join(' · ')}
           </p>
 
@@ -146,8 +155,9 @@ export default function PetDetailPage() {
           <div className="flex items-center justify-between mb-3">
             <h2 className="font-display font-bold text-foreground">Historial de salud</h2>
             <button
-              onClick={() => setShowAddHealth(!showAddHealth)}
-              className="flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-xl"
+              onClick={() => (showAddHealth ? cerrar() : setShowAddHealth(true))}
+              aria-expanded={showAddHealth}
+              className="flex min-h-11 items-center gap-1 rounded-xl px-3.5 text-[13px] font-semibold"
               style={{ backgroundColor: theme.light, color: theme.dark }}
             >
               <Plus className="h-3.5 w-3.5" />
@@ -159,6 +169,7 @@ export default function PetDetailPage() {
           {/* Formulario add registro */}
           {showAddHealth && (
             <motion.div
+              id="registro-salud"
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
@@ -212,21 +223,26 @@ export default function PetDetailPage() {
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowAddHealth(false)}
+                  onClick={cerrar}
                   className="btn-outline flex-1"
                 >
                   Cancelar
                 </button>
                 <button
                   type="button"
-                  disabled={isPending || !healthForm.name}
-                  onClick={() => addRecord(healthForm)}
+                  disabled={isPending || !healthForm.name.trim()}
+                  onClick={() => saveRecord(healthForm)}
                   className="btn-primary flex-1"
                   style={{ backgroundColor: theme.primary }}
                 >
-                  {isPending ? '...' : 'Guardar'}
+                  {isPending ? 'Guardando…' : editando ? 'Guardar cambios' : 'Guardar'}
                 </button>
               </div>
+              {editando && (
+                <button type="button" disabled={borrando} onClick={() => (seguro ? borrarRegistro(editando) : setSeguro(true))} className={cn('flex min-h-11 items-center justify-center gap-2 rounded-xl text-sm font-semibold disabled:opacity-50', seguro ? 'bg-red-700 text-white' : 'text-red-700')}>
+                  <Trash2 className="h-4 w-4" /> {borrando ? 'Eliminando…' : seguro ? 'Toca otra vez para eliminarlo' : 'Eliminar este registro'}
+                </button>
+              )}
             </motion.div>
           )}
 
@@ -238,7 +254,7 @@ export default function PetDetailPage() {
           ) : (
             <div className="flex flex-col gap-2">
               {pet.health_records.map((hr) => (
-                <HealthRecordCard key={hr.id} record={hr} theme={theme} />
+                <HealthRecordCard key={hr.id} record={hr} theme={theme} onEditar={() => editar(hr)} />
               ))}
             </div>
           )}
@@ -251,8 +267,10 @@ export default function PetDetailPage() {
 function HealthRecordCard({
   record,
   theme,
+  onEditar,
 }: {
   record: HealthRecord;
+  onEditar: () => void;
   theme: { primary: string; light: string; dark: string };
 }) {
   const alertIcon =
@@ -274,7 +292,7 @@ function HealthRecordCard({
   const IconoRegistro = RECORD_ICONS[record.record_type] ?? ClipboardList;
 
   return (
-    <div className="card py-3 flex items-start gap-3">
+    <button type="button" onClick={onEditar} aria-label={`Editar ${record.name}`} className="card flex w-full items-start gap-3 py-3 text-left">
       <div
         className="h-9 w-9 rounded-xl flex items-center justify-center shrink-0"
         style={{ backgroundColor: theme.light, color: theme.dark }}
@@ -294,6 +312,7 @@ function HealthRecordCard({
         )}
       </div>
       {alertIcon}
-    </div>
+      <Pencil className="h-4 w-4 shrink-0 text-muted" />
+    </button>
   );
 }

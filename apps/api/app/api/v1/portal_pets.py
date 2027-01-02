@@ -6,12 +6,12 @@ import io
 import os
 import re
 import uuid
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, HTTPException, Response, UploadFile, status
-from pydantic import AfterValidator, BaseModel
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 from slugify import slugify
 from sqlalchemy import and_, select
 
@@ -23,7 +23,6 @@ from app.models.portal import HealthRecord, Pet
 router = APIRouter(prefix="/portal/pets", tags=["portal"])
 
 COLOR_THEMES = {"teal", "coral", "amber", "purple", "pink", "green"}
-RECORD_TYPES = {"vacuna", "desparasitacion", "consulta", "cirugia", "otro"}
 
 
 # ── schemas ───────────────────────────────────────────────────────────
@@ -52,13 +51,36 @@ def _peso_en_kilos(v: float | None) -> float | None:
 Peso = Annotated[float | None, AfterValidator(_peso_en_kilos)]
 
 
+def _fecha(v: str | None) -> str | None:
+    if not v:
+        return None
+    try:
+        date.fromisoformat(v)
+    except ValueError as exc:
+        raise ValueError("Revisa la fecha") from exc
+    return v
+
+
+def _nacimiento(v: str | None) -> str | None:
+    v = _fecha(v)
+    # Un día de holgura: el servidor va en UTC y en Bogotá todavía puede ser "ayer".
+    if v and date.fromisoformat(v) > date.today() + timedelta(days=1):
+        raise ValueError("La fecha de nacimiento no puede ser futura")
+    return v
+
+
+Fecha = Annotated[str | None, AfterValidator(_fecha)]
+Nacimiento = Annotated[str | None, AfterValidator(_nacimiento)]
+Nombre = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
 class PetIn(BaseModel):
-    name: str
-    species: str
-    breed: str | None = None
-    birth_date: str | None = None  # YYYY-MM-DD
+    name: Nombre
+    species: Nombre
+    breed: str | None = Field(default=None, max_length=100)
+    birth_date: Nacimiento = None  # YYYY-MM-DD
     weight_kg: Peso = None
-    food_brand: str | None = None
+    food_brand: str | None = Field(default=None, max_length=200)
     food_freq_days: int | None = None
     color_theme: str = "teal"
     photo_url: FotoPropia = None
@@ -66,12 +88,12 @@ class PetIn(BaseModel):
 
 
 class PetUpdate(BaseModel):
-    name: str | None = None
-    species: str | None = None
-    breed: str | None = None
-    birth_date: str | None = None
+    name: Nombre | None = None
+    species: Nombre | None = None
+    breed: str | None = Field(default=None, max_length=100)
+    birth_date: Nacimiento = None
     weight_kg: Peso = None
-    food_brand: str | None = None
+    food_brand: str | None = Field(default=None, max_length=200)
     food_freq_days: int | None = None
     color_theme: str | None = None
     photo_url: FotoPropia = None
@@ -79,11 +101,11 @@ class PetUpdate(BaseModel):
 
 
 class HealthRecordIn(BaseModel):
-    record_type: str
-    name: str
-    applied_at: str  # YYYY-MM-DD
-    next_due_at: str | None = None
-    vet_name: str | None = None
+    record_type: Literal["vacuna", "desparasitacion", "consulta", "cirugia", "otro"]
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    applied_at: date
+    next_due_at: Fecha = None
+    vet_name: str | None = Field(default=None, max_length=200)
     notes: str | None = None
 
 
@@ -120,6 +142,28 @@ class PetOut(BaseModel):
     health_records: list[HealthRecordOut]
 
 
+def _hr_out(hr: HealthRecord) -> HealthRecordOut:
+    dias = (hr.next_due_at - date.today()).days if hr.next_due_at else None
+    alerta = None if dias is None else "overdue" if dias < 0 else "soon" if dias <= 30 else "ok"
+    return HealthRecordOut(
+        id=str(hr.id),
+        record_type=hr.record_type,
+        name=hr.name,
+        applied_at=str(hr.applied_at),
+        next_due_at=str(hr.next_due_at) if hr.next_due_at else None,
+        vet_name=hr.vet_name,
+        notes=hr.notes,
+        created_at=hr.created_at.isoformat(),
+        days_until_due=dias,
+        alert_level=alerta,
+    )
+
+
+def _con_version(url: str | None, pet: Pet) -> str | None:
+    """La foto nueva se guarda con el mismo nombre: sin esto el celular sigue mostrando la vieja."""
+    return f"{url}?v={int(pet.updated_at.timestamp())}" if url and pet.updated_at else url
+
+
 def _pet_out(pet: Pet) -> PetOut:
     today = date.today()
     age_y = age_m = None
@@ -129,41 +173,7 @@ def _pet_out(pet: Pet) -> PetOut:
         age_y = delta_days // 365
         age_m = (delta_days % 365) // 30
 
-    records = []
-    for hr in pet.health_records or []:
-        nd = None
-        if hr.next_due_at:
-            nd_date = hr.next_due_at if isinstance(hr.next_due_at, date) else hr.next_due_at.date()
-            nd = str(nd_date)
-            days = (nd_date - today).days
-            if days < 0:
-                alert = "overdue"
-            elif days <= 30:
-                alert = "soon"
-            else:
-                alert = "ok"
-            days_until = days
-        else:
-            days_until = None
-            alert = None
-
-        records.append(
-            HealthRecordOut(
-                id=str(hr.id),
-                record_type=hr.record_type,
-                name=hr.name,
-                applied_at=str(
-                    hr.applied_at if isinstance(hr.applied_at, date) else hr.applied_at.date()
-                ),
-                next_due_at=nd,
-                vet_name=hr.vet_name,
-                notes=hr.notes,
-                created_at=hr.created_at.isoformat(),
-                days_until_due=days_until,
-                alert_level=alert,
-            )
-        )
-
+    records = [_hr_out(hr) for hr in pet.health_records or []]
     records.sort(key=lambda r: r.applied_at, reverse=True)
 
     return PetOut(
@@ -176,8 +186,8 @@ def _pet_out(pet: Pet) -> PetOut:
         food_brand=pet.food_brand,
         food_freq_days=pet.food_freq_days,
         color_theme=pet.color_theme,
-        photo_url=pet.photo_url,
-        thumb_url=getattr(pet, "thumb_url", None),
+        photo_url=_con_version(pet.photo_url, pet),
+        thumb_url=_con_version(getattr(pet, "thumb_url", None), pet),
         notes=pet.notes,
         created_at=pet.created_at.isoformat(),
         age_years=age_y,
@@ -274,10 +284,13 @@ async def update_pet(
             status_code=422, detail=f"color_theme inválido. Opciones: {COLOR_THEMES}"
         )
     for field, value in payload.model_dump(exclude_unset=True).items():
+        if value is None and field in {"name", "species", "color_theme"}:
+            continue  # estos no pueden quedar vacíos
         if field == "birth_date" and value:
-            setattr(pet, field, date.fromisoformat(value))
-        else:
-            setattr(pet, field, value)
+            value = date.fromisoformat(value)
+        if field == "photo_url" and not value:
+            pet.thumb_url = None
+        setattr(pet, field, None if value == "" else value)
     await db.commit()
     await db.refresh(pet)
     return _pet_out(pet)
@@ -353,6 +366,7 @@ async def upload_pet_photo(
     # Actualizar URL en DB (servida por StaticFiles bajo /media/pets/)
     pet.photo_url = f"/media/pets/{pet_id}.{ext}"
     pet.thumb_url = f"/media/pets/{pet_id}_thumb.jpg"
+    pet.updated_at = datetime.now(UTC)  # la dirección no cambia al reemplazar la foto
     await db.commit()
     await db.refresh(pet)
     return _pet_out(pet)
@@ -369,38 +383,64 @@ async def add_health_record(
     customer: Customer = PortalUser,
 ) -> HealthRecordOut:
     pet = await _get_own_pet(pet_id, customer, db)
-    hr = HealthRecord(
-        pet_id=pet.id,
-        record_type=payload.record_type,
-        name=payload.name,
-        applied_at=date.fromisoformat(payload.applied_at),
-        next_due_at=date.fromisoformat(payload.next_due_at) if payload.next_due_at else None,
-        vet_name=payload.vet_name,
-        notes=payload.notes,
-    )
+    hr = HealthRecord(pet_id=pet.id, **_datos_registro(payload))
     db.add(hr)
     await db.commit()
     await db.refresh(hr)
+    return _hr_out(hr)
 
-    nd = str(hr.next_due_at) if hr.next_due_at else None
-    days_until = alert = None
-    if hr.next_due_at:
-        nd_date = hr.next_due_at if isinstance(hr.next_due_at, date) else hr.next_due_at.date()
-        days_until = (nd_date - date.today()).days
-        alert = "overdue" if days_until < 0 else ("soon" if days_until <= 30 else "ok")
 
-    return HealthRecordOut(
-        id=str(hr.id),
-        record_type=hr.record_type,
-        name=hr.name,
-        applied_at=str(hr.applied_at),
-        next_due_at=nd,
-        vet_name=hr.vet_name,
-        notes=hr.notes,
-        created_at=hr.created_at.isoformat(),
-        days_until_due=days_until,
-        alert_level=alert,
-    )
+def _datos_registro(p: HealthRecordIn) -> dict:
+    return {
+        "record_type": p.record_type,
+        "name": p.name,
+        "applied_at": p.applied_at,
+        "next_due_at": date.fromisoformat(p.next_due_at) if p.next_due_at else None,
+        "vet_name": p.vet_name or None,
+        "notes": p.notes or None,
+    }
+
+
+async def _registro_propio(
+    pet_id: uuid.UUID, record_id: uuid.UUID, customer: Customer, db: DBSession
+) -> HealthRecord:
+    pet = await _get_own_pet(pet_id, customer, db)
+    hr = (
+        await db.execute(
+            select(HealthRecord).where(HealthRecord.id == record_id, HealthRecord.pet_id == pet.id)
+        )
+    ).scalar_one_or_none()
+    if not hr:
+        raise HTTPException(status_code=404, detail="Ese registro ya no está")
+    return hr
+
+
+@router.put("/{pet_id}/health/{record_id}", response_model=HealthRecordOut)
+async def update_health_record(
+    pet_id: uuid.UUID,
+    record_id: uuid.UUID,
+    payload: HealthRecordIn,
+    db: DBSession,
+    customer: Customer = PortalUser,
+) -> HealthRecordOut:
+    hr = await _registro_propio(pet_id, record_id, customer, db)
+    for campo, valor in _datos_registro(payload).items():
+        setattr(hr, campo, valor)
+    await db.commit()
+    await db.refresh(hr)
+    return _hr_out(hr)
+
+
+@router.delete("/{pet_id}/health/{record_id}")
+async def delete_health_record(
+    pet_id: uuid.UUID,
+    record_id: uuid.UUID,
+    db: DBSession,
+    customer: Customer = PortalUser,
+) -> dict:
+    await db.delete(await _registro_propio(pet_id, record_id, customer, db))
+    await db.commit()
+    return {"ok": True}
 
 
 # ── color por tema ────────────────────────────────────────────────────
