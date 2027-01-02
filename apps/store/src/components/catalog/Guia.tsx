@@ -4,6 +4,7 @@
  * Los pasos para encontrar sin perderse (1-ene-2027, Diego: "mostrar el portafolio por marcas
  * por categoría para perro o gato es guiar al cliente, no confundirlo"). Las categorías van
  * con dibujo propio; las marcas, con su empaque más vendido dentro de lo que se está mirando.
+ * Sin precarga en los filtros: 80 marcas a la vista serían 80 páginas pedidas de golpe.
  * Todo lo que aparece lleva al menos a un producto: lo cuenta la API con los filtros puestos.
  */
 import Image from 'next/image';
@@ -29,7 +30,7 @@ export function FichasCategoria({ fichas, filtro, rejilla }: { fichas: Ficha[]; 
     <ul className={rejilla ? 'grid grid-cols-3 gap-2.5 sm:grid-cols-4 sm:gap-4 lg:grid-cols-5' : 'scrollbar-hide -mx-4 flex gap-2.5 overflow-x-auto px-4 py-1 lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0'}>
       {fichas.map((f) => (
         <li key={f.clave} className={rejilla ? '' : 'w-[104px] shrink-0 lg:w-[112px]'}>
-          <Link href={f.href} scroll={!filtro} rel={filtro ? 'nofollow' : undefined} aria-current={f.activa ? 'true' : undefined} className={`${BASE} ${anillo(f.activa)}`}>
+          <Link href={f.href} scroll={!filtro} prefetch={filtro ? false : undefined} rel={filtro ? 'nofollow' : undefined} aria-current={f.activa ? 'true' : undefined} className={`${BASE} ${anillo(f.activa)}`}>
             <Cargando />
             <span className="relative block aspect-square bg-gray-100">
               {f.imagen && <Image src={f.imagen} alt="" fill sizes={rejilla ? '(min-width: 1024px) 220px, 33vw' : '112px'} className="object-cover" />}
@@ -48,7 +49,7 @@ export function FichasMarca({ fichas }: { fichas: Ficha[] }) {
     <ul key={fichas.find((f) => f.activa)?.clave ?? ''} className="scrollbar-hide -mx-4 flex gap-2.5 overflow-x-auto px-4 py-1 lg:mx-0 lg:px-1">
       {fichas.map((f) => (
         <li key={f.clave} className="w-[112px] shrink-0">
-          <Link href={f.href} scroll={false} rel="nofollow" aria-current={f.activa ? 'true' : undefined} className={`${BASE} ${anillo(f.activa)} flex flex-col items-center px-2 pb-2.5 pt-3`}>
+          <Link href={f.href} scroll={false} prefetch={false} rel="nofollow" aria-current={f.activa ? 'true' : undefined} className={`${BASE} ${anillo(f.activa)} flex flex-col items-center px-2 pb-2.5 pt-3`}>
             <Cargando />
             <span className="relative block h-[72px] w-full">
               {f.imagen

@@ -50,7 +50,9 @@ const ruta = (cat: string | null, marca: string | null, para: string | null) => 
 
 export default function TiendaPage() {
   const [cat, setCat] = useState<string | null>(null);
-  const [petType, setPetType] = useState<string | null>(null);
+  const [especieDe, setPetType] = useState<string | null>(null);
+  // Peces y hámster no son ni perro ni gato: ahí el filtro de especie lo dejaría vacío.
+  const petType = cat === 'otras-mascotas' ? null : especieDe;
   const [orden, setOrden] = useState('popular');
   const [abierto, setAbierto] = useState<ShopProduct | null>(null);
   const [marca, setMarca] = useState<string | null>(null);
@@ -176,14 +178,14 @@ export default function TiendaPage() {
               <ArrowLeft className="h-5 w-5" />
             </button>
             <h1 className="min-w-0 flex-1 truncate font-display text-lg font-bold">{titulo}</h1>
-            <div className="flex shrink-0 rounded-full bg-black/20 p-0.5" role="group" aria-label="Para quién">
+            {cat !== 'otras-mascotas' && <div className="flex shrink-0 rounded-full bg-black/20 p-0.5" role="group" aria-label="Para quién">
               {[{ v: null as string | null, l: 'Todo' }, ...PARA].map((o) => (
                 <button key={o.l} type="button" aria-pressed={petType === o.v} onClick={() => elegirEspecie(o.v)}
                   className={`h-9 rounded-full px-3 text-[13px] font-semibold ${petType === o.v ? 'bg-white text-primary-800' : 'text-white'}`}>
                   {o.l}
                 </button>
               ))}
-            </div>
+            </div>}
           </div>
         )}
       </CabeceraTienda>

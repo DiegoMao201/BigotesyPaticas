@@ -171,6 +171,7 @@ export default async function CategoryPage({ params, searchParams: busqueda }: P
               key={e ?? 'todo'}
               href={con('pet_type', e)}
               scroll={false}
+              prefetch={false}
               rel="nofollow"
               aria-current={petType === e ? 'true' : undefined}
               className={`flex h-11 items-center rounded-full px-5 text-sm font-semibold transition-colors ${petType === e ? 'bg-[#187f77] text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}
