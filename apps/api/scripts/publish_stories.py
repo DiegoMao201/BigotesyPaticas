@@ -19,6 +19,9 @@ que antes (Instagram no admite Reels de imagen).
 post_type='story_only' (28-sep-2026): solo la Story de IG y FB, sin Reel ni feed.
 Sirve para repetir una pieza varios días en historias sin duplicar el Reel
 (Diego: "en reel y en feed una sola vez, en historias toda la semana").
+
+post_type='feed_post' (1-ene-2027): imagen que queda en el feed de IG y FB, sin
+Story. En Facebook se agrega el enlace de swipe_up_url, que allí sí se puede tocar.
 """
 
 from __future__ import annotations
@@ -411,6 +414,29 @@ def publish_fb_feed_video(video_url: str, caption: str) -> str:
     return video_id
 
 
+async def publish_feed_image(
+    image_url: str, caption: str, link: str | None
+) -> tuple[str | None, str | None, list[str]]:
+    """Imagen en el feed de Instagram y de Facebook. Cada red falla por separado."""
+    from app.services.meta_publisher import publish_to_meta
+
+    post = {"image_url": image_url, "caption": caption}
+    ig_id = fb_id = None
+    errors: list[str] = []
+    try:
+        ig_id = (await publish_to_meta(post, "instagram", dry_run=False))["instagram_post_id"]
+    except Exception as e:
+        log.warning("IG feed falló: %s", e)
+        errors.append(f"IG feed: {e}"[:300])
+    try:
+        r = await publish_to_meta({**post, "cta_url": link}, "facebook", dry_run=False)
+        fb_id = r["facebook_post_id"]
+    except Exception as e:
+        log.warning("FB feed falló: %s", e)
+        errors.append(f"FB feed: {e}"[:300])
+    return ig_id, fb_id, errors
+
+
 async def publish_story(story: dict, dry_run: bool, cur, conn) -> bool:
     story_id = str(story["id"])
 
@@ -432,6 +458,10 @@ async def publish_story(story: dict, dry_run: bool, cur, conn) -> bool:
         caption = story.get("caption", "") or ""
         if not media_url:
             errors.append("Sin video_url" if not is_image else "Sin base_image_url")
+        elif is_image and story.get("post_type") == "feed_post":
+            ig_id, fb_feed_id, errors = await publish_feed_image(
+                media_url, caption, story.get("swipe_up_url")
+            )
         else:
             try:
                 ig_id = publish_ig_story(media_url, caption, is_video=not is_image)
