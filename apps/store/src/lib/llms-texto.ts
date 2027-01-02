@@ -59,7 +59,7 @@ deducir que también hay veterinario, y no lo hay:
 ## App para iPhone
 
 - **Bigotes y Paticas: Mascotas**, gratis en el App Store de Colombia (iPhone con iOS 17 o más
-  reciente): https://apps.apple.com/co/app/id6853914988 · Página: ${BASE}/app
+  reciente): https://apps.apple.com/co/app/bigotes-y-paticas-mascotas/id6853914988 · Página: ${BASE}/app
 - Sirve para repetir el pedido de siempre en dos toques (recuerda productos, dirección y forma de
   pago), con domicilio gratis en Pereira y Dosquebradas y envío por transportadora a otras ciudades
 - Trae a Don Bigotes, el asesor virtual que responde con la ficha de la mascota y sus compras, y
