@@ -79,6 +79,10 @@ def _eventos(d: dict) -> list[dict]:
 
 async def actualizar(db, guia: Shipment, order: PortalOrder) -> bool:
     """Pregunta por una guía y aplica el cambio. True si el estado cambió. Hace commit."""
+    # La API corre con varios procesos y cada uno tiene su bucle: sin candado, los cuatro
+    # verían el mismo cambio y el cliente recibiría cuatro avisos y cuatro correos.
+    await db.refresh(guia, with_for_update=True)
+    await db.refresh(order, with_for_update=True)
     datos = await envia.rastrear([guia.tracking_number])
     d = datos[0] if datos else {}
     nuevo = str(d.get("status") or "").strip()[:60]
@@ -188,7 +192,9 @@ async def refrescar_vivas() -> dict:
         r["guias"] += 1
         try:  # una sesión por guía: la que falle no arrastra a las demás
             async with AsyncSessionLocal() as db:
-                guia = await db.get(Shipment, gid)
+                guia = await db.get(Shipment, gid, with_for_update={"skip_locked": True})
+                if guia is None:  # otro proceso ya la está consultando
+                    continue
                 order = await db.get(PortalOrder, guia.portal_order_id)
                 r["cambios"] += await actualizar(db, guia, order)
         except Exception:
