@@ -4,7 +4,7 @@ import { DashboardShop } from '@/components/shop/DashboardShop';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Package, Calendar, ChevronRight, RefreshCw, PartyPopper, PawPrint, ShoppingBag, CalendarHeart, Gift, Stethoscope, LifeBuoy, HeartHandshake, Heart, FolderHeart } from 'lucide-react';
+import { Package, Calendar, ChevronRight, PartyPopper, PawPrint, ShoppingBag, CalendarHeart, Gift, Stethoscope, LifeBuoy, HeartHandshake, Heart, FolderHeart } from 'lucide-react';
 import { pets, orders, intelligence } from '@/lib/api';
 import { TarjetaPuntos } from '@/components/portal/TarjetaPuntos';
 import { useAuthStore } from '@/lib/auth-store';
@@ -12,6 +12,9 @@ import { usePetStore } from '@/lib/pet-store';
 import { formatCOP, formatRelativeDate, getSpeciesEmoji } from '@/lib/utils';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 
+import { LoDeSiempre } from '@/components/portal/LoDeSiempre';
+import { PreguntaDonBigotes } from '@/components/portal/PreguntaDonBigotes';
+import { MarcasPremium } from '@/components/shop/MarcasPremium';
 import { SmartCards } from '@/components/portal/SmartCards';
 import { Logo } from '@/components/brand/Logo';
 import { BannerAnioNuevo } from '@/components/brand/BannerAnioNuevo';
@@ -123,8 +126,6 @@ export default function DashboardPage() {
         </div>
       </motion.div>
 
-      <BannerAnioNuevo />
-
       {/* ── Selector de mascotas ───────────────────────────────────────── */}
       {petsData && petsData.length > 0 && (
         <motion.div
@@ -188,6 +189,10 @@ export default function DashboardPage() {
         </motion.div>
       )}
 
+      {/* ── Lo primero es pedir, después preguntar (1-ene-2027) ────────── */}
+      <LoDeSiempre />
+      <PreguntaDonBigotes pet={activePet} />
+
       {/* ── Sin mascotas → CTA ────────────────────────────────────────── */}
       {petsData?.length === 0 && (
         <motion.div
@@ -201,6 +206,10 @@ export default function DashboardPage() {
           <Link href="/pets/new" className="btn-primary">Agregar mascota</Link>
         </motion.div>
       )}
+
+      <DashboardShop />
+      <MarcasPremium petType={especieUnica(petsData ?? [])} />
+      <BannerAnioNuevo />
 
       {/* ── Info activa de la mascota ─────────────────────────────────── */}
       <AnimatePresence mode="wait">
@@ -252,9 +261,6 @@ export default function DashboardPage() {
           </motion.div>
         )}
       </AnimatePresence>
-
-      {/* ── Tienda en el inicio (8-nov-2026) ──────────────────────────── */}
-      <DashboardShop />
 
       {/* ── Puntos y premios ──────────────────────────────────────────── */}
       <TarjetaPuntos />
@@ -419,20 +425,6 @@ export default function DashboardPage() {
               );
             })}
           </div>
-
-          {/* Repetir último pedido CTA */}
-          {recentOrders[0] && (
-            <motion.div whileTap={{ scale: 0.97 }} transition={{ type: 'spring', damping: 15 }}>
-            <Link
-              href="/orders/new"
-              className="mt-3 flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold transition-all"
-              style={{ background: theme.light, color: theme.dark }}
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Repetir: {recentOrders[0].product_name.split(' ').slice(0, 3).join(' ')}
-            </Link>
-            </motion.div>
-          )}
         </motion.div>
       )}
     </div>

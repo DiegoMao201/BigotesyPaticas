@@ -50,11 +50,13 @@ export default function TiendaPage() {
   const { data: misPets = [] } = useQuery({ queryKey: ['portal-pets'], queryFn: petsApi.list, enabled: !!customer });
   const { data: top = [] } = useQuery({ queryKey: ['top-products'], queryFn: () => orders.topProducts(8), staleTime: 5 * 60 * 1000, enabled: !!customer });
 
-  // Desde el inicio se llega con la categoría elegida (?cat=snacks&para=cat).
+  // Desde el inicio se llega con la categoría elegida (?cat=snacks&para=cat) o la marca (?marca=pro-plan).
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
     const c = p.get('cat');
     const para = p.get('para');
+    const m = p.get('marca');
+    if (m) setMarca(m);
     if (c && NOMBRE_CATEGORIA[c]) setCat(c);
     if (para === 'dog' || para === 'cat') { setPetType(para); especieElegida.current = true; }
   }, []);

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from itertools import pairwise
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
@@ -23,6 +24,7 @@ from app.api.v1.public_shipping import (
 from app.deps import DBSession
 from app.models.catalog import Product
 from app.models.crm import Customer
+from app.models.inventory import Stock
 from app.models.portal import ActivityLog, PortalOrder, PortalOrderItem
 from app.models.sales import Order as SalesOrder
 from app.models.sales import OrderItem as SalesOrderItem
@@ -412,6 +414,18 @@ async def get_order(
 # ── top products ────────────────────────────────────────────────────────
 
 
+def cada_cuantos_dias(fechas: list[date]) -> int | None:
+    """Cada cuánto lo repite: la mediana entre compras. Hacen falta tres días distintos de
+    compra; con menos no hay costumbre que mostrar y no se inventa."""
+    dias = sorted(set(fechas))
+    if len(dias) < 3:
+        return None
+    pausas = sorted((b - a).days for a, b in pairwise(dias))
+    m = len(pausas) // 2
+    medio = pausas[m] if len(pausas) % 2 else (pausas[m - 1] + pausas[m]) / 2
+    return round(medio) if 5 <= medio <= 120 else None
+
+
 @router.get("/me/top-products")
 async def top_products(
     db: DBSession,
@@ -480,6 +494,31 @@ async def top_products(
     )
 
     prod_map = {p.id: p for p in products_rows}
+
+    # Para «Lo de siempre» del inicio: cuándo lo llevó, cuántos y cada cuánto lo repite.
+    compras: dict[uuid.UUID, list] = {}
+    if propios:
+        for pid, cuando, cantidad in (
+            await db.execute(
+                select(SalesOrderItem.product_id, SalesOrder.occurred_at, SalesOrderItem.quantity)
+                .join(SalesOrder, SalesOrderItem.order_id == SalesOrder.id)
+                .where(
+                    SalesOrder.customer_id == customer.id, SalesOrderItem.product_id.in_(propios)
+                )
+                .order_by(SalesOrder.occurred_at)
+            )
+        ).all():
+            compras.setdefault(pid, []).append((cuando.astimezone(_TZ_CO).date(), cantidad))
+    existencias = dict(
+        (
+            await db.execute(
+                select(Stock.product_id, func.sum(Stock.quantity))
+                .where(Stock.product_id.in_(product_ids))
+                .group_by(Stock.product_id)
+            )
+        ).all()
+    )
+
     result = []
     for pid in product_ids:
         p = prod_map.get(pid)
@@ -493,6 +532,10 @@ async def top_products(
                     "sku": p.sku,
                     # "Lo de siempre" solo puede decirlo de lo que esta persona ya compró.
                     "propio": p.id in propios,
+                    "in_stock": (existencias.get(p.id) or 0) > 0,
+                    "ultima": compras[pid][-1][0].isoformat() if pid in compras else None,
+                    "cantidad": max(1, int(compras[pid][-1][1] or 1)) if pid in compras else None,
+                    "cada_dias": cada_cuantos_dias([c[0] for c in compras.get(pid, [])]),
                 }
             )
     return result

@@ -715,6 +715,12 @@ export interface TopProduct {
   sku: string | null;
   /** true si esta persona ya lo compró; false si es relleno con lo más vendido */
   propio?: boolean;
+  in_stock?: boolean;
+  /** Última compra (AAAA-MM-DD, hora de Bogotá) y cuántos llevó esa vez */
+  ultima?: string | null;
+  cantidad?: number | null;
+  /** Cada cuántos días lo repite; solo con tres compras o más */
+  cada_dias?: number | null;
 }
 
 export interface MultiOrderItem {
