@@ -494,8 +494,37 @@ def _herramientas_web() -> list[dict]:
         if h["name"] in ("crear_pedido", "agendar_peluqueria", "pasar_a_diego"):
             h["input_schema"]["properties"]["celular"] = _CELULAR
         out.append(h)
-    out[-1]["cache_control"] = {"type": "ephemeral"}
+    out.append({**_COTIZAR_NACIONAL, "cache_control": {"type": "ephemeral"}})
     return out
+
+
+#: Solo en la web y la app (1-ene-2027): por WhatsApp los envíos a otras ciudades los cierra la tienda.
+_COTIZAR_NACIONAL = {
+    "name": "cotizar_envio_nacional",
+    "description": (
+        "Cotiza en vivo con las transportadoras el envío de productos a una ciudad de Colombia que NO sea "
+        "Pereira ni Dosquebradas. Devuelve hasta 3 opciones con precio y tiempo. Necesita los product_id."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "ciudad": {"type": "string", "description": "Municipio de destino"},
+            "departamento": {"type": "string", "description": "Departamento. Bogotá es «Bogotá D.C.»"},
+            "items": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "product_id": {"type": "string"},
+                        "cantidad": {"type": "integer"},
+                    },
+                    "required": ["product_id", "cantidad"],
+                },
+            },
+        },
+        "required": ["ciudad", "departamento", "items"],
+    },
+}
 
 
 NO_RESPONDER = "[NO RESPONDER]"
@@ -554,6 +583,12 @@ _DOMICILIO_WA = PROMPT[
         "- Fuera de Pereira y Dosquebradas o a más"
     )
 ]
+_NACIONAL_WA = "- Fuera de Pereira y Dosquebradas o a más de 15 km: se envía por transportadora y el costo se confirma. Usa `pasar_a_diego` para eso."
+_NACIONAL_WEB = (
+    "- Otra ciudad de Colombia: enviamos a todo el país por transportadora. Pregunta ciudad y departamento, "
+    "cotiza con `cotizar_envio_nacional` y dile la opción más económica y cuánto tarda. No inventes el valor "
+    "ni prometas un día exacto."
+)
 _DOMICILIO_WEB = """- Gratis en pedidos desde $30.000 en Pereira y Dosquebradas.
 - Pedidos menores: $3.000 hasta 5 km del local y $5.000 hasta 15 km. Usa SIEMPRE `cotizar_domicilio`; no calcules tú.
 """
@@ -567,6 +602,7 @@ def _prompt_web() -> str:
         .replace(" (o que comparta la ubicación de WhatsApp)", "")
         .replace(", o que comparta la ubicación de WhatsApp", "")
         .replace(_DOMICILIO_WA, _DOMICILIO_WEB)
+        .replace(_NACIONAL_WA, _NACIONAL_WEB)
         # por la web no entran fotos: se le piden por WhatsApp
         .replace(
             'Pídele una foto del peludito: "Envíame una foto del peludito para poder darte el precio"',
@@ -1501,6 +1537,65 @@ async def t_agendar_peluqueria(
     }
 
 
+async def t_cotizar_envio_nacional(
+    t: Turno, ciudad: str, departamento: str, items: list[dict]
+) -> dict:
+    from fastapi import HTTPException
+
+    from app.api.v1.public_shipping import (
+        DANE_LOCALES,
+        DestinoIn,
+        ItemIn,
+        paquetes_de,
+        resolver_destino,
+    )
+    from app.services import envia
+
+    def plano(s: str) -> str:
+        return envia._sin_tildes(s).lower().replace(".", "").strip()
+
+    dep = plano(departamento)
+    codigo = next(
+        (c for c, n in envia.DEPARTAMENTOS if dep and plano(n).startswith(dep[:6])),
+        "DC" if "bogota" in plano(ciudad) else None,
+    )
+    if not envia.esta_configurado() or not codigo or not items:
+        return {"error": "Falta el departamento o los productos. Pregúntale al cliente."}
+    try:
+        destino = await resolver_destino(DestinoIn(departamento=codigo, ciudad=ciudad[:80]))
+        if destino["dane"] in DANE_LOCALES:
+            return {"nota": "Es nuestra zona: usa cotizar_domicilio."}
+        paquetes, subtotal, _ = await paquetes_de(
+            t.db,
+            [
+                ItemIn(product_id=str(i["product_id"]), quantity=max(1, int(i.get("cantidad") or 1)))
+                for i in items[:20]
+            ],
+        )
+    except HTTPException as exc:
+        return {"error": str(exc.detail)}
+    except (KeyError, TypeError, ValueError):
+        return {"error": "Revisa los product_id y las cantidades."}
+    tarifas = await envia.cotizar(envia.destino_a_envia(destino), paquetes)
+    if not tarifas:
+        return {"error": "Ninguna transportadora cotizó esa ruta ahora. Usa pasar_a_diego."}
+    donde = "de la app" if t.conv.canal == "portal" else "de la web"
+    return {
+        "destino": f"{destino['ciudad']}, {destino['departamento_nombre']}",
+        "opciones": [
+            {
+                "transportadora": x.carrier_nombre,
+                "envio": _pesos(x.precio),
+                "tiempo": x.dias or "por confirmar",
+                "total_con_productos": _pesos(subtotal + x.precio),
+            }
+            for x in tarifas
+        ],
+        "nota": "Se paga en línea antes de despachar y el precio se confirma al pagar. Para cerrarlo: agrega "
+        f"los productos al carrito {donde} y en la entrega elige «Otra ciudad». No uses crear_pedido.",
+    }
+
+
 _CANAL = {
     "whatsapp": "WhatsApp",
     "web": "la web (Don Bigotes)",
@@ -1513,6 +1608,7 @@ EJECUTAR = {
     "mostrar_productos": t_enviar_fotos,
     "buscar_alternativas": t_buscar_alternativas,
     "cotizar_domicilio": t_cotizar_domicilio,
+    "cotizar_envio_nacional": t_cotizar_envio_nacional,
     "crear_pedido": t_crear_pedido,
     "pasar_a_diego": t_pasar_a_diego,
     "ver_horas_peluqueria": t_ver_horas_peluqueria,
@@ -1683,7 +1779,7 @@ async def _ficha_cliente(db, conv: WaConversacion) -> str:
         lineas.append(
             "Mascotas: "
             + "; ".join(
-                f"{m.name} ({m.species}{', ' + m.breed if m.breed else ''}{', come ' + m.food_brand if m.food_brand else ''})"
+                _mascota_txt(m)
                 for m in mascotas
             )
         )
@@ -1748,6 +1844,19 @@ async def _ficha_cliente(db, conv: WaConversacion) -> str:
             + "; ".join(f"{c:%d/%m} {n} ({s})" for c, n, s in pedidos)
         )
     return "\n".join(lineas)
+
+
+def _mascota_txt(m: Pet) -> str:
+    """Peso y edad van porque con ellos se escoge el antipulgas, la porción y la etapa."""
+    partes = [m.species, m.breed]
+    if m.birth_date:
+        meses = (datetime.now(TZ).date() - m.birth_date).days // 30
+        partes.append(f"{meses // 12} años" if meses >= 24 else f"{max(0, meses)} meses")
+    if m.weight_kg:
+        partes.append(f"{float(m.weight_kg):g} kg")
+    if m.food_brand:
+        partes.append(f"come {m.food_brand}")
+    return f"{m.name} ({', '.join(str(x) for x in partes if x)})"
 
 
 async def ejemplos_de_diego(

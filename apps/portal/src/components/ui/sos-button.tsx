@@ -7,8 +7,8 @@ import { motion } from 'framer-motion';
 
 export function SOSButton() {
   const pathname = usePathname();
-  const active = /^\/(sos|adopcion|comunidad)/.test(pathname);
-  // Dentro de SOS el botón sobra: ya estás ahí y tapaba la lista.
+  const active = /^\/(sos|adopcion|comunidad|pedido)/.test(pathname);
+  // Dentro de SOS el botón sobra, y al confirmar el pedido tapaba los campos.
   if (active) return null;
 
   return (

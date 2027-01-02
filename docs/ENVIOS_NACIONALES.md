@@ -5,7 +5,7 @@ para que cualquier persona de la tienda lo siga igual, y para copiarlo en otra t
 
 ## Cómo llega un pedido nacional
 
-1. El cliente elige en el checkout "Otra ciudad de Colombia", escribe su dirección,
+1. En la web o en la app, el cliente elige en el checkout "Otra ciudad", escribe su dirección,
    cotiza y elige transportadora. Paga en línea el pedido con el envío incluido.
 2. Recibe en pantalla "Compra exitosa" y un correo con el resumen, el destino y qué sigue.
 3. En el admin (Pet Monitor) el pedido aparece con las insignias **PAGADO** y
@@ -26,8 +26,8 @@ y se usa el botón "Nuevo enlace de pago" para mandarle otro por WhatsApp.
 | 3 | **"Facturar y generar guía"** | Descuenta inventario, crea la venta y pide la guía a Envia. Se abre el WhatsApp para el cliente con el número de guía, el enlace de rastreo y la nota de responsabilidad. El correo con la guía sale solo |
 | 4 | "Etiqueta (PDF)" | Imprimir y pegar en el paquete |
 | 5 | "Pedir recogida en el local" o llevarlo a un punto | Ver abajo |
-| 6 | "Entregado a la transportadora" | Cuando el paquete sale de la tienda; abre otro WhatsApp |
-| 7 | "Marcar entregado" | Cuando el rastreo diga entregado. Se le piden al cliente la reseña y los puntos |
+| 6 | "Entregado a la transportadora" | Solo si se quiere adelantar: cada hora el sistema consulta la guía y pasa el pedido a "en camino" cuando la recogen |
+| 7 | "Marcar entregado" | Solo si se quiere adelantar: cuando la transportadora confirma la entrega, el pedido se cierra solo y se suman los puntos |
 
 Si al facturar la guía no sale (sin saldo en Envia, caída de la transportadora), el
 pedido queda facturado igual con una nota interna que dice por qué, y el panel deja
@@ -47,8 +47,8 @@ el botón **"Generar guía ahora"** para reintentar.
 ## Cómo sale el paquete de la tienda
 
 - **Recogida en el local** (preferida): en el panel, "Pedir recogida en el local", elegir
-  fecha y franja (por ejemplo 9:00 a 13:00). La transportadora pasa por Samara Plaza Mall,
-  Local 2. El paquete debe estar cerrado y etiquetado antes de la franja.
+  fecha. El sistema prueba las franjas hasta que la transportadora acepta una y le manda al
+  mensajero la dirección y el horario de la tienda. El paquete debe estar cerrado y etiquetado.
 - **Llevarlo a un punto**: el botón consulta las oficinas que la transportadora publica
   en Envia. Al 16 de octubre de 2026 **ninguna transportadora publica puntos de
   Dosquebradas ni Pereira por la API**, así que para llevarlo a mano hay que confirmar
@@ -63,6 +63,21 @@ Envíos nacionales): por cada pedido, lo que Bold cobró en total, cuánto era p
 cuánto envío, lo que costó la guía en Envia y la diferencia. Se exporta a CSV para
 cruzarlo con el extracto de Bold y la factura de Envia. Un pedido pagado con Bold se
 factura ya pagado por el valor de los productos, con la referencia de Bold.
+
+## Lo que se trajo de Ferreinox (1 de enero de 2027)
+
+Medido allá con guías reales; aquí está en `services/envia.py` y `services/envios_rastreo.py`.
+
+- **Referencia del destino**: máximo 20 letras sin tildes; a Servientrega no se le manda ninguna
+  porque la rechaza. El apartamento completo va en la dirección.
+- **Plazo**: al de la transportadora se le suman 3 días hábiles (`ENVIA_DIAS_EXTRA`).
+- **Solo las 3 transportadoras más económicas.**
+- **Antes de generar se vuelve a cotizar.** Si la guía cuesta más de $1.000 por encima de lo que
+  pagó el cliente, no sale sola: el panel muestra las alternativas ("Usar esta" o "Aceptar y generar").
+- **Guía rechazada**: se reintenta una vez con contenido genérico. Si Envia no contesta, NO se
+  repite: podría haberla creado. Revisar en shipping.envia.com.
+- **Rastreo cada hora**: aviso a la app y correo cuando lo recogen, cuando sale a reparto y cuando
+  llega. Dirección mala, devuelto o perdido: alerta en el admin.
 
 ## Cancelar una guía
 
@@ -87,7 +102,7 @@ los términos y condiciones. Siempre el mismo.
 - Panel de Envia (saldo, guías, facturas): shipping.envia.com. Cada guía descuenta saldo;
   recargar antes de que se acabe.
 - Variables en Coolify (bp-api): `ENVIA_TOKEN`, `ENVIA_ENV=production`,
-  `ENVIA_ORIGIN_DOC`. Opcionales: `ENVIA_CARRIERS`, `ENVIA_MARGEN_PCT`.
+  `ENVIA_ORIGIN_DOC`. Opcionales: `ENVIA_CARRIERS`, `ENVIA_MARGEN_PCT`, `ENVIA_DIAS_EXTRA`.
 - Pesos: todos los productos tienen `peso_kg` en sus atributos. Un producto nuevo sin
   peso se estima por su nombre; para afinarlo, escribir `peso_kg` en sus atributos.
 

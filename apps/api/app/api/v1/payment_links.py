@@ -290,9 +290,9 @@ async def nuevo_enlace_para_pedido(order_id: uuid.UUID, db: DBSession) -> dict:
     nota_envio = ""
     if order.shipping_mode == "national" and order.shipping_quote and order.shipping_destination:
         q = dict(order.shipping_quote)
-        paquetes = envia.empacar(
-            [{"nombre": i.name or "", "cantidad": i.quantity} for i in items], int(subtotal)
-        )
+        from app.api.v1.admin_envios import paquetes_de_pedido
+
+        paquetes = await paquetes_de_pedido(db, order, int(subtotal))
         try:
             tarifa = await envia.tarifa_exacta(
                 envia.destino_a_envia(order.shipping_destination),

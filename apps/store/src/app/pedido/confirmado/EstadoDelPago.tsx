@@ -150,7 +150,7 @@ export function EstadoDelPago() {
             ? [
                 'Alistamos y empacamos tu pedido en la tienda.',
                 `Generamos la guía con ${d?.carrier_nombre ?? 'la transportadora'} y te la enviamos por WhatsApp y al correo que nos diste, con el enlace para rastrear el paquete.`,
-                `La transportadora lo entrega en ${d?.dias ?? 'pocos días'} desde que lo recoge. No pagas nada al recibir.`,
+                `Te llega en ${d?.dias || 'pocos días'}, contando el alistamiento. No pagas nada al recibir.`,
               ]
             : undefined
         }

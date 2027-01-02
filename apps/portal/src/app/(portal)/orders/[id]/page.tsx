@@ -185,6 +185,23 @@ export default function OrderDetailPage() {
           </div>
         )}
 
+        {/* Envío nacional: con quién va, en qué va y su guía */}
+        {order.envio && !isCancelled && (
+          <div className="rounded-2xl bg-white p-4">
+            <p className="flex items-center gap-2 text-sm font-semibold text-gray-900"><Truck className="h-4 w-4 text-teal-600" />Envío a {order.envio.ciudad} con {order.envio.carrier_nombre}</p>
+            <p className="mt-1 text-sm text-gray-600">
+              {order.envio.estado ?? (order.payment_status === 'paid'
+                ? 'Estamos alistando tu pedido. Aquí aparecerá la guía para rastrearlo.'
+                : 'Sale cuando se confirme tu pago.')}
+              {!isDelivered && order.envio.dias ? ` Tiempo estimado: ${order.envio.dias} desde tu compra.` : ''}
+            </p>
+            {order.envio.tracking_number && <p className="mt-2 text-sm text-gray-600">Guía <span className="select-all font-mono font-bold text-gray-900">{order.envio.tracking_number}</span></p>}
+            {order.envio.track_url && (
+              <a href={order.envio.track_url} target="_blank" rel="noopener noreferrer" className="mt-3 flex h-12 items-center justify-center gap-2 rounded-2xl bg-teal-600 text-sm font-bold text-white"><Truck className="h-4 w-4" /> Rastrear mi paquete</a>
+            )}
+          </div>
+        )}
+
         {/* Items */}
         <div className="bg-white rounded-2xl p-4 flex flex-col gap-3">
           <p className="flex items-center gap-2 font-semibold text-gray-900 text-sm"><Package className="h-4 w-4 text-teal-600" />Productos</p>

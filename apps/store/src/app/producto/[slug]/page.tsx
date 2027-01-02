@@ -14,6 +14,7 @@ import { ProductFAQ } from '@/components/seo/ProductFAQ';
 import { ProductReviews } from '@/components/reviews/ProductReviews';
 import { Truck, ShieldCheck, RefreshCw, ChevronRight, MessageCircle } from 'lucide-react';
 import { getOutOfStockWhatsAppUrl } from '@/lib/whatsapp-messages';
+import { EnvioCiudad } from '@/components/envio/EnvioCiudad';
 import { ZonaModalButton } from '@/components/maps/ZonaModalButton';
 
 export const revalidate = 600; // 10 min: precio y stock no se quedan una hora viejos
@@ -297,7 +298,7 @@ export default async function ProductPage({ params }: Props) {
             {product.in_stock && (
               <p className="text-sm text-muted-foreground">
                 📍 Recógelo hoy en nuestra tienda de <strong className="text-foreground">Samara Plaza Mall, Dosquebradas</strong>
-                {' '}(lunes a sábado, 10:00 a 19:00) o pídelo a domicilio en Pereira y Dosquebradas.
+                {' '}(lunes a sábado, 10:00 a 19:00) o pídelo a domicilio en Pereira y Dosquebradas. También enviamos a toda Colombia.
               </p>
             )}
             {pres?.ranking && (
@@ -443,6 +444,8 @@ export default async function ProductPage({ params }: Props) {
               <MessageCircle className="h-4 w-4" />
               Consultar disponibilidad por WhatsApp
             </a>
+
+            {product.in_stock && <EnvioCiudad productId={product.id} />}
 
             {/* ¿Llegamos a tu zona? — el comprobador de domicilio, en modal */}
             <ZonaModalButton />

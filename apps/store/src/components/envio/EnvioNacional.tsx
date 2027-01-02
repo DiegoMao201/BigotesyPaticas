@@ -306,8 +306,7 @@ export function EnvioNacional({ items, onCambiarALocal, pideDatos }: Props) {
                   <div className="min-w-0">
                     <p className="font-semibold leading-tight">{t.carrier_nombre}</p>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      {t.service_nombre} · {t.dias}
-                      {t.fecha_estimada ? ` · llega aprox. el ${fechaCorta(t.fecha_estimada)}` : ''}
+                      {t.dias ? `Llega en ${t.dias}` : 'Tiempo por confirmar'}
                     </p>
                   </div>
                   <p className="font-bold tabular-nums shrink-0">{formatCurrency(t.precio)}</p>
@@ -316,7 +315,7 @@ export function EnvioNacional({ items, onCambiarALocal, pideDatos }: Props) {
             );
           })}
           <p className="text-[11px] text-muted-foreground">
-            El tiempo lo estima la transportadora en días hábiles desde que recoge el paquete.
+            El tiempo va en días hábiles desde tu compra: cuenta el alistamiento, la recogida y el viaje.
           </p>
           {/* QUIÉN RESPONDE POR QUÉ. Diego (16-oct-2026): "la compra del producto se
               hace con Bigotes y Paticas, pero los temas del envío son responsabilidad
@@ -336,12 +335,6 @@ export function EnvioNacional({ items, onCambiarALocal, pideDatos }: Props) {
       )}
     </div>
   );
-}
-
-function fechaCorta(iso: string): string {
-  const [y, m, d] = iso.split('-').map(Number);
-  if (!y || !m || !d) return iso;
-  return new Date(y, m - 1, d).toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
 export type { DestinoNacional };

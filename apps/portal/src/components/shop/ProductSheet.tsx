@@ -10,7 +10,7 @@ import { usePortalCart } from '@/lib/cart-store';
 import { formatCOP, getSpeciesEmoji } from '@/lib/utils';
 import Link from 'next/link';
 import { esServicioConCita, type ShopProduct } from './types';
-import { promesaEntrega } from './entrega';
+import { EnvioFicha } from './EnvioFicha';
 import { FavoritoBoton } from './FavoritoBoton';
 import { volarFoto } from './vuelo';
 
@@ -120,10 +120,12 @@ export function ProductSheet({
                 </div>
                 {!esServicioConCita(product) && (
                   <p className="mt-1 text-xs font-medium text-primary-700">
-                    {promesaEntrega()} a Pereira y Dosquebradas · ganas {Math.floor((product.price * qty) / 1000)} puntos
+                    Ganas {Math.floor((product.price * qty) / 1000)} puntos
                   </p>
                 )}
               </div>
+
+              {!esServicioConCita(product) && <EnvioFicha productId={product.id} cantidad={qty} />}
 
               {descripcion && <p className="text-sm leading-relaxed text-gray-600">{descripcion}</p>}
               {beneficios.length > 0 && (

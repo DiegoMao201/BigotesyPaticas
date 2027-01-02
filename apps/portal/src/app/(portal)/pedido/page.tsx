@@ -4,10 +4,13 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ArrowLeft, Loader2, Zap, Banknote, CreditCard, Smartphone, Landmark, MapPin, Wallet, NotebookPen, Calculator, Sparkles, Clock, PawPrint, Check, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, Loader2, Zap, Banknote, CreditCard, Smartphone, Landmark, MapPin, Wallet, NotebookPen, Calculator, Sparkles, Clock, PawPrint, Check, Truck, type LucideIcon } from 'lucide-react';
 import { usePortalCart } from '@/lib/cart-store';
 import { auth, orders } from '@/lib/api';
 import { formatCOP } from '@/lib/utils';
+import { useDestino, type Tarifa } from '@/lib/envio';
+import { EnvioNacional } from '@/components/shop/EnvioNacional';
+import { promesaEntrega } from '@/components/shop/entrega';
 
 const PAYMENT_METHODS = [
   // Primero el que cierra la venta al momento. Los demás siguen ahí, completos:
@@ -57,7 +60,12 @@ export default function PedidoPage() {
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [generalNotes, setGeneralNotes] = useState('');
 
-  const shipping = 0; // el portal no cobra domicilio (27-sep-2026)
+  // Pereira y Dosquebradas: gratis siempre (27-sep-2026). Otra ciudad: transportadora, pagada en línea.
+  const [nacional, setNacional] = useState(false);
+  const [tarifa, setTarifa] = useState<Tarifa | null>(null);
+  const destino = useDestino((s) => s.destino);
+  const metodo = nacional ? 'bold' : paymentMethod;
+  const shipping = nacional ? (tarifa?.precio ?? 0) : 0;
   const total = subtotal + shipping;
 
   const mutation = useMutation({
@@ -89,7 +97,14 @@ export default function PedidoPage() {
     return null;
   }
 
-  const canSubmit = shippingAddress.trim().length > 5 && paymentMethod && !mutation.isPending;
+  const correoOk = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(destino.email.trim());
+  // Lo que falta se dice en el botón: uno gris sin explicación deja a la gente a medias.
+  const falta = nacional
+    ? !tarifa ? 'Elige tu ciudad para ver el envío'
+      : destino.calle.trim().length < 6 ? 'Escribe la dirección de entrega'
+      : !correoOk ? 'Escribe tu correo' : ''
+    : shippingAddress.trim().length > 5 ? '' : 'Escribe la dirección de entrega';
+  const canSubmit = !falta && !mutation.isPending;
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -99,9 +114,14 @@ export default function PedidoPage() {
         quantity: i.quantity,
         notes: i.notes,
       })),
-      shipping_address: shippingAddress,
-      payment_method: paymentMethod,
+      shipping_address: nacional ? destino.calle : shippingAddress,
+      payment_method: nacional ? 'bold' : paymentMethod,
       general_notes: generalNotes || undefined,
+      ...(nacional && tarifa ? {
+        shipping_mode: 'national' as const,
+        destino: { ...destino, email: destino.email.trim() },
+        envio: { carrier: tarifa.carrier, service: tarifa.service, precio: tarifa.precio },
+      } : {}),
     });
   }
 
@@ -122,7 +142,7 @@ export default function PedidoPage() {
 
       <form onSubmit={handleSubmit} className="p-4 flex flex-col gap-5 pb-10">
         {/* Fuera de horario */}
-        {isOutOfHours() && (
+        {isOutOfHours() && !nacional && (
           <div className="flex gap-3 bg-amber-50 border border-amber-200 rounded-2xl p-4 text-sm text-amber-800">
             <Clock className="h-5 w-5 shrink-0 text-amber-600" />
             <span>Estamos cerrados ahora. Tu pedido será procesado el{' '}
@@ -157,7 +177,20 @@ export default function PedidoPage() {
 
         {/* Sección 2: Dirección de entrega */}
         <div className="bg-white rounded-2xl shadow-sm p-4">
-          <Titulo Icono={MapPin}>Dirección de entrega</Titulo>
+          <Titulo Icono={MapPin}>¿A dónde lo llevamos?</Titulo>
+          <div role="radiogroup" aria-label="Destino" className="mb-4 grid grid-cols-2 gap-2">
+            {([[false, 'Pereira y Dosquebradas', `Gratis. ${promesaEntrega()}`, MapPin], [true, 'Otra ciudad', 'A todo Colombia', Truck]] as [boolean, string, string, LucideIcon][]).map(([v, t, n, Icono]) => (
+              <button key={t} type="button" role="radio" aria-checked={nacional === v} onClick={() => setNacional(v)}
+                className={`rounded-xl border p-3 text-left ${nacional === v ? 'border-teal-600 bg-teal-50' : 'border-gray-200'}`}>
+                <Icono className={`h-5 w-5 ${nacional === v ? 'text-teal-700' : 'text-gray-500'}`} />
+                <span className="mt-1.5 block text-sm font-bold leading-tight">{t}</span>
+                <span className="block text-xs text-gray-600">{n}</span>
+              </button>
+            ))}
+          </div>
+          {nacional ? (
+            <EnvioNacional items={items} tarifa={tarifa} onTarifa={setTarifa} correo={me?.email} onLocal={() => setNacional(false)} />
+          ) : (<>
           {me?.address && (
             <button
               type="button"
@@ -175,37 +208,34 @@ export default function PedidoPage() {
             onChange={(e) => setShippingAddress(e.target.value)}
             placeholder="Ej: Cra 10 # 20-30, Apto 301, Dosquebradas, Risaralda"
             rows={3}
-            className="w-full rounded-xl border border-gray-200 p-3 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-teal-500"
+            className="w-full rounded-xl border border-gray-200 p-3 text-base resize-none focus:outline-none focus:ring-2 focus:ring-teal-500"
           />
+          </>)}
         </div>
 
         {/* Sección 3: Método de pago */}
         <div className="bg-white rounded-2xl shadow-sm p-4">
           <Titulo Icono={Wallet}>Método de pago</Titulo>
-          {/* La cobertura, dicha antes de elegir. Diego: "no quiero tener problemas
-              por falta de información para el cliente". */}
-          <p className="text-xs text-gray-500 mb-3 leading-relaxed">
-            Entregamos en la zona urbana de <strong>Pereira y Dosquebradas</strong>, el
-            mismo día. En el portal el <strong>domicilio es gratis siempre</strong>, sin
-            mínimo de compra. ¿Vives en otra ciudad de Colombia? Haz tu pedido en{' '}
-            <a href="https://bigotesypaticas.com" className="font-semibold text-teal-700 underline">bigotesypaticas.com</a>:
-            allí cotizas el envío por transportadora, lo pagas con el pedido y te llega la guía para rastrearlo.
+          <p className="text-xs text-gray-600 mb-3 leading-relaxed">
+            {nacional
+              ? 'Los envíos a otras ciudades se pagan en línea con el pedido. Al recibir no pagas nada.'
+              : <>Entregamos en la zona urbana de Pereira y Dosquebradas y el <strong>domicilio es gratis siempre</strong>, sin mínimo de compra.</>}
           </p>
           <div className="space-y-2">
-            {PAYMENT_METHODS.map((pm) => (
+            {PAYMENT_METHODS.filter((m) => !nacional || m.value === 'bold').map((pm) => (
               <label
                 key={pm.value}
-                className={`flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-teal-500 ${paymentMethod === pm.value ? 'border-teal-500 bg-teal-50' : 'border-gray-200 hover:bg-gray-50'}`}
+                className={`flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-teal-500 ${metodo === pm.value ? 'border-teal-500 bg-teal-50' : 'border-gray-200 hover:bg-gray-50'}`}
               >
                 <input
                   type="radio"
                   name="payment"
                   value={pm.value}
-                  checked={paymentMethod === pm.value}
+                  checked={metodo === pm.value}
                   onChange={() => setPaymentMethod(pm.value)}
                   className="sr-only"
                 />
-                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${paymentMethod === pm.value ? 'bg-teal-600 text-white' : 'bg-gray-100 text-gray-500'}`}>
+                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${metodo === pm.value ? 'bg-teal-600 text-white' : 'bg-gray-100 text-gray-500'}`}>
                   <pm.Icono className="h-4 w-4" />
                 </span>
                 <span className="min-w-0 flex-1">
@@ -214,8 +244,8 @@ export default function PedidoPage() {
                     <span className="block text-xs text-gray-500">{pm.nota}</span>
                   )}
                 </span>
-                <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${paymentMethod === pm.value ? 'border-teal-600 bg-teal-600 text-white' : 'border-gray-300'}`}>
-                  {paymentMethod === pm.value && <Check className="h-3 w-3" strokeWidth={3} />}
+                <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${metodo === pm.value ? 'border-teal-600 bg-teal-600 text-white' : 'border-gray-300'}`}>
+                  {metodo === pm.value && <Check className="h-3 w-3" strokeWidth={3} />}
                 </span>
               </label>
             ))}
@@ -243,7 +273,7 @@ export default function PedidoPage() {
           </div>
           <div className="flex justify-between text-sm text-gray-600">
             <span>Envío</span>
-            <span>{shipping === 0 ? 'Gratis' : formatCOP(shipping)}</span>
+            <span>{!nacional ? 'Gratis' : tarifa ? `${tarifa.carrier_nombre} · ${formatCOP(shipping)}` : 'Elige tu ciudad'}</span>
           </div>
           <div className="flex justify-between font-bold text-lg border-t pt-2 mt-2">
             <span>Total</span>
@@ -266,7 +296,7 @@ export default function PedidoPage() {
               Confirmando pedido...
             </>
           ) : (
-            <>Confirmar pedido <Check className="h-5 w-5" /></>
+            falta || <>{nacional ? `Pagar ${formatCOP(total)}` : 'Confirmar pedido'} <Check className="h-5 w-5" /></>
           )}
         </button>
       </form>

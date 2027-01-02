@@ -37,6 +37,7 @@ import math
 import os
 import re
 import time
+import unicodedata
 from dataclasses import asdict, dataclass
 
 import httpx
@@ -75,6 +76,15 @@ NOMBRES = {
 #: Recargo sobre la tarifa de la transportadora, en porcentaje. 0 = se cobra lo
 #: que cobra Envia, redondeado hacia arriba a la centena.
 MARGEN_PCT = float(os.getenv("ENVIA_MARGEN_PCT", "0") or 0)
+
+#: Días hábiles que se le suman al plazo de la transportadora antes de prometérselo al
+#: cliente (1-ene-2027, la misma regla que Diego puso en Ferreinox el 22-oct-2026: "dudo
+#: muchísimo que entreguen de un día para otro… súmale 3 días a cualquier promesa").
+#: Cubren el alistamiento, la recogida y los retrasos.
+DIAS_EXTRA = int(os.getenv("ENVIA_DIAS_EXTRA", "3") or 0)
+
+#: Cuántas transportadoras se le muestran al cliente: las más económicas.
+MAX_OPCIONES = 3
 
 #: Departamentos de Colombia con el código que Envia espera en `state`. Copiados
 #: de `GET /state?country_code=CO` el 16-oct-2026 (Bogotá y Cundinamarca vienen
@@ -137,7 +147,9 @@ ORIGEN = {
     "state": "RI",
     "country": "CO",
     "postalCode": "661001",
-    "reference": "Samara Plaza Mall, Local 2 · Contacto: Diego Mauricio García Rengifo, representante legal",
+    # 20 letras ASCII: es lo que aguantan Coordinadora y Servientrega (medido en Ferreinox,
+    # nov-2026). La dirección completa ya va en `street`, `number` y `district`.
+    "reference": "Samara Plaza Local 2",
     "coordinates": {"latitude": "4.8266652", "longitude": "-75.6923926"},
 }
 _ORIGEN_DOC = os.getenv("ENVIA_ORIGIN_DOC", "").strip()
@@ -146,7 +158,15 @@ if _ORIGEN_DOC:
 
 
 class EnviaError(Exception):
-    """Envia contestó con error o no contestó. El mensaje ya viene en palabras."""
+    """Envia contestó con error o no contestó. El mensaje ya viene en palabras.
+
+    `respondio` es lo que decide si se puede repetir: un rechazo no cobra ni crea nada;
+    un silencio (sin red, tiempo agotado) puede haber creado la guía, y repetir sacaría dos.
+    """
+
+    def __init__(self, mensaje: str, respondio: bool = False):
+        super().__init__(mensaje)
+        self.respondio = respondio
 
 
 def esta_configurado() -> bool:
@@ -355,7 +375,7 @@ async def _post(path: str, body: dict, timeout: float = 40) -> dict:
     except httpx.HTTPError as exc:
         raise EnviaError("La transportadora no respondió. Intenta de nuevo en un momento.") from exc
     if r.status_code == 401:
-        raise EnviaError("Envia rechazó el token (401): revisa ENVIA_TOKEN y ENVIA_ENV.")
+        raise EnviaError("Envia rechazó el token (401): revisa ENVIA_TOKEN y ENVIA_ENV.", True)
     try:
         datos = r.json()
     except ValueError as exc:
@@ -373,6 +393,8 @@ async def _post(path: str, body: dict, timeout: float = 40) -> dict:
         or (isinstance(codigo, int) and codigo >= 400)
     ):
         err = datos.get("error") or {}
+        if not isinstance(err, dict):
+            err = {"message": str(err)}
         msg = (
             err.get("message")
             or err.get("description")
@@ -380,7 +402,11 @@ async def _post(path: str, body: dict, timeout: float = 40) -> dict:
             or str(datos)[:200]
         )
         log.warning("ENVIA · %s respondió error: %s", path, msg)
-        raise EnviaError(msg)
+        # El código (1135, 1138…) va en el mensaje: la recogida decide con él si prueba otra franja.
+        if err.get("code") and str(err["code"]) not in msg:
+            msg = f"{msg} ({err['code']})"
+        # Un 5xx de la pasarela no garantiza que la guía no se haya creado: no se repite.
+        raise EnviaError(msg, respondio=r.status_code < 500)
     return datos
 
 
@@ -433,7 +459,13 @@ async def localizar(ciudad: str, departamento: str) -> dict | None:
         if d.get("city") and d.get("state"):
             resultado = {
                 "dane": str(d["city"]),
-                "nombre": (d.get("name") or nombre).strip().title(),
+                # Envia responde sin tildes («MEDELLIN»): si es la misma ciudad, queda como la
+                # escribió la persona.
+                "nombre": (
+                    ciudad.strip().title()
+                    if nombre.lower() == (d.get("name") or nombre).strip().lower()
+                    else d["name"].strip().title()
+                ),
                 "state": str(d["state"]).upper(),
             }
     except Exception:
@@ -525,9 +557,56 @@ def destino_a_envia(d: dict) -> dict:
     return dest
 
 
+def referencia_corta(texto: str | None) -> str:
+    """Sin tildes ni símbolos y de máximo 20 letras: más largo, Coordinadora rechaza la guía."""
+    plano = unicodedata.normalize("NFD", texto or "").encode("ascii", "ignore").decode()
+    return re.sub(r"\s+", " ", plano).strip()[:20].strip()
+
+
+def destino_para_guia(d: dict, carrier: str) -> dict:
+    """El destino como lo aceptan las transportadoras AL GENERAR (aprendido con guías reales en
+    Ferreinox, nov-2026; cotizar no lo revisa y por eso el error solo sale al final):
+
+    - La dirección entera, con el apartamento, va en `street`: la referencia se corta.
+    - Servientrega rechaza CUALQUIER referencia del destino («Ha excedido el valor permitido
+      para el campo Ide_Num_Referencia_Dest : 20»), incluso con 19 letras. No se le manda.
+    """
+    dest = destino_a_envia(d)
+    ref = (d.get("referencia") or "").strip()
+    dest["street"] = ", ".join(x for x in ((d.get("calle") or "").strip(), ref) if x)[:120]
+    dest["number"] = ""
+    dest["reference"] = referencia_corta(ref)
+    if carrier == "serviEntrega":
+        dest.pop("reference")
+    return dest
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 # Cotizar
 # ══════════════════════════════════════════════════════════════════════════════
+
+
+def plazo_prometido(estimado: str, extra: int | None = None) -> tuple[str, int | None]:
+    """(lo que se le dice al cliente, el día más tarde en número). Envia escribe el plazo como
+    texto libre: «Día siguiente», «1-2 días», «Mismo día», «48 horas». Si no se entiende, no se
+    inventa: se devuelve vacío."""
+    t = _sin_tildes(estimado).lower()
+    if "mismo dia" in t:
+        dias = [0]
+    elif "dia siguiente" in t or "siguiente dia" in t or "manana" in t:
+        dias = [1]
+    else:
+        dias = [int(x) for x in re.findall(r"\d+", t) if int(x) < 100]
+        if "hora" in t:
+            dias = [math.ceil(h / 24) for h in dias]
+    if not dias:
+        return "", None
+    extra = DIAS_EXTRA if extra is None else extra
+    desde = max(1, min(dias) + extra)
+    hasta = max(desde, max(dias) + extra)
+    if desde == hasta:
+        return ("1 día hábil" if desde == 1 else f"{desde} días hábiles"), hasta
+    return f"{desde} a {hasta} días hábiles", hasta
 
 
 @dataclass
@@ -593,7 +672,9 @@ async def _tarifa_de(carrier: str, destino: dict, paquetes: list[dict]) -> list[
                 break
             except EnviaError as exc:
                 saturado = any(
-                    x in str(exc) for x in ("Too Many", "Bad Gateway", "Gateway", "no respondió")
+                    x in str(exc)
+                    # 401: Envia rechaza la llave buena por unos minutos (Ferreinox, 11-nov-2026).
+                    for x in ("Too Many", "Bad Gateway", "Gateway", "no respondió", "(401)")
                 )
                 if intento == 0 and saturado:
                     await asyncio.sleep(1.2)
@@ -617,10 +698,7 @@ async def _tarifa_de(carrier: str, destino: dict, paquetes: list[dict]) -> list[
             continue
         if precio_envia <= 0:
             continue
-        fecha = (t.get("deliveryDate") or {}) or {}
-        dias_num = fecha.get("dateDifference")
-        if (fecha.get("timeUnit") or "days") != "days":
-            dias_num = 0
+        plazo, dias_num = plazo_prometido(str(t.get("deliveryEstimate") or ""))
         salida.append(
             Tarifa(
                 carrier=carrier,
@@ -629,9 +707,10 @@ async def _tarifa_de(carrier: str, destino: dict, paquetes: list[dict]) -> list[
                 service_nombre=str(t.get("serviceDescription") or servicio),
                 precio=_precio_cliente(precio_envia),
                 precio_envia=precio_envia,
-                dias=str(t.get("deliveryEstimate") or ""),
-                fecha_estimada=fecha.get("date"),
-                dias_numero=int(dias_num) if isinstance(dias_num, int | float) else None,
+                dias=plazo,
+                # La fecha de la transportadora no cuenta nuestro alistamiento: no se promete.
+                fecha_estimada=None,
+                dias_numero=dias_num,
                 puerta_a_puerta=(t.get("dropOff") in (0, "0", None)),
             )
         )
@@ -657,7 +736,7 @@ async def cotizar(
             actual = mejores.get(t.carrier)
             if actual is None or t.precio < actual.precio:
                 mejores[t.carrier] = t
-    return sorted(mejores.values(), key=lambda t: (t.precio, t.dias_numero or 99))
+    return sorted(mejores.values(), key=lambda t: (t.precio, t.dias_numero or 99))[:MAX_OPCIONES]
 
 
 async def tarifa_exacta(
@@ -689,9 +768,15 @@ async def generar_guia(
 
     Devuelve el primer elemento de `data`: `trackingNumber`, `trackUrl`, `label`
     (PDF), `shipmentId`, `totalPrice`, `currentBalance`.
+
+    Si Envia RECHAZA la guía, se intenta una sola vez con el contenido genérico, por si fue
+    el texto de un producto lo que no le gustó. Si no contestó, no se repite.
     """
+    origen = dict(ORIGEN)
+    if carrier == "serviEntrega":
+        origen.pop("reference")
     body = {
-        "origin": ORIGEN,
+        "origin": origen,
         "destination": destino,
         "packages": paquetes,
         "shipment": {
@@ -707,7 +792,18 @@ async def generar_guia(
             "comments": (comentarios or f"Pedido {referencia} · Bigotes y Paticas")[:200],
         },
     }
-    datos = await _post("/ship/generate/", body, timeout=90)
+    try:
+        datos = await _post("/ship/generate/", body, timeout=90)
+    except EnviaError as primero:
+        if not primero.respondio:
+            raise
+        generico = [{**p, "content": "Productos para mascotas"} for p in paquetes]
+        try:
+            datos = await _post("/ship/generate/", {**body, "packages": generico}, timeout=90)
+        except EnviaError as segundo:
+            # Si el segundo no contestó, puede existir una guía: se dice, no se tapa.
+            raise (primero if segundo.respondio else segundo) from segundo
+        log.warning("ENVIA · guía de %s con contenido genérico; antes: %s", referencia, primero)
     lista = datos.get("data") or []
     if not lista or not lista[0].get("trackingNumber"):
         raise EnviaError("Envia no devolvió número de guía.")
@@ -731,42 +827,69 @@ async def cancelar_guia(carrier: str, tracking: str) -> dict:
     return lista or {}
 
 
+#: LAS FRANJAS QUE ACEPTA LA TRANSPORTADORA, EN EL ORDEN EN QUE SE PRUEBAN. No están
+#: documentadas y cambian sin aviso: Coordinadora solo aceptaba 8 a 18 en octubre y solo 8 a 19
+#: en noviembre (Ferreinox). Un rechazo no cobra ni programa nada. El horario real de la tienda
+#: va en las instrucciones, que es lo que lee el mensajero.
+FRANJAS_RECOGIDA = [
+    (8, 19), (8, 18), (9, 19), (9, 18), (8, 20), (8, 17), (9, 17), (10, 18), (8, 12), (14, 18),
+]  # fmt: skip
+INSTRUCCIONES_RECOGIDA = (
+    "Bigotes y Paticas: Calle 15 # 3A-07, Samara Plaza Mall, Local 2, Dosquebradas. "
+    "Abierto lunes a sabado de 10:00 a 12:00 y de 14:00 a 19:00."
+)
+
+
+def es_franja_rechazada(error: str) -> bool:
+    """1135 hora de inicio, 1138 rango. El 1134 («ya es tarde para hoy») no: ese pide otro día."""
+    return bool(
+        re.search(r"\b(1135|1138)\b|invalid pickup (time range|start time|end time)", error, re.I)
+    )
+
+
 async def programar_recogida(
     carrier: str,
     fecha: str,
-    desde: int,
-    hasta: int,
     trackings: list[str],
     total_paquetes: int,
     peso_kg: float,
     instrucciones: str = "",
 ) -> dict:
-    """Pide que la transportadora pase por el local. `fecha` AAAA-MM-DD, horas enteras."""
-    body = {
-        "origin": {**ORIGEN, "postal_code": ORIGEN["postalCode"]},
-        "shipment": {
-            "type": 1,
-            "carrier": carrier,
-            "pickup": {
-                "weightUnit": "KG",
-                "totalWeight": round(peso_kg, 2),
-                "totalPackages": total_paquetes,
-                "date": fecha,
-                "timeFrom": int(desde),
-                "timeTo": int(hasta),
+    """Pide que la transportadora pase por el local. `fecha` AAAA-MM-DD. Devuelve la respuesta
+    de Envia con `desde` y `hasta` de la franja que aceptó."""
+    for desde, hasta in FRANJAS_RECOGIDA:
+        body = {
+            "origin": {**ORIGEN, "postal_code": ORIGEN["postalCode"]},
+            "shipment": {
+                "type": 1,
                 "carrier": carrier,
-                "instructions": (instrucciones or "Samara Plaza Mall, Local 2 · Bigotes y Paticas")[
-                    :200
-                ],
-                "trackingNumbers": trackings,
+                "pickup": {
+                    "weightUnit": "KG",
+                    "totalWeight": max(0.5, round(peso_kg, 2)),
+                    "totalPackages": total_paquetes,
+                    "date": fecha,
+                    "timeFrom": desde,
+                    "timeTo": hasta,
+                    "carrier": carrier,
+                    "instructions": f"{INSTRUCCIONES_RECOGIDA} {instrucciones}".strip()[:200],
+                    "trackingNumbers": trackings,
+                },
             },
-        },
-    }
-    datos = await _post("/ship/pickup/", body, timeout=60)
-    lista = datos.get("data")
-    if isinstance(lista, list):
-        return lista[0] if lista else {}
-    return lista or {}
+        }
+        try:
+            datos = await _post("/ship/pickup/", body, timeout=60)
+        except EnviaError as exc:
+            if exc.respondio and es_franja_rechazada(str(exc)):
+                continue
+            raise
+        lista = datos.get("data")
+        r = (lista[0] if lista else {}) if isinstance(lista, list) else (lista or {})
+        return {**r, "desde": desde, "hasta": hasta}
+    raise EnviaError(
+        "La transportadora rechazó todas las franjas de ese día. Prueba otra fecha o lleva el "
+        "paquete a una oficina.",
+        True,
+    )
 
 
 async def sucursales(

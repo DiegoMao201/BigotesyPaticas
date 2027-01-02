@@ -119,7 +119,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
       {/* En la tienda manda la barra del carrito: tres botones flotantes encima de la
           rejilla tapaban precios y el "+" (8-nov-2026). WhatsApp sigue en el detalle
           y en "no encontramos eso". */}
-      {!conCabecera && pathname !== '/favoritos' && <CartButton />}
+      {!conCabecera && pathname !== '/favoritos' && pathname !== '/pedido' && <CartButton />}
       <BottomNav />
       {!enTienda && !enRejilla && <SOSButton />}
       {!enTienda && !enRejilla && <DonBigotes />}

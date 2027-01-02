@@ -86,8 +86,8 @@ export default function TerminosPage() {
               no hay pago contra entrega
             </li>
             <li>
-              Tiempo estimado de los envíos nacionales: el que indica la transportadora al cotizar
-              (días hábiles contados desde que recibe el paquete). Al generar la guía, el cliente recibe
+              Tiempo estimado de los envíos nacionales: el que se muestra al cotizar, en días
+              hábiles contados desde la compra (incluye el alistamiento y la recogida). Al generar la guía, el cliente recibe
               el número para rastrear su paquete
             </li>
             <li>

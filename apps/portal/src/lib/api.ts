@@ -728,6 +728,9 @@ export interface MultiOrderPayload {
   shipping_address: string;
   payment_method: string;
   general_notes?: string;
+  shipping_mode?: 'local' | 'national';
+  destino?: import('./envio').Destino;
+  envio?: { carrier: string; service: string; precio: number };
 }
 
 export interface OrderTimelineItem {
@@ -760,6 +763,9 @@ export interface OrderTimeline {
   discount_amount: number;
   subtotal: number;
   shipping: number;
+  shipping_mode: 'local' | 'national';
+  payment_status: string | null;
+  envio: { carrier_nombre: string | null; dias: string | null; ciudad: string | null; tracking_number: string | null; track_url: string | null; estado: string | null } | null;
   total: number;
   invoice_number: string | null;
   delivered_at: string | null;

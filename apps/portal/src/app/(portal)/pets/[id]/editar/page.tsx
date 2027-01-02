@@ -24,7 +24,7 @@ export default function EditPetPage() {
       qc.setQueryData(['portal-pet', id], p);
       qc.invalidateQueries({ queryKey: ['portal-pets'] });
       toast.success('Cambios guardados');
-      router.back();
+      if (window.history.length > 1) router.back(); else router.replace(`/pets/${id}`);
     },
     onError: (e: Error) => toast.error(e.message),
   });

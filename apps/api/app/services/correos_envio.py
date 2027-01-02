@@ -112,7 +112,7 @@ async def compra_confirmada(pedido: PortalOrder, items: list[dict]) -> None:
         f"<li>Alistamos y empacamos tu pedido en la tienda.</li>"
         f"<li>Generamos la guía con <b>{q.get('carrier_nombre') or 'la transportadora'}</b> y te la "
         f"enviamos por WhatsApp y a este correo, con el enlace para rastrear el paquete.</li>"
-        f"<li>La transportadora lo entrega en <b>{q.get('dias') or 'pocos días'}</b> desde que lo recoge. "
+        f"<li>Te llega en <b>{q.get('dias') or 'pocos días'}</b>, contando el alistamiento. "
         f"No tienes que pagar nada al recibirlo.</li></ol>"
         f"<p style='font-size:14px'>Si algo cambia o tienes una duda, escríbenos a "
         f"<a href='{WA}'>WhatsApp {TEL}</a> con la referencia <b>{pedido.order_reference}</b>.</p>"
@@ -124,6 +124,31 @@ async def compra_confirmada(pedido: PortalOrder, items: list[dict]) -> None:
         html,
         pedido.order_reference or "",
     )
+
+
+async def novedad(pedido: PortalOrder, guia: Shipment, titulo: str, texto: str) -> None:
+    """Lo recogieron, sale a reparto, llegó o hay una novedad que el cliente puede resolver."""
+    to = _destinatario(pedido)
+    if not to:
+        return
+    d = pedido.shipping_destination or {}
+    carrier = (pedido.shipping_quote or {}).get("carrier_nombre") or guia.carrier
+    rastreo = (
+        f"<p><a href='{guia.track_url}' style='display:inline-block;background:#187f77;color:#fff;"
+        f"padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:bold'>Rastrear mi paquete</a></p>"
+        if guia.track_url
+        else ""
+    )
+    html = (
+        f"<div style='font-family:Arial,sans-serif;max-width:560px;color:#222'>"
+        f"<h2 style='color:#187f77'>{titulo}</h2>"
+        f"<p>Hola {(d.get('nombre') or '').split(' ')[0]}, tu pedido <b>{pedido.order_reference or ''}</b> con "
+        f"<b>{carrier}</b>: {texto}.</p>"
+        f"<p>Guía: <b style='font-family:monospace'>{guia.tracking_number}</b></p>{rastreo}"
+        f"<p style='font-size:14px'>¿Alguna duda? Escríbenos a <a href='{WA}'>WhatsApp {TEL}</a>.</p>"
+        f"{_pie()}</div>"
+    )
+    await _enviar(to, f"{titulo} · {TIENDA}", html, pedido.order_reference or "")
 
 
 async def guia_lista(pedido: PortalOrder, guia: Shipment) -> None:
@@ -146,8 +171,8 @@ async def guia_lista(pedido: PortalOrder, guia: Shipment) -> None:
         f"sale con <b>{carrier}</b>.</p>"
         f"<p style='font-size:18px'>Guía: <b style='font-family:monospace'>{guia.tracking_number}</b></p>"
         f"{rastreo}"
-        f"<p style='font-size:14px'>Tiempo estimado: <b>{q.get('dias') or 'pocos días'}</b> desde que la "
-        f"transportadora recibe el paquete. Va para {d.get('calle') or ''}, {d.get('ciudad') or ''}. "
+        f"<p style='font-size:14px'>Tiempo estimado: <b>{q.get('dias') or 'pocos días'}</b> desde tu compra. "
+        f"Va para {d.get('calle') or ''}, {d.get('ciudad') or ''}. "
         f"Ya está pagado: no pagas nada al recibir.</p>"
         f"<p style='font-size:14px'>Si la transportadora no te encuentra, suele intentar de nuevo o dejarlo en "
         f"su oficina más cercana; el rastreo te lo dirá. Ante cualquier novedad escríbenos a "

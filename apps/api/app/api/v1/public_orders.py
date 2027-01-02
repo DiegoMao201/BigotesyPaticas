@@ -37,7 +37,13 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 
 from app.api.v1.portal_appointments import _TZ_CO
-from app.api.v1.public_shipping import DANE_LOCALES, DestinoIn, resolver_destino
+from app.api.v1.public_shipping import (
+    DestinoIn,
+    EnvioElegido,
+    confirmar_nacional,
+    direccion_legible,
+    texto_envio,
+)
 from app.deps import DBSession
 from app.models.catalog import Product
 from app.models.portal import PortalOrder, PortalOrderItem
@@ -164,15 +170,6 @@ def _recortar(valor: object, tope: int) -> str | None:
         return None
     texto = str(valor).strip()[:tope]
     return texto or None
-
-
-class EnvioElegido(BaseModel):
-    carrier: str = Field(min_length=2, max_length=40)
-    service: str = Field(min_length=1, max_length=40)
-    #: Lo que el cliente vio en pantalla. Si la transportadora hoy cobra MÁS que
-    #: esto, no se crea el pedido: se devuelve 409 con el precio nuevo para que lo
-    #: vuelva a ver antes de pagar. Cobrar más de lo mostrado sería engañarlo.
-    precio: int = Field(ge=0, le=5_000_000)
 
 
 class PedidoIn(BaseModel):
@@ -306,23 +303,9 @@ async def crear_pedido_web(payload: PedidoIn, request: Request, db: DBSession) -
             raise HTTPException(
                 503, "El envío por transportadora no está disponible en este momento."
             )
-        if len((payload.destino.calle or "").strip()) < 6:
-            raise HTTPException(422, "Escribe la dirección completa de entrega (calle y número).")
-        # Correo OBLIGATORIO en envíos nacionales (Diego, 16-oct-2026): es por donde
-        # llegan la confirmación y la guía, y por donde se avisa un retraso.
-        correo = (payload.destino.email or "").strip()
-        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]{2,}", correo):
-            raise HTTPException(
-                422, "Escribe un correo válido: ahí te enviamos la confirmación y la guía."
-            )
-        destino_nacional = await resolver_destino(payload.destino, nombre=nombre, telefono=tel)
-        if destino_nacional["dane"] in DANE_LOCALES:
-            raise HTTPException(
-                422,
-                f"{DANE_LOCALES[destino_nacional['dane']]} es nuestra zona de domicilio propio: "
-                "elige «Pereira o Dosquebradas» en el checkout.",
-            )
-        paquetes = envia.empacar(
+        destino_nacional, tarifa = await confirmar_nacional(
+            payload.destino,
+            payload.envio,
             [
                 {
                     "nombre": productos[uuid.UUID(i.product_id)].name or "",
@@ -332,52 +315,16 @@ async def crear_pedido_web(payload: PedidoIn, request: Request, db: DBSession) -
                 for i in payload.items
             ],
             int(subtotal),
+            nombre,
+            tel,
         )
-        try:
-            tarifa = await envia.tarifa_exacta(
-                envia.destino_a_envia(destino_nacional),
-                paquetes,
-                payload.envio.carrier,
-                payload.envio.service,
-            )
-        except envia.EnviaError as exc:
-            raise HTTPException(
-                503, f"No pudimos confirmar el envío con la transportadora: {exc}"
-            ) from exc
-        if tarifa is None:
-            raise HTTPException(
-                409,
-                {
-                    "motivo": "tarifa_no_disponible",
-                    "mensaje": "Esa tarifa ya no está disponible. Vuelve a cotizar el envío.",
-                },
-            )
-        if tarifa.precio > payload.envio.precio:
-            raise HTTPException(
-                409,
-                {
-                    "motivo": "precio_cambio",
-                    "precio_nuevo": tarifa.precio,
-                    "mensaje": "El valor del envío cambió. Revísalo antes de pagar.",
-                },
-            )
         veredicto = cobertura.Verificacion(
             cobrable=True, fuente="transportadora", municipio=destino_nacional["ciudad"]
         )
         km_real = None
         envio = Decimal(tarifa.precio)
-        envio_texto = (
-            f"Envío nacional por {tarifa.carrier_nombre} ({tarifa.dias}) "
-            f"${tarifa.precio:,}".replace(",", ".")
-        )
-        d = destino_nacional
-        direccion = [
-            f"{d['calle']}" + (f", {d['barrio']}" if d["barrio"] else ""),
-            f"{d['ciudad']}, {d['departamento_nombre']}",
-        ]
-        if d["referencia"]:
-            direccion.append(f"Ref: {d['referencia']}")
-        direccion.append(f"[Envío por {tarifa.carrier_nombre}]")
+        envio_texto = texto_envio(tarifa)
+        direccion = direccion_legible(destino_nacional, tarifa)
     else:
         veredicto = await cobertura.verificar(payload.direccion, payload.lat, payload.lng)
         km_real = veredicto.km if veredicto.km is not None else payload.km

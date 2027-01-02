@@ -29,6 +29,7 @@ from __future__ import annotations
 import csv
 import io
 import logging
+import re
 import uuid
 from datetime import UTC, date, datetime
 
@@ -37,10 +38,12 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from app.api.v1.portal_appointments import _TZ_CO
 from app.deps import DBSession, require_permission
+from app.models.catalog import Product
 from app.models.crm import Customer
-from app.models.portal import PortalOrder, Shipment
-from app.services import envia
+from app.models.portal import PortalOrder, PortalOrderItem, Shipment
+from app.services import envia, envios_rastreo
 from app.services.portal_order_actions import queue_customer_notification
 
 log = logging.getLogger(__name__)
@@ -107,20 +110,41 @@ async def _pedido(db: DBSession, order_id: uuid.UUID) -> PortalOrder:
     return order
 
 
-def _paquetes_de(order: PortalOrder, items: list) -> list[dict]:
+async def paquetes_de_pedido(
+    db: DBSession, order: PortalOrder, valor: int | None = None
+) -> list[dict]:
+    """Los MISMOS paquetes que se le cotizaron al cliente: el peso sale de la ficha del
+    producto. Hasta el 1-ene-2027 la guía lo adivinaba por el nombre y podía declarar otro."""
+    filas = (
+        await db.execute(
+            select(PortalOrderItem.name, PortalOrderItem.quantity, Product.attributes)
+            .outerjoin(Product, Product.id == PortalOrderItem.product_id)
+            .where(
+                PortalOrderItem.portal_order_id == order.id,
+                PortalOrderItem.is_removed.is_(False),
+            )
+            .order_by(PortalOrderItem.id)
+        )
+    ).all()
     return envia.empacar(
-        [{"nombre": i.name or "", "cantidad": i.quantity} for i in items],
-        int(float(order.unit_price or 0)),
+        [{"nombre": n or "", "cantidad": c, "atributos": a or {}} for n, c, a in filas],
+        int(float(order.unit_price or 0)) if valor is None else valor,
     )
 
 
+#: Cuánto puede subir la guía frente a lo que pagó el cliente sin que alguien lo apruebe.
+TOLERANCIA_COSTO = 1000
+
+
 async def generar_para_pedido(
-    db: DBSession, order: PortalOrder, actor: str = "admin", aunque_no_pagado: bool = False
+    db: DBSession,
+    order: PortalOrder,
+    actor: str = "admin",
+    aunque_no_pagado: bool = False,
+    acepta_diferencia: bool = False,
 ) -> Shipment:
     """Genera la guía ante Envia y la guarda. Idempotente: si ya hay una activa, la
     devuelve sin crear otra (cada guía cuesta saldo)."""
-    from app.models.portal import PortalOrderItem
-
     existente = await guia_activa(db, order.id)
     if existente:
         return existente
@@ -131,24 +155,30 @@ async def generar_para_pedido(
     if (order.workflow_status or "") == "cancelled":
         raise HTTPException(409, "El pedido está cancelado.")
 
-    items = (
-        (
-            await db.execute(
-                select(PortalOrderItem).where(
-                    PortalOrderItem.portal_order_id == order.id,
-                    PortalOrderItem.is_removed.is_(False),
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    paquetes = _paquetes_de(order, items)
+    paquetes = await paquetes_de_pedido(db, order)
     q = order.shipping_quote or {}
+    # Se pregunta otra vez cuánto cuesta HOY exactamente esto: generar descuenta saldo.
+    destino = order.shipping_destination or {}
+    hoy = await envia.tarifa_exacta(
+        envia.destino_a_envia(destino), paquetes, q["carrier"], q["service"]
+    )
+    if hoy is None:
+        raise HTTPException(
+            409,
+            f"{q.get('carrier_nombre') or q['carrier']} no cotiza hoy este envío. "
+            "Cambia de transportadora en el panel del pedido.",
+        )
+    sobra = int(hoy.precio_envia - float(q.get("precio") or 0))
+    if sobra > TOLERANCIA_COSTO and not acepta_diferencia:
+        raise HTTPException(
+            409,
+            f"La guía cuesta hoy ${sobra:,} más de lo que pagó el cliente. Cambia de "
+            "transportadora o acepta la diferencia.".replace(",", "."),
+        )
     referencia = order.order_reference or str(order.id)[:8].upper()
     try:
         r = await envia.generar_guia(
-            envia.destino_a_envia(order.shipping_destination or {}),
+            envia.destino_para_guia(destino, q["carrier"]),
             paquetes,
             q["carrier"],
             q["service"],
@@ -226,12 +256,18 @@ async def ver_envio(order_id: uuid.UUID, db: DBSession) -> dict:
 
 class GenerarIn(BaseModel):
     aunque_no_pagado: bool = False
+    acepta_diferencia: bool = False
 
 
 @router.post("/{order_id}/envio/generar", dependencies=[Depends(require_permission("crm:write"))])
 async def generar(order_id: uuid.UUID, payload: GenerarIn, db: DBSession) -> dict:
     order = await _pedido(db, order_id)
-    guia = await generar_para_pedido(db, order, aunque_no_pagado=payload.aunque_no_pagado)
+    guia = await generar_para_pedido(
+        db,
+        order,
+        aunque_no_pagado=payload.aunque_no_pagado,
+        acepta_diferencia=payload.acepta_diferencia,
+    )
     notif = await queue_customer_notification(order, "shipment_created", db)
     await db.commit()
     out = {"ok": True, "guia": _guia_dict(guia)}
@@ -240,30 +276,66 @@ async def generar(order_id: uuid.UUID, payload: GenerarIn, db: DBSession) -> dic
     return out
 
 
+@router.get("/{order_id}/envio/opciones")
+async def opciones_hoy(order_id: uuid.UUID, db: DBSession) -> dict:
+    """Lo que cobra hoy cada transportadora por ESTE paquete a ESTE destino. Para cambiar
+    cuando la elegida no puede sacar la guía, sin pedirle nada más al cliente."""
+    order = await _pedido(db, order_id)
+    tarifas = await envia.cotizar(
+        envia.destino_a_envia(order.shipping_destination), await paquetes_de_pedido(db, order)
+    )
+    pagado = float((order.shipping_quote or {}).get("precio") or 0)
+    return {
+        "pagado": pagado,
+        "opciones": [{**t.dict(), "diferencia": pagado - t.precio_envia} for t in tarifas],
+    }
+
+
+class CambiarIn(BaseModel):
+    carrier: str = Field(min_length=2, max_length=40)
+    service: str = Field(min_length=1, max_length=40)
+
+
+@router.post(
+    "/{order_id}/envio/transportadora", dependencies=[Depends(require_permission("crm:write"))]
+)
+async def cambiar_transportadora(order_id: uuid.UUID, payload: CambiarIn, db: DBSession) -> dict:
+    """Cambia con quién sale. Lo que pagó el cliente no se toca: la diferencia es de la tienda."""
+    order = await _pedido(db, order_id)
+    if await guia_activa(db, order_id):
+        raise HTTPException(409, "Ya hay una guía. Cancélala antes de cambiar de transportadora.")
+    t = await envia.tarifa_exacta(
+        envia.destino_a_envia(order.shipping_destination),
+        await paquetes_de_pedido(db, order),
+        payload.carrier,
+        payload.service,
+    )
+    if t is None:
+        raise HTTPException(409, "Esa transportadora ya no cotiza este envío.")
+    antes = order.shipping_quote or {}
+    order.shipping_quote = {
+        **t.dict(),
+        "precio": antes.get("precio"),
+        "cotizado_en": datetime.now(UTC).isoformat(),
+        "elegida_por_cliente": antes.get("elegida_por_cliente") or antes.get("carrier_nombre"),
+    }
+    order.shipping_address = re.sub(
+        r"\[Envío por [^\]]*\]", f"[Envío por {t.carrier_nombre}]", order.shipping_address or ""
+    )
+    await db.commit()
+    return {"ok": True, "cotizacion": order.shipping_quote}
+
+
 @router.post("/{order_id}/envio/rastrear")
 async def rastrear(order_id: uuid.UUID, db: DBSession) -> dict:
-    await _pedido(db, order_id)
+    order = await _pedido(db, order_id)
     guia = await guia_activa(db, order_id)
     if not guia or not guia.tracking_number:
         raise HTTPException(404, "Este pedido no tiene guía.")
     try:
-        datos = await envia.rastrear([guia.tracking_number])
+        await envios_rastreo.actualizar(db, guia, order)
     except envia.EnviaError as exc:
         raise HTTPException(502, str(exc)) from exc
-    if datos:
-        d = datos[0]
-        guia.status = (d.get("status") or guia.status or "")[:60]
-        guia.status_at = datetime.now(UTC)
-        eventos = d.get("eventHistory") or []
-        guia.events = [
-            {
-                "fecha": e.get("date") or e.get("createdAt") or e.get("timestamp"),
-                "estado": e.get("status") or e.get("description"),
-                "lugar": e.get("location") or e.get("city"),
-            }
-            for e in eventos
-        ][:50]
-        await db.commit()
     return {"ok": True, "guia": _guia_dict(guia)}
 
 
@@ -286,8 +358,6 @@ async def cancelar(order_id: uuid.UUID, db: DBSession) -> dict:
 
 class RecogidaIn(BaseModel):
     fecha: date
-    desde: int = Field(ge=6, le=20)
-    hasta: int = Field(ge=7, le=21)
     instrucciones: str | None = Field(default=None, max_length=200)
 
 
@@ -297,17 +367,17 @@ async def recogida(order_id: uuid.UUID, payload: RecogidaIn, db: DBSession) -> d
     guia = await guia_activa(db, order_id)
     if not guia or not guia.tracking_number:
         raise HTTPException(404, "Primero genera la guía.")
-    if payload.hasta <= payload.desde:
-        raise HTTPException(422, "La franja horaria no tiene sentido.")
-    if payload.fecha < date.today():
+    if guia.pickup_date:
+        raise HTTPException(409, "Este pedido ya tiene recogida pedida.")
+    if payload.fecha < datetime.now(_TZ_CO).date():
         raise HTTPException(422, "La fecha de recogida ya pasó.")
+    if payload.fecha.weekday() == 6:
+        raise HTTPException(422, "Los domingos la tienda está cerrada: elige otro día.")
     peso = sum(float(p.get("weight") or 0) for p in (guia.packages or [])) or 1.0
     try:
         r = await envia.programar_recogida(
             guia.carrier,
             payload.fecha.isoformat(),
-            payload.desde,
-            payload.hasta,
             [guia.tracking_number],
             len(guia.packages or []) or 1,
             peso,
@@ -317,7 +387,7 @@ async def recogida(order_id: uuid.UUID, payload: RecogidaIn, db: DBSession) -> d
         raise HTTPException(502, f"La transportadora no aceptó la recogida: {exc}") from exc
     guia.pickup_number = str(r.get("pickupNumber") or r.get("confirmation") or "")[:80] or None
     guia.pickup_date = payload.fecha
-    guia.pickup_window = f"{payload.desde:02d}:00-{payload.hasta:02d}:00"
+    guia.pickup_window = f"{r['desde']:02d}:00-{r['hasta']:02d}:00"
     await db.commit()
     return {"ok": True, "guia": _guia_dict(guia), "respuesta": r}
 

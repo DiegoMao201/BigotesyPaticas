@@ -186,6 +186,12 @@ def create_app() -> FastAPI:
 
         app.state.tarea_contactos = asyncio.create_task(google_contactos.bucle())
 
+        # Rastreo de las guías nacionales: avisa solo al cliente y a la tienda (1-ene-2027).
+        from app.services import envia, envios_rastreo
+
+        if envia.esta_configurado():
+            app.state.tarea_envios = asyncio.create_task(envios_rastreo.bucle())
+
         if bold.esta_configurado():
             app.state.tarea_conciliacion = asyncio.create_task(bucle_conciliacion())
         else:
@@ -198,6 +204,7 @@ def create_app() -> FastAPI:
             "tarea_pendientes",
             "tarea_retencion",
             "tarea_contactos",
+            "tarea_envios",
         ):
             tarea = getattr(app.state, nombre, None)
             if tarea is not None:

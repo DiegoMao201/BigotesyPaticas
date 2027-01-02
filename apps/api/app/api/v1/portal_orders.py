@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import datetime, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
@@ -13,13 +14,19 @@ from sqlalchemy import and_, func, select
 
 from app.api.v1.portal_appointments import _TZ_CO
 from app.api.v1.portal_auth import PortalUser
+from app.api.v1.public_shipping import (
+    DestinoIn,
+    EnvioElegido,
+    confirmar_nacional,
+    direccion_legible,
+)
 from app.deps import DBSession
 from app.models.catalog import Product
 from app.models.crm import Customer
 from app.models.portal import ActivityLog, PortalOrder, PortalOrderItem
 from app.models.sales import Order as SalesOrder
 from app.models.sales import OrderItem as SalesOrderItem
-from app.services import bold
+from app.services import bold, envia
 from app.services import meta_conversion_api as capi
 
 router = APIRouter(prefix="/portal/orders", tags=["portal"])
@@ -217,6 +224,10 @@ class MultiOrderIn(BaseModel):
     # flujo de siempre, que se cierra con el admin.
     payment_method: str
     general_notes: str | None = None
+    # Envío a otra ciudad (1-ene-2027): las mismas reglas de la tienda web.
+    shipping_mode: Literal["local", "national"] = "local"
+    destino: DestinoIn | None = None
+    envio: EnvioElegido | None = None
 
 
 @router.post("/multi", response_model=OrderOut, status_code=status.HTTP_201_CREATED)
@@ -255,10 +266,41 @@ async def create_multi_order(
     subtotal = sum(
         float(products_map[uuid.UUID(i.product_id)].price or 0) * i.quantity for i in payload.items
     )
-    shipping = (
-        0  # portal: domicilio gratis en TODO pedido (Diego 27-sep-2026, para incentivar el portal)
-    )
-    _total = subtotal + shipping
+    # Pereira y Dosquebradas: domicilio gratis en TODO pedido de la app (Diego, 27-sep-2026).
+    # Otra ciudad: lo que cobra la transportadora, pagado en línea con el pedido.
+    nacional = payload.shipping_mode == "national"
+    destino_nacional = tarifa = None
+    direccion = payload.shipping_address
+    if nacional:
+        if payload.destino is None or payload.envio is None:
+            raise HTTPException(422, "Falta la dirección de destino o la transportadora elegida.")
+        if payload.payment_method != "bold":
+            raise HTTPException(
+                422, "Los envíos a otras ciudades se pagan en línea antes de despachar."
+            )
+        if not bold.esta_configurado() or not envia.esta_configurado():
+            raise HTTPException(
+                503, "El envío por transportadora no está disponible en este momento."
+            )
+        if not customer.phone:
+            raise HTTPException(422, "Agrega tu celular en tu perfil: la transportadora lo pide.")
+        destino_nacional, tarifa = await confirmar_nacional(
+            payload.destino,
+            payload.envio,
+            [
+                {
+                    "nombre": products_map[uuid.UUID(i.product_id)].name or "",
+                    "cantidad": i.quantity,
+                    "atributos": products_map[uuid.UUID(i.product_id)].attributes or {},
+                }
+                for i in payload.items
+            ],
+            int(subtotal),
+            customer.full_name or "",
+            customer.phone,
+        )
+        direccion = " · ".join(direccion_legible(destino_nacional, tarifa))
+    _total = subtotal + (tarifa.precio if tarifa else 0)
 
     # Use first product as primary (backward compat with portal_orders columns)
     first_prod = products_map[uuid.UUID(payload.items[0].product_id)]
@@ -271,7 +313,13 @@ async def create_multi_order(
         unit_price=subtotal,
         notes=payload.general_notes,
         payment_method=payload.payment_method,
-        shipping_address=payload.shipping_address,
+        shipping_address=direccion,
+        total_amount=_total,
+        shipping_mode="national" if nacional else "local",
+        shipping_destination=destino_nacional,
+        shipping_quote=(
+            {**tarifa.dict(), "cotizado_en": datetime.now(_TZ_CO).isoformat()} if tarifa else None
+        ),
         status="received",
         ga_client_id=capi.marca_iphone(request),
     )
@@ -303,9 +351,7 @@ async def create_multi_order(
     # código, no tener dos que se parezcan.
     #
     # El monto se firma con `_total`, que acaba de calcular ESTE servidor con los
-    # precios de la base. En el portal el domicilio es gratis siempre, así que el
-    # total es el subtotal — pero se firma el total igual, para que el día que eso
-    # cambie no haya que acordarse de nada.
+    # precios de la base y, si va a otra ciudad, con la tarifa que acaba de confirmar.
     paga_en_linea = payload.payment_method == "bold" and bold.esta_configurado()
     if paga_en_linea:
         ahora_co = datetime.now(_TZ_CO)
@@ -602,8 +648,27 @@ async def order_timeline(
 
     subtotal = sum(float(i.subtotal or 0) for i in items)
     discount = float(order.discount_amount or 0) if hasattr(order, "discount_amount") else 0.0
-    shipping = 0.0  # portal: domicilio gratis en TODO pedido (Diego 27-sep-2026, para incentivar el portal)
+    # Domicilio gratis en la app; a otra ciudad, lo que pagó por la transportadora.
+    nacional = order.shipping_mode == "national"
+    quote = order.shipping_quote or {}
+    shipping = float(quote.get("precio") or 0) if nacional else 0.0
     total = subtotal - discount + shipping
+    envio = None
+    if nacional:
+        from app.api.v1.admin_envios import guia_activa
+        from app.services.envios_rastreo import leer_estado
+
+        g = await guia_activa(db, order.id)
+        envio = {
+            "carrier_nombre": envia.NOMBRES.get(g.carrier, g.carrier)
+            if g
+            else quote.get("carrier_nombre"),
+            "dias": quote.get("dias"),
+            "ciudad": (order.shipping_destination or {}).get("ciudad"),
+            "tracking_number": g.tracking_number if g else None,
+            "track_url": g.track_url if g else None,
+            "estado": leer_estado(g.status)[1] if g else None,
+        }
 
     ws = getattr(order, "workflow_status", order.status)
 
@@ -617,6 +682,9 @@ async def order_timeline(
         "discount_amount": discount,
         "subtotal": subtotal,
         "shipping": shipping,
+        "shipping_mode": order.shipping_mode or "local",
+        "payment_status": order.payment_status,
+        "envio": envio,
         "total": total,
         "invoice_number": order.invoice_number,
         "delivered_at": order.delivered_at.isoformat() if order.delivered_at else None,

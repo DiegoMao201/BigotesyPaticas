@@ -220,7 +220,7 @@ def _render_template(template_code: str, data: dict) -> str:
             f"¡Hola {first}! Tu pedido ya tiene guía de envío ✅🐾\n\n"
             f"{guia_txt}\n\n"
             f"Sale con {carrier} y el tiempo estimado es "
-            f"{data.get('dias_envio') or 'de pocos días'} desde que lo recoge. "
+            f"{data.get('dias_envio') or 'de pocos días'} desde tu compra. "
             f"Ya está pagado: no pagas nada al recibir.\n\n"
             f"{responsabilidad}\n\n"
             f"🛒 bigotesypaticas.com · 📸 @bigotesypaticas"

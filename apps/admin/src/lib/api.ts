@@ -2044,6 +2044,8 @@ export interface ShippingDestination {
 export interface ShippingQuote {
   carrier: string; carrier_nombre: string; service: string; service_nombre: string;
   precio: number; precio_envia: number; dias: string; fecha_estimada: string | null; cotizado_en?: string;
+  /** Si la tienda cambió de transportadora: la que había elegido el cliente. */
+  elegida_por_cliente?: string;
 }
 
 export interface FilaRegistroEnvio {
@@ -2372,14 +2374,18 @@ export const adminPortal = {
   envio: (id: string) =>
     api<{ modo: string; destino: ShippingDestination; cotizacion: ShippingQuote; pagado: boolean; guia: Shipment | null; historial: Shipment[]; envia_env: string }>(
       `/v1/admin/portal/orders/${id}/envio`),
-  generarGuia: (id: string, aunque_no_pagado = false) =>
+  generarGuia: (id: string, opciones: { aunque_no_pagado?: boolean; acepta_diferencia?: boolean } = {}) =>
     api<{ ok: boolean; guia: Shipment; pending_notification?: PendingNotification }>(
-      `/v1/admin/portal/orders/${id}/envio/generar`, { method: 'POST', body: JSON.stringify({ aunque_no_pagado }) }),
+      `/v1/admin/portal/orders/${id}/envio/generar`, { method: 'POST', body: JSON.stringify(opciones) }),
+  opcionesEnvio: (id: string) =>
+    api<{ pagado: number; opciones: (ShippingQuote & { diferencia: number })[] }>(`/v1/admin/portal/orders/${id}/envio/opciones`),
+  cambiarTransportadora: (id: string, body: { carrier: string; service: string }) =>
+    api<{ ok: boolean }>(`/v1/admin/portal/orders/${id}/envio/transportadora`, { method: 'POST', body: JSON.stringify(body) }),
   rastrearGuia: (id: string) =>
     api<{ ok: boolean; guia: Shipment }>(`/v1/admin/portal/orders/${id}/envio/rastrear`, { method: 'POST', body: '{}' }),
   cancelarGuia: (id: string) =>
     api<{ ok: boolean; guia: Shipment }>(`/v1/admin/portal/orders/${id}/envio/cancelar`, { method: 'POST', body: '{}' }),
-  programarRecogida: (id: string, body: { fecha: string; desde: number; hasta: number; instrucciones?: string }) =>
+  programarRecogida: (id: string, body: { fecha: string; instrucciones?: string }) =>
     api<{ ok: boolean; guia: Shipment }>(`/v1/admin/portal/orders/${id}/envio/recogida`, { method: 'POST', body: JSON.stringify(body) }),
   puntosEntrega: (id: string) =>
     api<{ carrier: string; carrier_nombre: string; puntos: PuntoEntrega[] }>(`/v1/admin/portal/orders/${id}/envio/puntos`),

@@ -12,6 +12,7 @@ a pedirle la tarifa a la transportadora y cobra ESA. Aquí solo se muestra.
 from __future__ import annotations
 
 import logging
+import re
 import time
 import uuid
 from collections import deque
@@ -202,3 +203,82 @@ async def cotizar(payload: CotizacionIn, request: Request, db: DBSession) -> dic
             "Ninguna transportadora nos dio tarifa para esa ciudad. Escríbenos por WhatsApp y lo revisamos."
         ),
     }
+
+
+class EnvioElegido(BaseModel):
+    carrier: str = Field(min_length=2, max_length=40)
+    service: str = Field(min_length=1, max_length=40)
+    #: Lo que el cliente vio en pantalla. Si la transportadora hoy cobra MÁS que
+    #: esto, no se crea el pedido: se devuelve 409 con el precio nuevo para que lo
+    #: vuelva a ver antes de pagar. Cobrar más de lo mostrado sería engañarlo.
+    precio: int = Field(ge=0, le=5_000_000)
+
+
+async def confirmar_nacional(
+    destino_in: DestinoIn,
+    elegido: EnvioElegido,
+    items: list[dict],
+    subtotal: int,
+    nombre: str,
+    telefono: str,
+) -> tuple[dict, envia.Tarifa]:
+    """Lo que hay que cumplir para COBRAR un envío nacional, igual en la web y en la app.
+
+    Vuelve a pedir la tarifa elegida y nunca cobra más de lo que el cliente vio: si subió,
+    409 con el precio nuevo. `items`: lo que pide `envia.empacar`.
+    """
+    if len((destino_in.calle or "").strip()) < 6:
+        raise HTTPException(422, "Escribe la dirección completa de entrega (calle y número).")
+    # Correo OBLIGATORIO en envíos nacionales (Diego, 16-oct-2026): es por donde
+    # llegan la confirmación y la guía, y por donde se avisa un retraso.
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]{2,}", (destino_in.email or "").strip()):
+        raise HTTPException(
+            422, "Escribe un correo válido: ahí te enviamos la confirmación y la guía."
+        )
+    destino = await resolver_destino(destino_in, nombre=nombre, telefono=telefono)
+    if destino["dane"] in DANE_LOCALES:
+        raise HTTPException(
+            422,
+            f"{DANE_LOCALES[destino['dane']]} es nuestra zona de domicilio propio: "
+            "elige «Pereira o Dosquebradas».",
+        )
+    tarifa = await envia.tarifa_exacta(
+        envia.destino_a_envia(destino),
+        envia.empacar(items, subtotal),
+        elegido.carrier,
+        elegido.service,
+    )
+    if tarifa is None:
+        raise HTTPException(
+            409,
+            {
+                "motivo": "tarifa_no_disponible",
+                "mensaje": "Esa tarifa ya no está disponible. Vuelve a cotizar el envío.",
+            },
+        )
+    if tarifa.precio > elegido.precio:
+        raise HTTPException(
+            409,
+            {
+                "motivo": "precio_cambio",
+                "precio_nuevo": tarifa.precio,
+                "mensaje": "El valor del envío cambió. Revísalo antes de pagar.",
+            },
+        )
+    return destino, tarifa
+
+
+def texto_envio(t: envia.Tarifa) -> str:
+    plazo = f" ({t.dias})" if t.dias else ""
+    return f"Envío nacional por {t.carrier_nombre}{plazo} ${t.precio:,}".replace(",", ".")
+
+
+def direccion_legible(d: dict, t: envia.Tarifa) -> list[str]:
+    partes = [
+        d["calle"] + (f", {d['barrio']}" if d["barrio"] else ""),
+        f"{d['ciudad']}, {d['departamento_nombre']}",
+    ]
+    if d["referencia"]:
+        partes.append(f"Ref: {d['referencia']}")
+    partes.append(f"[Envío por {t.carrier_nombre}]")
+    return partes

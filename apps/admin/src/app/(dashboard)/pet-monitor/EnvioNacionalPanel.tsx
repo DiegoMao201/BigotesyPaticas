@@ -58,8 +58,7 @@ export function EnvioNacionalPanel({ orderId, order, onNotif, onChanged }: Props
   const [verPuntos, setVerPuntos] = useState(false);
   const [verRecogida, setVerRecogida] = useState(false);
   const [fecha, setFecha] = useState(hoyMas(1));
-  const [desde, setDesde] = useState(9);
-  const [hasta, setHasta] = useState(13);
+  const [verOpciones, setVerOpciones] = useState(false);
   const [confirmarCancelar, setConfirmarCancelar] = useState(false);
 
   const refrescar = () => {
@@ -69,12 +68,25 @@ export function EnvioNacionalPanel({ orderId, order, onNotif, onChanged }: Props
   const onErr = (e: Error) => toast.error(e.message, { duration: 8000 });
 
   const generarMut = useMutation({
-    mutationFn: (aunqueNoPagado: boolean) => adminPortal.generarGuia(orderId, aunqueNoPagado),
+    mutationFn: (opciones: { aunque_no_pagado?: boolean; acepta_diferencia?: boolean }) => adminPortal.generarGuia(orderId, opciones),
     onSuccess: (r) => {
       toast.success(`Guía ${r.guia.tracking_number} generada con ${r.guia.carrier_nombre}`);
       refrescar();
       if (r.pending_notification) onNotif(r.pending_notification);
     },
+    // Si la guía subió de precio o la transportadora ya no cotiza, se muestran las alternativas.
+    onError: (e: Error) => { onErr(e); setVerOpciones(true); },
+  });
+  const { data: opciones, isFetching: cotizando, error: errOpciones } = useQuery({
+    queryKey: ['envio-opciones', orderId],
+    queryFn: () => adminPortal.opcionesEnvio(orderId),
+    enabled: verOpciones && !guia,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+  const cambiarMut = useMutation({
+    mutationFn: (o: { carrier: string; service: string }) => adminPortal.cambiarTransportadora(orderId, o),
+    onSuccess: () => { toast.success('Transportadora cambiada. Ya puedes generar la guía.'); refrescar(); },
     onError: onErr,
   });
   const rastrearMut = useMutation({
@@ -92,7 +104,7 @@ export function EnvioNacionalPanel({ orderId, order, onNotif, onChanged }: Props
     onError: onErr,
   });
   const recogidaMut = useMutation({
-    mutationFn: () => adminPortal.programarRecogida(orderId, { fecha, desde, hasta }),
+    mutationFn: () => adminPortal.programarRecogida(orderId, { fecha }),
     onSuccess: (r) => { toast.success(`Recogida pedida${r.guia.pickup_number ? ` · nº ${r.guia.pickup_number}` : ''}`); setVerRecogida(false); refrescar(); },
     onError: onErr,
   });
@@ -129,6 +141,9 @@ export function EnvioNacionalPanel({ orderId, order, onNotif, onChanged }: Props
         <p className="text-gray-700">{d.ciudad}, {d.departamento_nombre} {d.postal ? `· CP ${d.postal}` : ''}</p>
         {d.referencia && <p className="text-gray-500 text-xs">Ref: {d.referencia}</p>}
         <p className="text-gray-500 text-xs">{d.telefono || order.customer_phone}{d.email ? ` · ${d.email}` : ''}</p>
+        {q?.elegida_por_cliente && q.elegida_por_cliente !== q.carrier_nombre && (
+          <p className="text-xs text-amber-800">El cliente había elegido {q.elegida_por_cliente}; la cambió la tienda.</p>
+        )}
         {q && (
           <p className="mt-1 text-xs text-sky-900 bg-sky-100 rounded-md px-2 py-1 inline-block w-fit">
             {q.carrier_nombre} · {q.service_nombre} · {q.dias} · el cliente pagó <strong>{formatCurrency(q.precio)}</strong>
@@ -147,7 +162,7 @@ export function EnvioNacionalPanel({ orderId, order, onNotif, onChanged }: Props
             Cada guía descuenta saldo de la cuenta de Envia.
           </p>
           <button
-            onClick={() => generarMut.mutate(false)}
+            onClick={() => generarMut.mutate({})}
             disabled={generarMut.isPending || !pagado}
             className="rounded-lg bg-sky-700 text-white px-3 py-2 text-xs font-bold disabled:opacity-50 flex items-center justify-center gap-1.5"
           >
@@ -155,12 +170,46 @@ export function EnvioNacionalPanel({ orderId, order, onNotif, onChanged }: Props
           </button>
           {!pagado && (
             <button
-              onClick={() => { if (confirm('El pedido NO está pagado. ¿Generar la guía igual? Se descuenta saldo de Envia.')) generarMut.mutate(true); }}
+              onClick={() => { if (confirm('El pedido NO está pagado. ¿Generar la guía igual? Se descuenta saldo de Envia.')) generarMut.mutate({ aunque_no_pagado: true }); }}
               disabled={generarMut.isPending}
               className="text-[11px] text-amber-800 underline self-center"
             >
               Generar aunque no esté pagado
             </button>
+          )}
+          <button onClick={() => setVerOpciones((v) => !v)} className="text-xs text-sky-800 underline self-center">
+            {verOpciones ? 'Ocultar transportadoras' : 'Ver precios de hoy o cambiar de transportadora'}
+          </button>
+          {verOpciones && (
+            <div className="rounded-lg border border-sky-200 bg-white p-2 flex flex-col gap-1.5">
+              {cotizando && <p className="text-xs text-gray-500">Preguntando a las transportadoras…</p>}
+              {errOpciones && <p className="text-xs text-red-600">{(errOpciones as Error).message}</p>}
+              {opciones && opciones.opciones.length === 0 && <p className="text-xs text-gray-600">Ninguna transportadora cotiza hoy este envío.</p>}
+              {opciones?.opciones.map((o) => {
+                const actual = o.carrier === q?.carrier && o.service === q?.service;
+                return (
+                  <div key={`${o.carrier}-${o.service}`} className="flex items-center gap-2 text-xs">
+                    <span className="min-w-0 flex-1">
+                      <strong>{o.carrier_nombre}</strong> · cuesta {formatCurrency(o.precio_envia)}{o.dias ? ` · ${o.dias}` : ''}
+                      <span className={`block ${o.diferencia < 0 ? 'text-red-600' : 'text-emerald-700'}`}>
+                        {o.diferencia < 0 ? `La tienda pone ${formatCurrency(-o.diferencia)}` : `Quedan ${formatCurrency(o.diferencia)} de lo que pagó el cliente`}
+                      </span>
+                    </span>
+                    {actual ? (
+                      o.diferencia < 0 && pagado ? (
+                        <button
+                          onClick={() => { if (confirm(`La guía cuesta ${formatCurrency(-o.diferencia)} más de lo que pagó el cliente. ¿Generarla?`)) generarMut.mutate({ acepta_diferencia: true }); }}
+                          disabled={generarMut.isPending}
+                          className="shrink-0 rounded-md border border-amber-400 px-2 py-1 font-semibold text-amber-800"
+                        >Aceptar y generar</button>
+                      ) : <span className="shrink-0 text-gray-500">Actual</span>
+                    ) : (
+                      <button onClick={() => cambiarMut.mutate({ carrier: o.carrier, service: o.service })} disabled={cambiarMut.isPending} className="shrink-0 rounded-md border border-sky-300 px-2 py-1 font-semibold text-sky-800">Usar esta</button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           )}
         </div>
       ) : (
@@ -252,28 +301,16 @@ export function EnvioNacionalPanel({ orderId, order, onNotif, onChanged }: Props
 
             {verRecogida && (
               <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-2 flex flex-col gap-2">
-                <div className="grid grid-cols-3 gap-2">
+                <div>
                   <label className="text-[11px] text-gray-600 flex flex-col gap-0.5">
                     Fecha
                     <input type="date" value={fecha} min={hoyMas(0)} onChange={(e) => setFecha(e.target.value)} className="rounded border border-gray-200 px-2 py-1 text-xs" />
                   </label>
-                  <label className="text-[11px] text-gray-600 flex flex-col gap-0.5">
-                    Desde
-                    <select value={desde} onChange={(e) => setDesde(Number(e.target.value))} className="rounded border border-gray-200 px-2 py-1 text-xs">
-                      {[8, 9, 10, 11, 12, 13, 14, 15, 16].map((h) => <option key={h} value={h}>{h}:00</option>)}
-                    </select>
-                  </label>
-                  <label className="text-[11px] text-gray-600 flex flex-col gap-0.5">
-                    Hasta
-                    <select value={hasta} onChange={(e) => setHasta(Number(e.target.value))} className="rounded border border-gray-200 px-2 py-1 text-xs">
-                      {[11, 12, 13, 14, 15, 16, 17, 18].map((h) => <option key={h} value={h}>{h}:00</option>)}
-                    </select>
-                  </label>
                 </div>
-                <p className="text-[11px] text-gray-500">La transportadora pasa por Samara Plaza Mall, Local 2, en esa franja. Ten el paquete cerrado y con la etiqueta pegada.</p>
+                <p className="text-[11px] text-gray-500">El sistema prueba las franjas que acepta la transportadora y le manda al mensajero la dirección y nuestro horario. Ten el paquete cerrado y con la etiqueta pegada. Envia puede cobrar la recogida del saldo.</p>
                 <button
                   onClick={() => recogidaMut.mutate()}
-                  disabled={recogidaMut.isPending || hasta <= desde}
+                  disabled={recogidaMut.isPending || !fecha}
                   className="rounded-lg bg-emerald-600 text-white px-3 py-2 text-xs font-bold disabled:opacity-50"
                 >
                   {recogidaMut.isPending ? 'Pidiendo…' : 'Confirmar recogida'}
