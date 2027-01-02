@@ -717,6 +717,9 @@ async def _tarifa_de(carrier: str, destino: dict, paquetes: list[dict]) -> list[
     return salida
 
 
+ESPERA_TARIFAS_S = 6.0
+
+
 async def cotizar(
     destino: dict, paquetes: list[dict], carriers: list[str] | None = None
 ) -> list[Tarifa]:
@@ -727,7 +730,13 @@ async def cotizar(
     que no cubren la ruta sencillamente no aparecen.
     """
     carriers = carriers or CARRIERS
-    resultados = await asyncio.gather(*(_tarifa_de(c, destino, paquetes) for c in carriers))
+    # Una transportadora lenta no puede tener al cliente esperando: a los 6 s se responde con
+    # las que ya contestaron. La demorada termina sola y queda en caché para la próxima.
+    tareas = [asyncio.create_task(_tarifa_de(c, destino, paquetes)) for c in carriers]
+    await asyncio.wait(tareas, timeout=ESPERA_TARIFAS_S)
+    if not any(t.done() and t.result() for t in tareas):
+        await asyncio.wait(tareas)
+    resultados = [t.result() for t in tareas if t.done()]
     mejores: dict[str, Tarifa] = {}
     for lista in resultados:
         for t in lista:

@@ -107,3 +107,33 @@ def test_estados() -> None:
     assert leer_estado("Out for Delivery")[1].startswith("En reparto")
     assert leer_estado("Address error")[0] == "problema"
     assert leer_estado("Algo nuevo") == ("camino", "Algo nuevo")
+
+
+def test_una_transportadora_lenta_no_frena_la_cotizacion(monkeypatch):
+    def tarifa(c, precio):
+        return envia.Tarifa(
+            carrier=c,
+            carrier_nombre=c,
+            service="ground",
+            service_nombre="ground",
+            precio=precio,
+            precio_envia=float(precio),
+            dias="4 días hábiles",
+            fecha_estimada=None,
+            dias_numero=4,
+            puerta_a_puerta=True,
+        )
+
+    async def falsa(c, _destino, _paquetes):
+        await asyncio.sleep(0.3 if c == "lenta" else 0)
+        return [tarifa(c, 20000)]
+
+    monkeypatch.setattr(envia, "_tarifa_de", falsa)
+    monkeypatch.setattr(envia, "ESPERA_TARIFAS_S", 0.05)
+
+    async def nombres(carriers):
+        return [t.carrier for t in await envia.cotizar({}, [], carriers)]
+
+    assert asyncio.run(nombres(["rapida", "lenta"])) == ["rapida"]
+    # Si solo está la lenta, se la espera: mejor tarde que «sin cobertura».
+    assert asyncio.run(nombres(["lenta"])) == ["lenta"]
