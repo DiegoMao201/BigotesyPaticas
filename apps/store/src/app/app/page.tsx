@@ -36,7 +36,7 @@ const FICHA = {
   installUrl: APP_STORE_URL,
   identifier: APP_STORE_ID,
   offers: { '@type': 'Offer', price: '0', priceCurrency: 'COP' },
-  publisher: { '@type': 'Organization', name: 'Bigotes y Paticas', url: 'https://bigotesypaticas.com' },
+  publisher: { '@type': 'Organization', '@id': 'https://bigotesypaticas.com/#organization', name: 'Bigotes y Paticas', url: 'https://bigotesypaticas.com' },
 };
 
 const H2 = 'font-display text-4xl font-extrabold leading-[1.05] tracking-tight [text-wrap:balance] md:text-6xl';

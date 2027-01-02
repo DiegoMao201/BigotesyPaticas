@@ -12,6 +12,7 @@ import { TrackView } from './TrackView';
 import { ProductSchema, BreadcrumbSchema, FAQPageSchema } from '@/components/seo/JsonLd';
 import { ProductFAQ } from '@/components/seo/ProductFAQ';
 import { ProductReviews } from '@/components/reviews/ProductReviews';
+import { fichaGoogle } from '@/lib/ficha-google';
 import { Truck, ShieldCheck, RefreshCw, ChevronRight, MessageCircle } from 'lucide-react';
 import { getOutOfStockWhatsAppUrl } from '@/lib/whatsapp-messages';
 import { EnvioCiudad } from '@/components/envio/EnvioCiudad';
@@ -99,7 +100,8 @@ export default async function ProductPage({ params }: Props) {
     notFound();
   }
 
-  const [related, pres] = await Promise.all([
+  const [ficha, related, pres] = await Promise.all([
+    fichaGoogle(),
     storeApi.related(product.id, 4),
     storeApi.presentaciones(product.id),
   ]);
@@ -536,6 +538,7 @@ export default async function ProductPage({ params }: Props) {
             productId={product.id}
             initialRatingAvg={product.rating_avg ?? null}
             initialRatingCount={product.rating_count ?? 0}
+            ficha={ficha}
           />
         </div>
 

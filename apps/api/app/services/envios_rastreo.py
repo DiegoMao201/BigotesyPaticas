@@ -107,16 +107,18 @@ async def actualizar(db, guia: Shipment, order: PortalOrder) -> bool:
         "ready_for_delivery",
         "in_transit",
     ):
+        from app.services import correo_satisfaccion
         from app.services.ga4 import enviar_purchase
         from app.services.portal_order_actions import credit_loyalty_points, process_referral_reward
 
-        # Lo mismo que hace el botón «Marcar entregado»; las tres cosas son idempotentes.
+        # Lo mismo que hace el botón «Marcar entregado»; las cuatro cosas son idempotentes.
         order.workflow_status, order.last_status_change_at = "delivered", ahora
         order.status, order.delivered_at = "delivered", ahora
         order.delivery_notes = order.delivery_notes or "Entrega confirmada por la transportadora"
         await credit_loyalty_points(order, db)
         await process_referral_reward(order, db)
         await enviar_purchase(db, order)
+        await correo_satisfaccion.enviar(db, order)
         entregado = True
     db.add(
         ActivityLog(

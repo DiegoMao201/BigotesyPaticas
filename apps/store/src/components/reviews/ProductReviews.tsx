@@ -4,6 +4,8 @@ import { useState, useEffect } from 'react';
 import Image from 'next/image';
 import { Star, ThumbsUp } from 'lucide-react';
 import { trackEvent } from '@/lib/analytics';
+import { BUSINESS_INFO } from '@/lib/business-info';
+import type { FichaGoogle } from '@/lib/ficha-google';
 
 interface Review {
   id: string;
@@ -51,10 +53,12 @@ export function ProductReviews({
   productId,
   initialRatingAvg,
   initialRatingCount,
+  ficha,
 }: {
   productId: string;
   initialRatingAvg: number | null;
   initialRatingCount: number;
+  ficha: FichaGoogle;
 }) {
   const [data, setData] = useState<ReviewsData | null>(null);
   const [page, setPage] = useState(1);
@@ -90,21 +94,31 @@ export function ProductReviews({
     return (
       <section className="py-12">
         <h2 className="text-2xl font-display font-bold mb-6">Reseñas de clientes</h2>
-        <div className="rounded-2xl border border-border bg-amber-50 p-6 text-center space-y-3 max-w-md">
-          <p className="text-3xl">⭐</p>
-          <p className="font-semibold text-foreground">¡Sé el primero en opinar!</p>
-          <p className="text-sm text-muted-foreground">
-            Si compraste este producto, puedes calificarlo desde tu portal de cliente y ganar{' '}
-            <span className="font-semibold text-amber-700">hasta 30 Puntos Bigotes.</span>
-          </p>
-          <a
-            href={process.env.NEXT_PUBLIC_PORTAL_URL ?? 'https://mi.bigotesypaticas.com'}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-block mt-2 px-5 py-2.5 bg-brand-600 text-white rounded-xl text-sm font-semibold hover:bg-brand-700 transition-colors"
-          >
-            Calificar en mi portal →
-          </a>
+        <div className="flex max-w-2xl flex-col gap-4 rounded-2xl border border-border bg-amber-50 p-6 sm:flex-row sm:items-center">
+          {ficha && (
+            <div className="shrink-0 text-center">
+              <span className="block font-display text-4xl font-extrabold text-amber-700">{ficha.nota.toFixed(1).replace('.', ',')}</span>
+              <div className="mt-1 flex justify-center"><Stars rating={Math.round(ficha.nota)} /></div>
+            </div>
+          )}
+          <div className="text-sm leading-relaxed text-foreground">
+            {ficha && (
+              <p>
+                Nuestra tienda tiene{' '}
+                <a href={BUSINESS_INFO.googleBusinessUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand-700 underline">
+                  {ficha.resenas} reseñas en Google
+                </a>
+                .
+              </p>
+            )}
+            <p className="mt-1 text-muted-foreground">
+              ¿Ya lo compraste?{' '}
+              <a href={process.env.NEXT_PUBLIC_PORTAL_URL ?? 'https://mi.bigotesypaticas.com'} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand-700 underline">
+                Cuéntanos cómo le fue a tu mascota
+              </a>{' '}
+              y gana hasta 30 Puntos Bigotes.
+            </p>
+          </div>
         </div>
       </section>
     );

@@ -1872,6 +1872,9 @@ async def change_workflow_status(
         # quedan atribuidos a la búsqueda o al anuncio) y para los del portal. Si Google
         # está caído esto devuelve False y no estorba: entregar nunca puede fallar.
         await enviar_purchase(db, order)
+        # Correo de gracias con las estrellas por producto. Estaba solo en el endpoint viejo
+        # y este botón nunca lo mandó: 0 correos en 63 pedidos (medido el 1-ene-2027).
+        await correo_satisfaccion.enviar(db, order)
 
     # ── GUÍA DE TRANSPORTADORA AL FACTURAR (16-oct-2026) ─────────────────────
     # Diego: "aprobamos la venta y le damos aprobada y así se genera la guía".
