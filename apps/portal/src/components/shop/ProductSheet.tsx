@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { useQuery } from '@tanstack/react-query';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useDragControls } from 'framer-motion';
 import { CalendarHeart, Check, Minus, Plus, Star, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePortalCart } from '@/lib/cart-store';
@@ -28,6 +28,7 @@ export function ProductSheet({
   const [qty, setQty] = useState(1);
   const [petId, setPetId] = useState('');
   const [notes, setNotes] = useState('');
+  const arrastre = useDragControls();
   const hoja = useRef<HTMLDivElement>(null);
   const foto = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => (product?.id ? volarFoto(hoja.current, foto.current) : undefined), [product?.id]);
@@ -65,7 +66,7 @@ export function ProductSheet({
       {product && (
         <>
           <motion.div
-            className="fixed inset-0 z-[60] bg-black/40 backdrop-blur-[2px]"
+            className="hoja-abierta fixed inset-0 z-[60] touch-none bg-black/40 backdrop-blur-[2px]"
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             onClick={onClose}
           />
@@ -73,20 +74,24 @@ export function ProductSheet({
             ref={hoja}
             role="dialog"
             aria-label={product.name}
-            className="fixed inset-x-0 bottom-0 z-[61] mx-auto max-w-[430px] max-h-[92dvh] overflow-y-auto rounded-t-[1.75rem] bg-white pb-[max(1rem,env(safe-area-inset-bottom))]"
+            className="fixed inset-x-0 bottom-0 z-[61] mx-auto flex max-h-[92dvh] max-w-[430px] flex-col overflow-hidden rounded-t-[1.75rem] bg-white"
             initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }}
             transition={{ type: 'spring', stiffness: 380, damping: 38 }}
-            drag="y" dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0, bottom: 0.6 }}
+            // Solo se arrastra desde la agarradera: con el arrastre en toda la hoja, Motion le pone
+            // `touch-action: pan-x` y el iPhone no deja bajar a leer el resto (1-ene-2027).
+            drag="y" dragListener={false} dragControls={arrastre} dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0, bottom: 0.6 }}
             onDragEnd={(_, i) => { if (i.offset.y > 120 || i.velocity.y > 600) onClose(); }}
           >
-            <div className="sticky top-0 z-10 flex justify-center bg-white/90 pt-2.5 pb-1 backdrop-blur">
-              <div className="h-1.5 w-10 rounded-full bg-gray-300" />
+            {/* Franja fija: lo que baja pasa por debajo de ella, no del corazón ni de la X. */}
+            <div onPointerDown={(e) => arrastre.start(e)} className="relative h-12 shrink-0 touch-none">
+              <div className="absolute left-1/2 top-2.5 h-1.5 w-10 -translate-x-1/2 rounded-full bg-gray-300" />
+              <FavoritoBoton p={product} className="absolute left-2 top-1" />
+              <button onClick={onClose} className="absolute right-2 top-1 flex h-11 w-11 items-center justify-center text-gray-600" aria-label="Cerrar">
+                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gray-100"><X className="h-4 w-4" /></span>
+              </button>
             </div>
-            <button onClick={onClose} className="absolute right-3 top-3 z-20 flex h-9 w-9 items-center justify-center rounded-full bg-gray-100 text-gray-600" aria-label="Cerrar">
-              <X className="h-4 w-4" />
-            </button>
-            <FavoritoBoton p={product} className="absolute left-2 top-2 z-20" />
 
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-5">
             <div ref={foto} className="relative mx-auto aspect-square w-[78%] max-w-[300px]">
               {product.image_url ? (
                 <Image src={product.image_url} alt={product.name} fill sizes="300px" className="object-contain" priority />
@@ -154,14 +159,17 @@ export function ProductSheet({
               <textarea
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
+                // El teclado encoge la hoja: cuando termina de subir, la nota vuelve a quedar a la vista.
+                onFocus={(e) => { const t = e.currentTarget; setTimeout(() => t.scrollIntoView({ block: 'center', behavior: 'smooth' }), 400); }}
                 placeholder="¿Algo que debamos saber? Sabor, talla… (opcional)"
                 rows={2}
                 className="input-field resize-none"
               />
             </div>
+            </div>
 
             {esServicioConCita(product) ? (
-              <div className="sticky bottom-0 mt-4 border-t border-gray-100 bg-white px-5 pt-3">
+              <div className="shrink-0 border-t border-gray-100 bg-white px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
                 <p className="mb-2 text-xs leading-relaxed text-muted">
                   Es un servicio con cita. El valor final depende del tamaño y el pelaje; te lo confirmamos antes del baño.
                 </p>
@@ -174,7 +182,7 @@ export function ProductSheet({
                 </Link>
               </div>
             ) : (
-            <div className="sticky bottom-0 mt-4 flex items-center gap-3 border-t border-gray-100 bg-white px-5 pt-3">
+            <div className="flex shrink-0 items-center gap-3 border-t border-gray-100 bg-white px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
               <div className="flex h-12 items-center rounded-full bg-gray-100">
                 <button type="button" onClick={() => setQty(Math.max(1, qty - 1))} className="flex h-12 w-11 items-center justify-center" aria-label="Menos">
                   <Minus className="h-4 w-4" />

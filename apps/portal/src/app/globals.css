@@ -256,7 +256,8 @@
 }
 
 /* Con el buscador abierto la página de atrás no se mueve ni la guía tapa resultados. */
-body.buscando { overflow: hidden; }
+body.buscando,
+body:has(.hoja-abierta) { overflow: hidden; }
 body.buscando .guia { display: none; }
 
 /* Mientras se escribe (29-dic-2026): con el teclado abierto, los botones flotantes y el menú

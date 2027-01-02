@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useDragControls } from 'framer-motion';
 import { Check, Search, X } from 'lucide-react';
 
 export type Marca = { slug: string; name: string; count: number };
@@ -24,6 +24,7 @@ export function BrandSheet({
   onClose: () => void;
 }) {
   const [q, setQ] = useState('');
+  const arrastre = useDragControls();
   const visibles = useMemo(() => {
     const t = plano(q.trim());
     return (t ? marcas.filter((m) => plano(m.name).includes(t)) : [...marcas]).sort((a, b) => a.name.localeCompare(b.name, 'es'));
@@ -34,7 +35,7 @@ export function BrandSheet({
       {abierta && (
         <>
           <motion.div
-            className="fixed inset-0 z-[60] bg-black/40 backdrop-blur-[2px]"
+            className="hoja-abierta fixed inset-0 z-[60] touch-none bg-black/40 backdrop-blur-[2px]"
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             onClick={onClose}
           />
@@ -44,10 +45,11 @@ export function BrandSheet({
             className="fixed inset-x-0 bottom-0 z-[61] mx-auto flex max-h-[86dvh] max-w-[430px] flex-col rounded-t-[1.75rem] bg-white pb-[max(1rem,env(safe-area-inset-bottom))]"
             initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }}
             transition={{ type: 'spring', stiffness: 380, damping: 38 }}
-            drag="y" dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0, bottom: 0.6 }}
+            // Solo desde la agarradera: si no, el iPhone no deja bajar la lista (ver ProductSheet).
+            drag="y" dragListener={false} dragControls={arrastre} dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0, bottom: 0.6 }}
             onDragEnd={(_, i) => { if (i.offset.y > 120 || i.velocity.y > 600) onClose(); }}
           >
-            <div className="flex justify-center pt-2.5 pb-1"><div className="h-1.5 w-10 rounded-full bg-gray-300" /></div>
+            <div onPointerDown={(e) => arrastre.start(e)} className="flex shrink-0 touch-none justify-center pb-2 pt-2.5"><div className="h-1.5 w-10 rounded-full bg-gray-300" /></div>
             <div className="flex items-center justify-between px-5 pb-3 pt-1">
               <h2 className="font-display text-xl font-extrabold tracking-tight">Marcas</h2>
               <button onClick={onClose} className="flex h-9 w-9 items-center justify-center rounded-full bg-gray-100 text-gray-600" aria-label="Cerrar">
@@ -64,7 +66,7 @@ export function BrandSheet({
                 className="h-11 w-full rounded-xl bg-gray-100 pl-10 pr-3 text-[15px] outline-none placeholder:text-gray-400 focus:ring-2 focus:ring-primary-700/40"
               />
             </div>
-            <ul className="min-h-0 flex-1 overflow-y-auto px-3 pb-2" onPointerDownCapture={(e) => e.stopPropagation()}>
+            <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-2">
               {elegida && (
                 <li>
                   <button onClick={() => { onElegir(null); onClose(); }} className="flex w-full items-center justify-between rounded-xl px-3 py-3 text-left text-[15px] font-semibold text-primary-700 active:bg-gray-100">
